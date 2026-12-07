@@ -23,7 +23,7 @@ thiserror = "2.0.21"
 # real tail call: the chat rules overflowed a 2 MiB thread stack at
 # opt-level 2 on x86_64 (Linux, Windows) and aarch64 (macOS), i.e. a peer's
 # message could abort the app depending on how it was compiled.
-wasmi = { version = "=2.0.1", default-features = false, features = ["std", "validate", "portable-dispatch"] }
+wasmi = { version = "=2.0.4", default-features = false, features = ["std", "validate", "portable-dispatch"] }
 
 [dev-dependencies]
 mycel-rules-abi = { version = "0.1.0", path = "../mycel-rules-abi", features = ["chat"] }
