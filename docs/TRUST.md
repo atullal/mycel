@@ -1002,12 +1002,15 @@ A relay learns metadata:
   devices on the path.
 - When, how often and how much. Packet sizes and timing reveal activity
   patterns: a call is a steady 50 packets/s, a file is a burst.
-- Who is around. An announcement carries its origin's device key (no display
-  name; the wire name field is empty on current builds, while direct peers learn
-  each other's display names from direct link discovery). It travels 2 hops in
-  most periods and up to 10 hops in every 8th, and every device in that range
-  receives it. Its sequence number is coarsened to 60 s buckets with a random
-  per-boot phase so relays cannot fingerprint sub-minute wall-clock skew.
+- Who is around. An announcement from a current-build device carries only
+  its origin's device key (no display name; the wire name field is empty, while
+  direct peers learn each other's display names from direct link discovery).
+  Earlier builds' announcements still carry a signed display name, which relays
+  forward unchanged so the signature remains valid. An announcement travels 2
+  hops in most periods and up to 10 hops in every 8th, and every device in
+  that range receives it. Its sequence number is coarsened to 60 s buckets with
+  a random per-boot phase so relays cannot fingerprint sub-minute wall-clock
+  skew.
 
 ### What a malicious relay can do
 
@@ -1217,7 +1220,10 @@ Inner   = Data { space, ops, envelopes, want_return } | Return { body, sig }
   `DtnPayload` bundles and `MYCEL/SEALED/RX/1\0` receipts, and answer legacy
   `DtnPayload + WANT` requests with legacy `MYCEL/SEALED/RX/1\0` receipts.
 - A destination applies a bundle only if its source is a member of the space it
-  is for.
+  is for. A bundle it refuses for good (it doesn't open, the sender isn't a
+  member, the invitation is declined) is still acknowledged and receipted, so
+  carriers drop it rather than offer it for days; only a failure of the
+  destination's own storage leaves it with carriers to offer again.
 - Abuse is limited by a 64 MiB store, 256 KiB bundles, 4 MiB per source,
   lifetimes of up to 7 days, and per-neighbour rate limits. A bundle is never
   sent back to the device that gave it.
@@ -1227,7 +1233,12 @@ Inner   = Data { space, ops, envelopes, want_return } | Return { body, sig }
   broadcast their physical encounter history to passers-by. A nearby device
   can still query a specific key by naming it in `wants`.
 - The mesh's carrier-clearing `dtn::Receipt { id, dst, sig }` still spreads in
-  summaries as a signed proof that `dst` received bundle `id`.
+  summaries as a signed proof that `dst` received bundle `id`. Anyone can sign
+  one naming themselves for any id, so a carrier keeps the first it learns for
+  an id, and a later one naming another `dst` replaces it only if the carrier
+  holds that bundle and it is for that `dst` (the id commits to `dst`), or the
+  carrier is that `dst`. A forged receipt cannot put a delivered bundle back
+  into circulation, and clears nothing a carrier holds for someone else.
 
 ## 8d. Resource limits
 
@@ -1399,7 +1410,7 @@ Vulnerabilities always fail. So do unmaintained and unsound crates, unless
 date. `.cargo/audit.toml` mirrors the list for
 `cargo audit --deny unsound --deny unmaintained`.
 
-As of 2026-11-17 `deny.toml` accepts the following, each on one platform or at
+As of 2026-12-11 `deny.toml` accepts the following, each on one platform or at
 build time only:
 
 - RUSTSEC-2024-0429, unsound `glib::VariantStrIter` in glib 0.18, which comes
@@ -1413,6 +1424,11 @@ build time only:
 - RUSTSEC-2026-0543, `chrono` "unmaintained": on Windows only, where it comes
   with `wmi`, which Iroh's network monitor uses. Neither has a release without
   it, and nothing in this repository uses it.
+- RUSTSEC-2026-0574 to 0582, unsound types in `heapless` 0.7 (`IndexMap`,
+  `Deque`, `Spsc`, `SortedLinkedList`, the pool's Treiber stack, and drops
+  during unwinding). It comes with `postcard` 1.2.0, the latest release,
+  through the default features `iroh-relay` turns on. `postcard` uses it only
+  for its `heapless::Vec` output, which neither Mycel nor Iroh calls.
 
 The lockfile is past these advisories, with no vendored code changed:
 
@@ -1428,6 +1444,17 @@ The lockfile is past these advisories, with no vendored code changed:
 - `rustix` 1.1.6, for RUSTSEC-2026-0486: unsound extended-attribute reads into
   an empty buffer.
 - `async-executor` 1.14.1: its authors withdrew 1.14.0.
+- `curve25519-dalek` 5.1.0, for RUSTSEC-2026-0620: wrong scalar
+  multiplication results in the AVX-512 backend.
+- `serde_json` 1.0.157, for RUSTSEC-2026-0649/0650/0659: skipped validation
+  of `RawValue`, stack overflow on deeply nested input, and non-UTF-8 error
+  text.
+- `url` 2.5.9, for RUSTSEC-2026-0592: stack overflow in `Url::origin()` on
+  nested `blob:` URLs.
+- `cookie` 0.18.4, for RUSTSEC-2026-0594: repeated private-cookie nonces after
+  `fork()` (Tauri's webview stack).
+- `wasmi` 2.0.5, `serde` 1.0.230 and `pin-project-lite` 0.2.19: their authors
+  withdrew the earlier versions.
 
 ## 9b. Hardening
 

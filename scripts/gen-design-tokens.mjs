@@ -2,7 +2,7 @@
 // Writes every platform's design-token files from design/tokens.json.
 //   node scripts/gen-design-tokens.mjs          write the files
 //   node scripts/gen-design-tokens.mjs --check  exit 1 if any file is out of date
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -708,7 +708,8 @@ const check = process.argv.includes("--check");
 let stale = 0;
 for (const [rel, text] of Object.entries(out)) {
   const path = join(root, rel);
-  const current = existsSync(path) ? readFileSync(path, "utf8") : null;
+  let current = null;
+  try { current = readFileSync(path, "utf8"); } catch (e) { if (e.code !== "ENOENT") throw e; }
   if (check) {
     if (current !== text) { console.error(`out of date: ${rel}`); stale++; }
   } else if (current !== text) {

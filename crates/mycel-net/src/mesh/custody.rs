@@ -99,29 +99,24 @@ impl Custody {
         Ok(())
     }
 
+    /// Every stored bundle, to `restore`; those it declines are deleted. A row
+    /// that does not decode, or no longer verifies, is deleted too: one bad
+    /// record must not cost the carrier the rest of its custody.
     pub fn visit(&self, mut restore: impl FnMut(Bundle, SignPk, u8, u64) -> bool) -> Result<()> {
-        let mut discard = Vec::new();
+        let mut discard: Vec<Vec<u8>> = Vec::new();
         {
             let tx = self.0.begin_read()?;
             let bundles = tx.open_table(BUNDLES)?;
             let counts = tx.open_table(COPIES)?;
             for row in bundles.iter()? {
                 let (key, bytes) = row?;
-                let r: Record<'_> = postcard::from_bytes(bytes.value()).context("decode custody record")?;
-                ensure!(key.value() == r.id.0, "invalid custody key");
-                let copies = counts.get(key.value())?.context("custody count missing")?.value();
-                let b = Bundle {
-                    id: r.id,
-                    src: r.src,
-                    dst: r.dst,
-                    created: r.created,
-                    lifetime: r.lifetime,
-                    payload: bytes::Bytes::copy_from_slice(r.payload),
-                    sig: r.sig,
+                let copies = counts.get(key.value())?.map(|c| c.value());
+                let restored = match (Self::decode(key.value(), bytes.value()), copies) {
+                    (Some((b, via, expires_at)), Some(copies)) if copies > 0 => restore(b, via, copies, expires_at),
+                    _ => false,
                 };
-                ensure!(super::verify_bundle_signature(&b), "invalid stored carrier signature");
-                if copies == 0 || !restore(b, r.via, copies, r.expires_at) {
-                    discard.push(r.id);
+                if !restored {
+                    discard.push(key.value().to_vec());
                 }
             }
         }
@@ -130,13 +125,32 @@ impl Custody {
             {
                 let mut bundles = tx.open_table(BUNDLES)?;
                 let mut counts = tx.open_table(COPIES)?;
-                for id in discard {
-                    bundles.remove(&id.0[..])?;
-                    counts.remove(&id.0[..])?;
+                for key in discard {
+                    bundles.remove(key.as_slice())?;
+                    counts.remove(key.as_slice())?;
                 }
             }
             tx.commit()?;
         }
         Ok(())
+    }
+
+    /// A stored record, if it is whole: it decodes, sits under its own id and
+    /// still carries its source's signature.
+    fn decode(key: &[u8], bytes: &[u8]) -> Option<(Bundle, SignPk, u64)> {
+        let r: Record<'_> = postcard::from_bytes(bytes).ok()?;
+        if key != r.id.0 {
+            return None;
+        }
+        let b = Bundle {
+            id: r.id,
+            src: r.src,
+            dst: r.dst,
+            created: r.created,
+            lifetime: r.lifetime,
+            payload: bytes::Bytes::copy_from_slice(r.payload),
+            sig: r.sig,
+        };
+        super::verify_bundle_signature(&b).then_some((b, r.via, r.expires_at))
     }
 }

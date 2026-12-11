@@ -498,6 +498,9 @@ impl Aqm {
 }
 
 type ReceiptObserver = Arc<dyn Fn(Hash32, SignPk, mycel_crypto::Sig) + Send + Sync>;
+/// Takes a bundle for us: `true` once we are done with it (applied, or refused
+/// for good), which acknowledges it and signs its receipt; `false` only for a
+/// failure that may pass, so carriers offer it again.
 type BundleReceiver = Arc<dyn Fn(SignPk, Bytes) -> bool + Send + Sync>;
 
 struct Driver {
@@ -1249,16 +1252,18 @@ impl Driver {
             dtn::Accepted::ForMe(b) => {
                 let receiver = self.bundle_sink.lock().clone();
                 let id = b.id;
-                let applied = if let Some(receiver) = receiver {
+                // done = applied or refused for good: either way no copy
+                // needs to reach us again
+                let done = if let Some(receiver) = receiver {
                     tokio::task::spawn_blocking(move || receiver(b.src, b.payload)).await?
                 } else {
                     false
                 };
-                if applied {
+                if done {
                     let sig = self.keys.sign(RECEIPT_CTX, &[&id.0]);
                     c.lock().add_receipt(dtn::Receipt { id, dst: self.me, sig });
                 }
-                applied
+                done
             }
             dtn::Accepted::Refused(_) => false,
             dtn::Accepted::Duplicate | dtn::Accepted::Stored => true,

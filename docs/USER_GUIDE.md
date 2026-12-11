@@ -594,17 +594,19 @@ range of both, the Network panel on A shows C as "via Mesh (via B, 2 hops)".
 A device with the internet is a **gateway** for nearby devices without it.
 A device that has only Bluetooth, near a gateway, can be messaged and called
 from anywhere on the internet. Its Network panel says "internet via" and
-the gateway's name.
+the gateway's short key (or name if directly nearby).
 
 ### Carried messages
 
 When nobody can reach a member live, what that member lacks travels as a
-signed, still-encrypted bundle. It moves along whatever part of the way is
-up, toward devices with the internet, and waits at the member's gateway.
+signed, recipient-sealed bundle padded to a fixed size bucket. It moves along
+whatever part of the way is up, toward devices with the internet, and waits at
+the member's gateway.
 
 A device that carries bundles holds at most 64 MiB for others and 4 MiB for
-any one sender, for up to 7 days. It learns who a bundle is for and how big
-it is, never what is in it.
+any one sender, for up to 7 days. On current builds it learns who a bundle is
+from and for, when it moves, and its size bucket, never which conversation it
+belongs to or what is in it.
 
 ## Deliver messages to someone who is offline
 

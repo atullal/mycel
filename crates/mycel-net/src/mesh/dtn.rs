@@ -1041,9 +1041,26 @@ impl Carrier {
 
     // ───────────── receipts and summaries ─────────────
 
+    /// Whether receipt `r` would tell us something. Anyone can sign a receipt
+    /// naming themselves as `dst` for any id, so one that names another
+    /// destination than a bundle we hold counts for nothing, and the first
+    /// receipt we learnt for an id stays unless what we know proves it wrong:
+    /// we hold that bundle and it is for `r.dst`, or `r.dst` is us (only we
+    /// can sign that).
+    fn wants_receipt(&self, r: &Receipt) -> bool {
+        let held = self.held.get(&r.id).map(|h| h.b.dst);
+        if held.is_some_and(|dst| dst != r.dst) {
+            return false;
+        }
+        match self.receipts.get(&r.id) {
+            None => true,
+            Some(known) => known.dst != r.dst && (held == Some(r.dst) || r.dst == self.me),
+        }
+    }
+
     /// We delivered `r.id` to ourselves (we are `r.dst`), or learnt of it.
     pub fn add_receipt(&mut self, r: Receipt) {
-        if self.held.get(&r.id).is_some_and(|held| held.b.dst != r.dst) {
+        if !self.wants_receipt(&r) {
             return;
         }
         if self.held.contains_key(&r.id) {
@@ -1051,13 +1068,15 @@ impl Carrier {
             self.stats.cleared_by_receipt += 1;
         }
         self.drop_partial(&r.id);
-        if self.receipts.insert(r.id, r).is_none() {
-            self.receipt_seq += 1;
-            self.receipt_order.push_back((self.receipt_seq, r.id));
-            while self.receipt_order.len() > RECEIPTS_MAX {
-                if let Some((_, old)) = self.receipt_order.pop_front() {
-                    self.receipts.remove(&old);
-                }
+        // a receipt that replaces a wrong one is news to neighbours too
+        if self.receipts.insert(r.id, r).is_some() {
+            self.receipt_order.retain(|(_, id)| *id != r.id);
+        }
+        self.receipt_seq += 1;
+        self.receipt_order.push_back((self.receipt_seq, r.id));
+        while self.receipt_order.len() > RECEIPTS_MAX {
+            if let Some((_, old)) = self.receipt_order.pop_front() {
+                self.receipts.remove(&old);
             }
         }
     }
@@ -1224,7 +1243,7 @@ impl Carrier {
         evictable.sort_unstable();
         self.nb_room.insert(from, Room { free: s.free, evictable });
         for r in s.receipts.into_iter().take(SUMMARY_RECEIPTS) {
-            if self.receipts.get(&r.id).is_none_or(|known| known.dst != r.dst) && verify_receipt(&r) {
+            if self.wants_receipt(&r) && verify_receipt(&r) {
                 self.add_receipt(r);
             }
         }

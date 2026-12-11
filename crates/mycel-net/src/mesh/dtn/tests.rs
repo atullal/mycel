@@ -864,3 +864,95 @@ fn reboot_after_expiry_discards_only_the_expired_signed_custody() {
     drop(restored);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// One record that no longer decodes or verifies is dropped on reopening; the
+/// rest of custody, and the choice to carry, survive it.
+#[test]
+fn a_bad_custody_row_is_discarded_not_fatal() {
+    let keys = mycel_crypto::DeviceKeys::generate();
+    let (src, me, dst) = (keys.sign_pk(), key(5), key(6));
+    let before = crate::mesh::wall_ms().saturating_sub(1000);
+    let dir = std::env::temp_dir().join(format!("mycel-bad-custody-{}", mycel_crypto::random_u64()));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("custody.redb");
+    let mut carrier = Carrier::new(me, Default::default());
+    carrier.open_custody(&path, 0, before).unwrap();
+    let make = |text: &str, signed: bool| {
+        let payload = Bytes::from(text.to_owned());
+        let id = crate::mesh::bundle_id(&src, &dst, &payload);
+        let lt = 90_000u64;
+        let sig = if signed {
+            keys.sign(crate::mesh::BUNDLE_CTX, &[&id.0, &before.to_be_bytes(), &lt.to_be_bytes()])
+        } else {
+            Sig([0; 64])
+        };
+        Bundle { id, src, dst, created: before, lifetime: lt, payload, sig }
+    };
+    let (good, unsigned) = (make("good", true), make("unsigned", false));
+    let (good_id, unsigned_id) = (good.id, unsigned.id);
+    assert!(matches!(carrier.accept(src, good, 1, 1, |_| true), Accepted::Stored));
+    assert!(matches!(carrier.accept(src, unsigned, 1, 1, |_| true), Accepted::Stored));
+    drop(carrier);
+    // and a row that is not a record at all
+    const BUNDLES: redb::TableDefinition<&[u8], &[u8]> = redb::TableDefinition::new("bundles_v1");
+    {
+        let db = redb::Database::create(&path).unwrap();
+        let tx = db.begin_write().unwrap();
+        tx.open_table(BUNDLES).unwrap().insert(&[7u8; 5][..], &b"junk"[..]).unwrap();
+        tx.commit().unwrap();
+    }
+    let mut restored = Carrier::new(me, Default::default());
+    restored.open_custody(&path, 0, crate::mesh::wall_ms()).unwrap();
+    assert!(restored.holds(&good_id));
+    assert!(!restored.holds(&unsigned_id));
+    assert!(restored.participation().enabled);
+    restored.set_participation(true).unwrap();
+    drop(restored);
+    {
+        use redb::{ReadableDatabase, ReadableTableMetadata};
+        let db = redb::Database::create(&path).unwrap();
+        assert_eq!(db.begin_read().unwrap().open_table(BUNDLES).unwrap().len().unwrap(), 1, "bad rows deleted");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Anyone can sign a receipt naming themselves for any id. Such a receipt
+/// must not displace the genuine one (which would let a delivered bundle be
+/// carried again), and a genuine receipt still wins over a forged one that
+/// came first once the bundle shows whose it is.
+#[test]
+fn a_receipt_naming_another_destination_never_replaces_a_known_one() {
+    let (src, dst, mallory) = (key(0), key(4), key(9));
+    let forged = |id| Receipt { id, dst: mallory, sig: Sig([9; 64]) };
+    let genuine = |id| Receipt { id, dst, sig: Sig([4; 64]) };
+    let with_receipt = |r| Summary { receipts: vec![r], ..Summary::default() };
+
+    // genuine first: the forgery is ignored and the bundle stays delivered
+    let mut c = Carrier::new(key(1), DtnConfig::default());
+    let x = bundle(src, dst, 1, 3_600_000);
+    c.add_receipt(genuine(x.id));
+    c.on_summary(key(2), with_receipt(forged(x.id)), 0, |_| true);
+    c.add_receipt(forged(x.id));
+    assert_eq!(c.summary(0).receipts, vec![genuine(x.id)]);
+    assert_eq!(c.accept(src, x.clone(), 1, 0, |_| true), Accepted::Duplicate);
+    assert!(!c.holds(&x.id));
+    assert_eq!(c.offered(src, &Offer::of(&x, 1), 0, |_| true), Answer::Duplicate);
+
+    // forged first: it stays only until the bundle proves it wrong
+    let mut c = Carrier::new(key(1), DtnConfig::default());
+    let y = bundle(src, dst, 2, 3_600_000);
+    c.on_summary(key(2), with_receipt(forged(y.id)), 0, |_| true);
+    c.on_summary(key(3), with_receipt(genuine(y.id)), 0, |_| true);
+    assert_eq!(c.summary(0).receipts, vec![forged(y.id)], "no proof yet either way");
+    assert!(matches!(c.accept(src, y.clone(), 1, 0, |_| true), Accepted::Stored));
+    c.on_summary(key(3), with_receipt(genuine(y.id)), 0, |_| true);
+    assert!(!c.holds(&y.id), "the genuine receipt clears the copy");
+    assert_eq!(c.summary(0).receipts, vec![genuine(y.id)]);
+
+    // the destination's own receipt replaces a forgery
+    let mut d = Carrier::new(dst, DtnConfig::default());
+    let z = bundle(src, dst, 3, 3_600_000);
+    d.on_summary(key(2), with_receipt(forged(z.id)), 0, |_| true);
+    d.add_receipt(genuine(z.id));
+    assert_eq!(d.summary(0).receipts, vec![genuine(z.id)]);
+}

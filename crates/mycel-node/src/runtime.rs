@@ -2127,11 +2127,10 @@ impl Runtime {
         let (space, a) = found.context("unknown attachment")?;
         // Consent applies even to already-cached files. Do not require current
         // membership: accepted history remains available after leaving a chat.
-        if self.blocked_direct(&space)
-            || self.requests.lock().contains_key(&space)
-            || self.arriving.lock().contains(&space)
-            || self.hidden.lock().contains(&space)
-        {
+        if self.requests.lock().contains_key(&space) {
+            bail!("accept this message request before downloading attachments");
+        }
+        if self.blocked_direct(&space) || self.arriving.lock().contains(&space) || self.hidden.lock().contains(&space) {
             bail!("This conversation is unavailable for downloads");
         }
         let out = self.file_path(&a).context("no file path")?;

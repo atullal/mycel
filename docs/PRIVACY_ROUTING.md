@@ -87,18 +87,20 @@ verify `aws-lc-sys` C and assembly toolchains on every target.
 
 ### 2.4 Direct-neighbour-only mesh display names (`crates/mycel-net/src/mesh/`)
 
-Status: implemented on `native/apple-chats`.
+Status: implemented.
 
 - `sign_announce` in `crates/mycel-net/src/mesh/wire.rs` always signs an empty
   display name (`""`), keeping the v1 wire layout and `OGM_CTX` intact so
-  v1 and v2 devices keep routing through each other without splitting the mesh.
+  current and earlier builds keep routing through each other without splitting
+  the mesh.
 - `Router::origin_name` and `Out::RouteUp.name` are removed from `core.rs`;
   `Inner::note_path` in `crates/mycel-net/src/lib.rs` fills
   `MeshRoute::via_name` from direct link discovery (`Inner::peers`).
 - `Router::next_announce` in `crates/mycel-net/src/mesh/core.rs` coarsens
   origination sequence numbers to 60 s buckets shifted by a per-boot random
-  phase (`SEQ_BUCKET_MS`), with Babel-style direct-neighbour self-`SeqReq`
-  catch-up (clamped to `SEQ_CATCHUP_SLACK_MS`) for rapid mid-bucket restarts.
+  phase (`SEQ_BUCKET_MS`), with Babel-style direct and relayed `SeqReq`
+  catch-up (clamped to `SEQ_CATCHUP_SLACK_MS = 3 * SEQ_BUCKET_MS`) and
+  bucket-aware route freshness margins (`SEQ_FRESH_SLACK_MS`).
 
 ## Phase 3: Hiding who talks to whom from relays
 

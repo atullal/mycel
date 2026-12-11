@@ -1122,4 +1122,46 @@ mod tests {
         // labels for every medium
         assert!(PathKind::ALL.iter().all(|k| !k.label().is_empty()));
     }
+
+    #[test]
+    fn memlink_set_name_propagates_to_found_events_on_start_and_restore() {
+        let net = MemNet::new(9, PathKind::PeerWifi);
+        let a_pk = mycel_crypto::DeviceKeys::generate().sign_pk();
+        let b_pk = mycel_crypto::DeviceKeys::generate().sign_pk();
+        let a = net.link(a_pk);
+        let b = net.link(b_pk);
+        a.set_name("Alice");
+        b.set_name("Bob");
+
+        let (a_tx, mut a_rx) = mpsc::unbounded_channel();
+        let (b_tx, mut b_rx) = mpsc::unbounded_channel();
+        a.start(a_tx).unwrap();
+        b.start(b_tx).unwrap();
+
+        match b_rx.try_recv().unwrap() {
+            LinkEvent::Found { peer, name, .. } => {
+                assert_eq!(peer, a_pk);
+                assert_eq!(name.as_deref(), Some("Alice"));
+            }
+            other => panic!("expected Found for Alice, got {other:?}"),
+        }
+        match a_rx.try_recv().unwrap() {
+            LinkEvent::Found { peer, name, .. } => {
+                assert_eq!(peer, b_pk);
+                assert_eq!(name.as_deref(), Some("Bob"));
+            }
+            other => panic!("expected Found for Bob, got {other:?}"),
+        }
+
+        net.cut();
+        while a_rx.try_recv().is_ok() {}
+        net.restore();
+        match a_rx.try_recv().unwrap() {
+            LinkEvent::Found { peer, name, .. } => {
+                assert_eq!(peer, b_pk);
+                assert_eq!(name.as_deref(), Some("Bob"));
+            }
+            other => panic!("expected Found on restore, got {other:?}"),
+        }
+    }
 }

@@ -1457,7 +1457,8 @@ fn coarse_seq_hides_subminute_clock_and_stays_monotonic() {
     let cfg = Config { seed: 42, ..Config::default() };
     let mut a = Router::new(key(1), cfg.clone());
     let mut b = Router::new(key(1), cfg);
-    let base = WALL - (WALL % SEQ_BUCKET_MS);
+    let shift = (WALL + a.seq_phase()) % SEQ_BUCKET_MS;
+    let base = WALL - shift;
     let s_a = a.next_announce(base + 1_234).seq;
     let s_b = b.next_announce(base + 19_999).seq;
     // With the same phase and walls inside the same shifted bucket, seqs are equal.
@@ -1474,59 +1475,171 @@ fn coarse_seq_hides_subminute_clock_and_stays_monotonic() {
 }
 
 #[test]
-fn restart_mid_bucket_recovers_routes_via_self_seqreq_and_clamps_hostile_seqreq() {
-    // 0 -- 1 -- 2 line: restart node 0 mid-bucket with a fresh boot seed whose
-    // random phase could land one bucket below its prior boot's newest seq.
-    let mut net = Net::new(3, |i| Config {
-        announce_every: 16_000,
-        seed: if i == 0 { 101 } else { i as u64 + 1 },
-        ..Config::default()
-    });
+fn hostile_seqreq_is_clamped_without_ratchet_and_accepted_by_receivers() {
+    use crate::mesh::wire::{sign_announce, verify_announce};
+    let owner = mycel_crypto::DeviceKeys::generate();
+    let mut victim = Router::new(owner.sign_pk(), Config { seed: 202, ..Config::default() });
+    victim.set_direct(key(2), true, 0);
+    victim.hop_up(key(2), 0);
+
+    let mut receiver = Router::new(key(2), Config::default());
+    receiver.set_direct(owner.sign_pk(), true, 0);
+    receiver.hop_up(owner.sign_pk(), 0);
+
+    let wall = WALL;
+    let coarse = (wall + victim.seq_phase()) / SEQ_BUCKET_MS * SEQ_BUCKET_MS;
+    for i in 0..4u64 {
+        victim.on_seqreq(key(2), SeqReq { origin: owner.sign_pk(), seq: u64::MAX, hops: 1 }, i * 1_000);
+        let o = victim.next_announce(wall + i * 10);
+        // Never exceeds coarse + SEQ_CATCHUP_SLACK_MS (+ at most i in-bucket increments).
+        assert!(o.seq <= coarse + SEQ_CATCHUP_SLACK_MS + i, "ratcheted seq={}", o.seq);
+        assert!(o.seq <= wall + SEQ_UPPER_SKEW_MS);
+        let ann = sign_announce(&owner, o);
+        receiver.on_announce(owner.sign_pk(), ann, i * 10, wall + i * 10, verify_announce);
+        assert_eq!(receiver.origins.get(&owner.sign_pk()).map(|o| o.newest), Some(ann_seq(o)));
+    }
+}
+
+fn ann_seq(o: Origination) -> u64 {
+    o.seq
+}
+
+#[test]
+fn direct_relayed_and_double_restarts_recover_via_seqreq() {
+    // 1) Direct restart right after `after_loss` (< SEQREQ_GAP ago): last_direct_req
+    // must not be blocked by after_loss's last_req, so direct neighbour catches up at once.
+    let mut net = Net::new(3, |i| Config { announce_every: 16_000, seed: i as u64 + 10, ..Config::default() });
     net.link(0, 1);
     net.link(1, 2);
     assert!(net.until(2_000, |n| n.has_route(2, 0)).is_some());
     net.run(500);
     let old_newest = net.nodes[1].origins[&key(1)].newest;
 
-    // Hostile neighbour asks node 0 to jump to u64::MAX: must stay clamped within
-    // coarse + SEQ_CATCHUP_SLACK_MS and never exceed receiver skew bounds.
-    let mut victim = Router::new(key(1), Config { seed: 202, ..Config::default() });
-    victim.set_direct(key(2), true, 0);
-    victim.hop_up(key(2), 0);
-    victim.on_seqreq(key(2), SeqReq { origin: key(1), seq: u64::MAX, hops: 1 }, 0);
-    let clamped = victim.next_announce(WALL + net.now).seq;
-    assert!(clamped <= WALL + net.now + SEQ_UPPER_SKEW_MS);
+    net.cut(0, 1);
+    net.run(20); // triggers after_loss on node 1 (`last_req` just set!)
 
-    // Simulate Boot 1 having had a higher per-boot phase (one bucket higher than
-    // wall's floor) plus forced increments, then restarting with `seq = 0`.
-    let target_newest = ((WALL + net.now) / SEQ_BUCKET_MS + 1) * SEQ_BUCKET_MS + 5;
-    let target_newest = target_newest.max(old_newest + 5);
-    let mut rebooted = Router::new(key(1), Config { announce_every: 16_000, seed: 9_999, ..Config::default() });
-    rebooted.set_direct(key(2), true, net.now);
-    rebooted.hop_up(key(2), net.now);
-    net.nodes[0] = rebooted;
-    net.nodes[1].origins.get_mut(&key(1)).unwrap().newest = target_newest;
-    net.nodes[2].origins.get_mut(&key(1)).unwrap().newest = target_newest;
+    // Reboot node 0 with a seed likely giving an earlier phase/seq, plus force newest ahead
+    // so both same-phase and cross-phase restarts are tested.
+    let target = ((WALL + net.now) / SEQ_BUCKET_MS + 1) * SEQ_BUCKET_MS + 5;
+    let target = target.max(old_newest + 5);
+    net.nodes[1].origins.get_mut(&key(1)).unwrap().newest = target;
+    net.nodes[2].origins.get_mut(&key(1)).unwrap().newest = target;
 
-    // Trigger node 0's first announcement; neighbour 1 sends self-SeqReq and
-    // node 0 recovers a fresh seq > target_newest within FORCED_GAP.
+    let mut boot2 = Router::new(key(1), Config { announce_every: 16_000, seed: 555, ..Config::default() });
+    boot2.set_direct(key(2), true, net.now);
+    boot2.hop_up(key(2), net.now);
+    net.nodes[0] = boot2;
+    net.link(0, 1);
     net.nodes[0].next_announce = net.now;
     net.run(1_000);
-    assert!(net.nodes[1].origins[&key(1)].newest > target_newest);
-    assert!(net.nodes[2].origins[&key(1)].newest > target_newest);
+    assert!(net.nodes[1].origins[&key(1)].newest > target);
+    assert!(net.nodes[2].origins[&key(1)].newest > target);
     assert!(net.has_route(2, 0));
+
+    // 2) Double restart into yet another boot phase (2-bucket deficit possible),
+    // STILL within SEQ_CATCHUP_SLACK_MS = 3 buckets.
+    net.run(500);
+    let after_boot2 = net.nodes[1].origins[&key(1)].newest;
+    net.cut(0, 1);
+    net.run(20);
+    let mut boot3 = Router::new(key(1), Config { announce_every: 16_000, seed: 777, ..Config::default() });
+    boot3.set_direct(key(2), true, net.now);
+    boot3.hop_up(key(2), net.now);
+    net.nodes[0] = boot3;
+    net.link(0, 1);
+    net.nodes[0].next_announce = net.now;
+    net.run(1_000);
+    assert!(net.nodes[1].origins[&key(1)].newest > after_boot2);
+    assert!(net.has_route(2, 0));
+
+    // 3) Relayed-only restart: disconnect 0 from 1, reboot 0 attached ONLY to
+    // new neighbour 3 (which never knew 0) connected to 2 (0 -- 3 -- 2). Node 2
+    // receives 0's lower seqno relayed from 3 while holding no route, sends
+    // relayed SeqReq through 3, and recovers a route within 1.5s.
+    let mut rnet = Net::new(4, |i| Config { announce_every: 16_000, seed: i as u64 + 1, ..Config::default() });
+    rnet.link(0, 1);
+    rnet.link(1, 2);
+    rnet.link(2, 3);
+    assert!(rnet.until(2_000, |n| n.has_route(2, 0)).is_some());
+    rnet.run(500);
+    let stale_target = ((WALL + rnet.now) / SEQ_BUCKET_MS + 1) * SEQ_BUCKET_MS + 5;
+    let stale_target = stale_target.max(rnet.nodes[2].origins[&key(1)].newest + 5);
+    rnet.nodes[2].origins.get_mut(&key(1)).unwrap().newest = stale_target;
+    rnet.cut(0, 1);
+    rnet.run(1_100); // expire node 2's SEQREQ_GAP after_loss cooldown
+    assert!(!rnet.has_route(2, 0));
+
+    rnet.nodes[0] = Router::new(key(1), Config { announce_every: 16_000, seed: 9_876, ..Config::default() });
+    rnet.link(0, 3);
+    rnet.nodes[0].next_announce = rnet.now;
+    rnet.run(1_500);
+    assert!(rnet.nodes[2].origins[&key(1)].newest > stale_target);
+    assert!(rnet.has_route(2, 0));
 }
 
 #[test]
-fn multi_hop_route_up_and_wire_announcements_emit_no_names() {
-    use crate::mesh::wire::sign_announce;
+fn nearby_route_stays_fresh_when_seq_jumps_across_bucket_rollover() {
+    let mut r = Router::new(key(1), Config { announce_every: 500, ..Config::default() });
+    let nb_good = key(2);
+    let nb_lag = key(3);
+    r.set_direct(nb_good, true, 0);
+    r.hop_up(nb_good, 0);
+    r.set_direct(nb_lag, true, 0);
+    r.hop_up(nb_lag, 0);
+
+    let bucket = WALL;
+    let ann_at = |origin, seq, hops| Announce {
+        hops,
+        cost: 100,
+        origin,
+        seq,
+        flags: 0,
+        scope: 8,
+        uplink: 0,
+        name: Arc::from(""),
+        sig: Sig([0; 64]),
+    };
+    let target = key(9);
+    // Both neighbours deliver bucket k announcement at t=0.
+    r.on_announce(nb_good, ann_at(target, bucket, 1), 0, WALL, |_| true);
+    r.on_announce(nb_lag, ann_at(target, bucket, 1), 0, WALL, |_| true);
+    // Bucket rolls over (+SEQ_BUCKET_MS) 400ms later; nb_good gets it, nb_lag missed once
+    // (still within real-time 3.5 * 500ms = 1750ms). Both vias must stay fresh.
+    r.on_announce(nb_good, ann_at(target, bucket + SEQ_BUCKET_MS, 1), 400, WALL + 400, |_| true);
+    let o = &r.origins[&target];
+    let v_lag = o.via.iter().find(|(k, _)| *k == nb_lag).unwrap().1;
+    assert!(r.fresh(o, &v_lag, 400));
+    // Once real elapsed time exceeds 3.5 * announce_every, nb_lag expires.
+    assert!(!r.fresh(o, &v_lag, 2_000));
+}
+
+#[test]
+fn relayed_signed_announcement_keeps_empty_name_and_valid_signature() {
+    use crate::mesh::wire::{decode_announce, encode_announce, sign_announce, verify_announce};
     let owner = mycel_crypto::DeviceKeys::generate();
-    let mut net = Net::new(3, |i| Config { announce_every: 500, seed: i as u64 + 1, ..Config::default() });
-    net.link(0, 1);
-    net.link(1, 2);
-    assert!(net.until(2_000, |n| n.has_route(2, 0)).is_some());
-    assert!(net.nodes[2].origins[&key(1)].latest.name.is_empty());
-    let o = net.nodes[0].next_announce(WALL);
-    let signed = sign_announce(&owner, o);
-    assert!(signed.name.is_empty());
+    let mut relay = Router::new(key(2), Config { announce_every: 16_000, ..Config::default() });
+    relay.set_direct(owner.sign_pk(), true, 0);
+    relay.hop_up(owner.sign_pk(), 0);
+    relay.set_direct(key(3), true, 0);
+    relay.hop_up(key(3), 0);
+
+    let o = Origination { seq: WALL, flags: F_GATEWAY, scope: 8, uplink: 42 };
+    let wire_bytes = encode_announce(&sign_announce(&owner, o));
+    let decoded = decode_announce(&wire_bytes).unwrap();
+    assert!(decoded.name.is_empty());
+
+    relay.on_announce(owner.sign_pk(), decoded, 0, WALL, verify_announce);
+    relay.tick(100);
+    let mut out = Vec::new();
+    relay.drain(&mut out);
+    let relayed = out
+        .into_iter()
+        .find_map(|o| match o {
+            Out::Announce { to, ann } if to == key(3) => Some(ann),
+            _ => None,
+        })
+        .expect("relay must forward to key(3)");
+    assert!(relayed.name.is_empty());
+    assert!(verify_announce(&relayed));
+    assert_eq!(relayed.hops, 1);
 }

@@ -261,11 +261,24 @@ impl PeerState {
     }
 }
 
+/// A carried bundle failed for a reason that may pass (our own storage): it is
+/// not acknowledged, so carriers offer it again.
+#[derive(Debug)]
+struct Retry;
+
+impl std::fmt::Display for Retry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("temporary failure, the carrier may offer it again")
+    }
+}
+
 #[derive(Clone)]
 struct BundleCursor {
     id: Hash32,
     sealed: bytes::Bytes,
     offered: Instant,
+    /// Where this page of a larger history starts, and where the next one does.
+    start: Option<EnvelopeId>,
     next: Option<EnvelopeId>,
 }
 
@@ -394,12 +407,7 @@ impl Inner {
         };
         let changed = {
             let mut peers = self.peers.lock();
-            let route = route.map(|mut r| {
-                if r.via_name.is_none() {
-                    r.via_name = peers.get(&r.via).and_then(|v| v.name.clone());
-                }
-                r
-            });
+            let route = fill_route_via_name(&peers, route);
             let p = peers.entry(pk).or_default();
             let changed = p.via != via || p.mesh != route;
             (p.via, p.mesh) = (via, route);
@@ -536,19 +544,23 @@ impl Inner {
         let Some(mesh) = &self.mesh else { return };
         let key = (peer, space);
         let previous = self.bundled.lock().get(&key).cloned();
-        let next = previous.as_ref().and_then(|c| c.next);
+        // Within its retry window the last page is built again from where it
+        // started, so an unchanged page is held back and only new or
+        // acknowledged envelopes change it; after that the next page goes.
+        let from = previous.as_ref().and_then(|c| if c.offered.elapsed() < BUNDLE_RETRY { c.start } else { c.next });
         let want_return = self.returns.is_some();
         let candidate = self.with_space(&space, |r| {
             let recipient = r.members().into_iter().find(|(k, _)| k.sign_pk == peer).map(|(k, _)| k)?;
             let mut ids = r.envelope_ids();
             ids.retain(|id| !r.holders(id).contains(&peer));
             ids.sort_unstable();
-            if let Some(next) = next {
-                let start = ids.partition_point(|id| *id < next);
+            if let Some(from) = from {
+                let start = ids.partition_point(|id| *id < from);
                 if start < ids.len() {
                     ids.rotate_left(start);
                 }
             }
+            let start = ids.first().copied();
             let mut ops = r.all_ops();
             ops.sort_unstable_by_key(|o| o.id());
             // Reserve enum discriminant, space ID, want_return and vector length prefixes.
@@ -574,9 +586,9 @@ impl Inner {
             let inner = sealed_bundle::Inner::Data { space, ops, envelopes, want_return };
             let encoded = sealed_bundle::encode_inner(&inner).ok()?;
             let content_id = Hash32::digest("mycel/v1/dtn-bundle-content", &encoded);
-            Some((recipient, encoded, content_id, next))
+            Some((recipient, encoded, content_id, start, next))
         });
-        let Ok(Some((recipient, encoded, content_id, next))) = candidate else { return };
+        let Ok(Some((recipient, encoded, content_id, start, next))) = candidate else { return };
         if previous.as_ref().is_some_and(|c| c.id == content_id && c.offered.elapsed() < BUNDLE_RETRY) {
             return;
         }
@@ -592,7 +604,7 @@ impl Inner {
         if mesh.send_bundle(peer, payload.clone(), BUNDLE_LIFETIME).is_some() {
             self.bundled
                 .lock()
-                .insert(key, BundleCursor { id: content_id, sealed: payload, offered: Instant::now(), next });
+                .insert(key, BundleCursor { id: content_id, sealed: payload, offered: Instant::now(), start, next });
         }
     }
 
@@ -613,7 +625,7 @@ impl Inner {
         let ids: Vec<_> = data.envelopes.iter().map(|env| env.id()).collect();
         self.ingest(&space, data)?;
         anyhow::ensure!(self.with_space(&space, |r| ids.iter().all(|id| r.has_envelope(id)))?, "incomplete bundle");
-        self.flush_inventory(&space)?;
+        self.flush_inventory(&space).context(Retry)?;
         if want_return && self.store.is_some() {
             self.return_inventory(
                 src,
@@ -621,9 +633,23 @@ impl Inner {
                 &ids,
                 mesh::bundle_id(&src, &self.keys.sign_pk(), payload),
                 legacy_return,
-            )?;
+            )
+            .context(Retry)?;
         }
         Ok(())
+    }
+
+    /// A carried bundle for us arrived: whether we are done with it. Applied,
+    /// or refused for good (it doesn't open, its sender isn't a member, the
+    /// invitation is declined, its contents don't validate), it is done: the
+    /// carrier gets its acknowledgement and every copy a receipt. Only a
+    /// failure that may pass ([`Retry`]: our own storage) leaves it with
+    /// carriers to offer again.
+    fn deliver_bundle(&self, src: SignPk, payload: &[u8]) -> bool {
+        match self.on_bundle(src, payload) {
+            Ok(()) => true,
+            Err(e) => e.downcast_ref::<Retry>().is_none(),
+        }
     }
 
     /// Apply a carried delivery using the same signed membership proof and
@@ -1494,7 +1520,7 @@ impl Node {
                 }));
             }
             m.set_bundle_receiver(Arc::new(move |source, bytes| {
-                weak.upgrade().is_some_and(|node| node.on_bundle(source, &bytes).is_ok())
+                weak.upgrade().is_some_and(|node| node.deliver_bundle(source, &bytes))
             }));
         }
         let initial_name = inner.name.lock().clone();
@@ -1922,6 +1948,26 @@ mod discovery_tests {
         assert!(state().online(), "a remote reachable peer can remain online");
         node.shutdown().await.unwrap();
     }
+
+    #[test]
+    fn fill_route_via_name_reads_direct_peer_name() {
+        let mut peers = HashMap::new();
+        let via = DeviceKeys::generate().sign_pk();
+        peers.insert(via, PeerState { name: Some("Bob".into()), ..Default::default() });
+        let filled =
+            fill_route_via_name(&peers, Some(mesh::MeshRoute { via, via_name: None, hops: 2, gateway: false }))
+                .unwrap();
+        assert_eq!(filled.via_name.as_deref(), Some("Bob"));
+    }
+}
+
+fn fill_route_via_name(peers: &HashMap<SignPk, PeerState>, route: Option<mesh::MeshRoute>) -> Option<mesh::MeshRoute> {
+    route.map(|mut r| {
+        if r.via_name.is_none() {
+            r.via_name = peers.get(&r.via).and_then(|v| v.name.clone());
+        }
+        r
+    })
 }
 
 #[cfg(test)]
@@ -2243,5 +2289,121 @@ mod security_exchange_tests {
 
         alice.shutdown().await.unwrap();
         bob.shutdown().await.unwrap();
+    }
+
+    /// A page of a history too large for one bundle is held back like any
+    /// other repeat while its retry window runs, however often a failing
+    /// sync asks (twice per attempt); only then does the next page go.
+    #[tokio::test]
+    async fn offer_bundle_rate_limits_pages_of_a_large_history() {
+        let bob_keys = DeviceKeys::generate();
+        let mut opts = NodeOptions::new(NetMode::Local, "alice");
+        opts.mesh = Some(MeshOptions::default());
+        let alice = Node::spawn(Arc::new(DeviceKeys::generate()), opts).await.unwrap();
+        let (space, _) = alice.create_space().unwrap();
+        alice.with_space(&space, |r| r.add_member(bob_keys.public(), Role::Writer)).unwrap().unwrap();
+        for i in 0..receipts::MAX_IDS + 20 {
+            alice
+                .with_space(&space, |r| r.append(mycel_sync::StreamId::new_feed(), format!("m{i}").into_bytes()))
+                .unwrap()
+                .unwrap();
+        }
+        let key = (bob_keys.sign_pk(), space);
+        let originated = || alice.mesh().unwrap().dtn_stats().originated;
+        let cursor = || alice.inner.bundled.lock().get(&key).cloned().unwrap();
+
+        for _ in 0..4 {
+            alice.inner.offer_bundle(bob_keys.sign_pk(), space);
+        }
+        assert_eq!(originated(), 1, "one page while its retry window runs");
+        let first = cursor();
+        assert!(first.next.is_some(), "the history needs more than one page");
+
+        alice.inner.bundled.lock().get_mut(&key).unwrap().offered = Instant::now() - BUNDLE_RETRY;
+        for _ in 0..4 {
+            alice.inner.offer_bundle(bob_keys.sign_pk(), space);
+        }
+        assert_eq!(originated(), 2, "then the next page, once");
+        assert_eq!(cursor().start, first.next);
+        assert_ne!(cursor().id, first.id);
+
+        alice.shutdown().await.unwrap();
+    }
+
+    /// A carried bundle that can never apply is acknowledged (so its carriers
+    /// stop offering it); one that failed on our own storage is not.
+    #[tokio::test]
+    async fn deliver_bundle_acknowledges_permanent_refusals_but_not_storage_failures() {
+        struct FailingStore;
+        impl Store for FailingStore {
+            fn put_op(&self, _space: &SpaceId, _op: &SignedOp) {}
+            fn put_envelope(&self, _space: &SpaceId, _env: &mycel_sync::Envelope) {}
+            fn put_secrets(
+                &self,
+                _space: &SpaceId,
+                _sealed: Vec<u8>,
+                _durable: bool,
+            ) -> std::result::Result<(), String> {
+                Ok(())
+            }
+            fn flush(&self) -> std::result::Result<(), String> {
+                Err("disk full".into())
+            }
+        }
+
+        let alice_keys = Arc::new(DeviceKeys::generate());
+        let bob_keys = Arc::new(DeviceKeys::generate());
+        let mallory_keys = Arc::new(DeviceKeys::generate());
+        let alice = Node::spawn(alice_keys.clone(), NodeOptions::new(NetMode::Local, "alice")).await.unwrap();
+        let bob = Node::spawn(bob_keys.clone(), NodeOptions::new(NetMode::Local, "bob")).await.unwrap();
+        let mut opts = NodeOptions::new(NetMode::Local, "carol");
+        opts.store = Some(Arc::new(FailingStore));
+        let carol_keys = Arc::new(DeviceKeys::generate());
+        let carol = Node::spawn(carol_keys.clone(), opts).await.unwrap();
+
+        let (space, _) = alice.create_space().unwrap();
+        alice.with_space(&space, |r| r.add_member(bob_keys.public(), Role::Writer)).unwrap().unwrap();
+        alice.with_space(&space, |r| r.add_member(carol_keys.public(), Role::Writer)).unwrap().unwrap();
+        let env = alice
+            .with_space(&space, |r| r.append(mycel_sync::StreamId::new_feed(), b"hi".to_vec()))
+            .unwrap()
+            .unwrap()
+            .1;
+        let ops = alice.with_space(&space, |r| r.all_ops()).unwrap();
+        let data = |to: &DeviceKeys| {
+            let inner = sealed_bundle::Inner::Data {
+                space,
+                ops: ops.clone(),
+                envelopes: vec![env.clone()],
+                want_return: false,
+            };
+            sealed_bundle::seal(alice_keys.sign_pk(), &to.public(), &inner).unwrap()
+        };
+
+        // permanent: not a bundle at all, sealed by someone else, a sender who
+        // isn't a member of the space (the invitation is declined)
+        assert!(bob.inner.deliver_bundle(alice_keys.sign_pk(), b"garbage"));
+        assert!(bob.inner.deliver_bundle(mallory_keys.sign_pk(), &data(&bob_keys)));
+        let (theirs, genesis) = Replica::create(mallory_keys.clone(), None).unwrap();
+        let other = genesis.id();
+        let from_mallory = sealed_bundle::seal(
+            mallory_keys.sign_pk(),
+            &bob_keys.public(),
+            &sealed_bundle::Inner::Data { space: other, ops: theirs.all_ops(), envelopes: vec![], want_return: false },
+        )
+        .unwrap();
+        assert!(bob.inner.on_bundle(mallory_keys.sign_pk(), &from_mallory).is_err());
+        assert!(bob.inner.deliver_bundle(mallory_keys.sign_pk(), &from_mallory));
+        assert!(!bob.inner.spaces.lock().contains_key(&other));
+        // applied
+        assert!(bob.inner.deliver_bundle(alice_keys.sign_pk(), &data(&bob_keys)));
+        // temporary: carol could not commit what she took
+        let err = carol.inner.on_bundle(alice_keys.sign_pk(), &data(&carol_keys)).unwrap_err();
+        assert!(err.downcast_ref::<Retry>().is_some(), "{err:#}");
+        assert!(!carol.inner.deliver_bundle(alice_keys.sign_pk(), &data(&carol_keys)));
+
+        alice.shutdown().await.unwrap();
+        bob.shutdown().await.unwrap();
+        carol.shutdown().await.unwrap();
     }
 }

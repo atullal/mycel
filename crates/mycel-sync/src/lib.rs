@@ -27,6 +27,9 @@ mod keys;
 
 pub use keys::{Clock, KeyPolicy};
 
+/// Writes an envelope durably before it is applied; an error rejects it.
+type CommitEnvelope<'a> = dyn Fn(&SpaceId, &Envelope) -> std::result::Result<(), String> + 'a;
+
 pub type EnvelopeId = Hash32;
 
 const CTX_ENV_SIG: &str = "mycel/v0/envelope";
@@ -805,11 +808,7 @@ impl Replica {
         Ok(true)
     }
 
-    fn stage_envelope(
-        &mut self,
-        env: Envelope,
-        commit: Option<&dyn Fn(&SpaceId, &Envelope) -> std::result::Result<(), String>>,
-    ) -> Result<Option<EnvelopeId>> {
+    fn stage_envelope(&mut self, env: Envelope, commit: Option<&CommitEnvelope<'_>>) -> Result<Option<EnvelopeId>> {
         if env.header.space != self.space_id() {
             return Err(SyncError::WrongSpace);
         }
