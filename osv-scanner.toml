@@ -46,45 +46,45 @@ reason = "atomic-polyfill unmaintained: heapless 0.7 (via postcard) uses it only
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0574"
-ignoreUntil = 2027-03-31
-reason = "heapless 0.7 via postcard's default features (iroh-relay); only postcard's heapless::Vec flavour links it, and neither Mycel nor Iroh calls it; no postcard 1.x without heapless 0.7"
+ignoreUntil = 2027-01-31
+reason = "heapless 0.7.17 via postcard; FindMutView unused"
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0575"
-ignoreUntil = 2027-03-31
-reason = "heapless 0.7 via postcard's default features (iroh-relay); only postcard's heapless::Vec flavour links it, and neither Mycel nor Iroh calls it; no postcard 1.x without heapless 0.7"
+ignoreUntil = 2027-01-31
+reason = "heapless 0.7.17 via postcard; Spsc unused"
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0576"
-ignoreUntil = 2027-03-31
-reason = "heapless 0.7 via postcard's default features (iroh-relay); only postcard's heapless::Vec flavour links it, and neither Mycel nor Iroh calls it; no postcard 1.x without heapless 0.7"
+ignoreUntil = 2027-01-31
+reason = "heapless 0.7.17 via postcard; IndexMap unused"
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0577"
-ignoreUntil = 2027-03-31
-reason = "heapless 0.7 via postcard's default features (iroh-relay); only postcard's heapless::Vec flavour links it, and neither Mycel nor Iroh calls it; no postcard 1.x without heapless 0.7"
+ignoreUntil = 2027-01-31
+reason = "heapless 0.7.17 via postcard; panicking Drop types unused"
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0578"
-ignoreUntil = 2027-03-31
-reason = "heapless 0.7 via postcard's default features (iroh-relay); only postcard's heapless::Vec flavour links it, and neither Mycel nor Iroh calls it; no postcard 1.x without heapless 0.7"
+ignoreUntil = 2027-01-31
+reason = "heapless 0.7.17 via postcard; SortedLinkedList unused"
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0579"
-ignoreUntil = 2027-03-31
-reason = "heapless 0.7 via postcard's default features (iroh-relay); only postcard's heapless::Vec flavour links it, and neither Mycel nor Iroh calls it; no postcard 1.x without heapless 0.7"
+ignoreUntil = 2027-01-31
+reason = "heapless 0.7.17 via postcard; Deque unused"
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0580"
-ignoreUntil = 2027-03-31
-reason = "heapless 0.7 via postcard's default features (iroh-relay); only postcard's heapless::Vec flavour links it, and neither Mycel nor Iroh calls it; no postcard 1.x without heapless 0.7"
+ignoreUntil = 2027-01-31
+reason = "heapless 0.7.17 via postcard; Treiber stack unused"
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0581"
-ignoreUntil = 2027-03-31
-reason = "heapless 0.7 via postcard's default features (iroh-relay); only postcard's heapless::Vec flavour links it, and neither Mycel nor Iroh calls it; no postcard 1.x without heapless 0.7"
+ignoreUntil = 2027-01-31
+reason = "heapless 0.7.17 via postcard; Deque unused"
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0582"
-ignoreUntil = 2027-03-31
-reason = "heapless 0.7 via postcard's default features (iroh-relay); only postcard's heapless::Vec flavour links it, and neither Mycel nor Iroh calls it; no postcard 1.x without heapless 0.7"
+ignoreUntil = 2027-01-31
+reason = "heapless 0.7.17 via postcard; IndexMap unused"
