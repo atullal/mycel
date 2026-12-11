@@ -220,8 +220,12 @@ impl Scope {
     }
 }
 
+/// A space's cached scope, with the feed revision and graph size it was built
+/// from, so a change to either rebuilds it.
+type CachedScope = ((u64, u64), usize, Option<Arc<Scope>>);
+
 #[derive(Default)]
-pub(in crate::runtime) struct PeopleCache(BTreeMap<SpaceId, ((u64, u64), usize, Option<Arc<Scope>>)>);
+pub(in crate::runtime) struct PeopleCache(BTreeMap<SpaceId, CachedScope>);
 
 impl Runtime {
     pub(in crate::runtime) fn publish_previous_continuations(&self) -> Result<()> {

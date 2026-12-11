@@ -66,7 +66,7 @@ A first contact usually starts from a contact code, which carries the device’s
 When two devices are out of range of each other and a third is in range of both, traffic goes through the third. That device need not be a contact or a member of anything the other two share. What it forwards is the encrypted QUIC traffic of their connection: it can drop or delay it, but can’t read, change or forge it. There is no server, no coordinator and no special node; every Mycel device is a router.
 <!-- ARCHITECTURE.md §The mesh; USER_GUIDE.md §The mesh -->
 
-Each device announces itself about every 16 seconds in an announcement signed by its key, and each neighbour passes it on once with its own cost added. Most announcements travel 2 hops, and every eighth one the full 10. Each hop’s cost is measured: its round-trip time plus the time to move 64 KiB, plus 2 ms. A route is accepted only if it is strictly closer to the destination than anything the device has told others, which keeps routes free of loops even while the mesh is changing. This condition comes from the Babel routing protocol.
+Each device announces itself about every 16 seconds in an announcement signed by its key (with empty display names and coarsened sequence numbers on current builds, so relays do not learn display names or sub-minute clock offsets), and each neighbour passes it on once with its own cost added. Most announcements travel 2 hops, and every eighth one the full 10. Each hop’s cost is measured: its round-trip time plus the time to move 64 KiB, plus 2 ms. A route is accepted only if it is strictly closer to the destination than anything the device has told others, which keeps routes free of loops even while the mesh is changing. This condition comes from the Babel routing protocol.
 <!-- ARCHITECTURE.md §The mesh; ROUTING.md §Feasibility condition, §Fisheye scope -->
 
 Up to 3 routes per destination, through different neighbours, are open as separate paths, so traffic moves to another if one goes dark. A direct path always wins over the mesh. Relaying for others is capped at 1 MiB/s per neighbour and 4 MiB/s in total.
@@ -115,7 +115,7 @@ The content of a message is end-to-end encrypted on every path. What differs is 
 |---|---|---|
 | n0’s relay server | only encrypted QUIC traffic; the docs don’t say more | read or change traffic |
 | A device relaying over the internet | which two devices, when, and how much, plus the client’s IP address | read, change or forge traffic, or pose as either end |
-| A device in the mesh | which two devices, when, and how much; nearby devices’ names | read, change or forge traffic |
+| A device in the mesh | which two devices, when, and how much; direct neighbours’ names | read, change or forge traffic |
 | A carrier | which device a bundle is from and for, its padded size, and when it moves | see which chat it belongs to, read or alter it, or fake a receipt |
 | A keeper or delivery device | member keys, who wrote each envelope, sizes and timing | read content; it can withhold data |
 | The DHT and n0’s lookup server | a device’s signed record: the IP address of public devices, or the relays a device uses | forge a record |

@@ -147,13 +147,16 @@ pub const MAX_CLOCK_SKEW_MS: u64 = 10 * 60 * 1000;
 /// Coarsening bucket for origination `seq` numbers (offset by a random
 /// per-boot phase) so sub-minute clock skew cannot be fingerprinted.
 pub const SEQ_BUCKET_MS: u64 = 60_000;
-/// Bounded restart catch-up slack so a freshly started node can advance past an
-/// earlier boot's seqno without allowing a peer to push `seq` outside the skew
-/// window.
-const SEQ_CATCHUP_SLACK_MS: u64 = 2 * SEQ_BUCKET_MS;
-const SEQ_UPPER_SKEW_MS: u64 = MAX_CLOCK_SKEW_MS + 3 * SEQ_BUCKET_MS;
+/// Bounded restart catch-up slack (three buckets) so a device restarting
+/// repeatedly or pushed by a relayed seqno request can still advance past an
+/// earlier boot's highest seqno without allowing peers to push `seq` outside the
+/// skew window.
+const SEQ_CATCHUP_SLACK_MS: u64 = 3 * SEQ_BUCKET_MS;
+const SEQ_UPPER_SKEW_MS: u64 = MAX_CLOCK_SKEW_MS + 4 * SEQ_BUCKET_MS;
 const SEQ_LOWER_SKEW_MS: u64 = MAX_CLOCK_SKEW_MS + SEQ_BUCKET_MS;
-const _: () = assert!(SEQ_BUCKET_MS + FAR_EVERY * 16_000 < 16_000 * 3 * FAR_EVERY);
+/// Discrete bucket rollovers and restart catch-up can jump `o.newest` by up to
+/// this many ms in one step without any time passing.
+const SEQ_FRESH_SLACK_MS: u64 = SEQ_BUCKET_MS + SEQ_CATCHUP_SLACK_MS;
 /// Fisheye: every period an origin announces to this many hops ...
 pub const NEAR_SCOPE: u8 = 2;
 /// ... and to its full scope every this many periods (far routes refresh,
@@ -626,6 +629,9 @@ struct Origin {
     /// We told our neighbours we have no route (until a feasible one returns).
     retracted: bool,
     last_req: Option<Time>,
+    /// Separate rate-limit for direct-neighbour restart catch-up requests so
+    /// an earlier `after_loss` request never delays reboot recovery.
+    last_direct_req: Option<Time>,
     /// The seqno request we last forwarded: (seq, hops left), to forward
     /// each once (again only if a later copy can travel further).
     req_forwarded: (u64, u8),
@@ -787,8 +793,10 @@ impl Router {
         let total = cfg.relay_rate_total as f64;
         let gw = cfg.gateway_rate as f64;
         let inet = cfg.internet_relay_rate as f64;
-        let mut rng = (cfg.seed ^ u64::from_le_bytes(me.0[..8].try_into().unwrap_or([7; 8]))) | 1;
-        let seq_phase = Self::step_rng(&mut rng) % SEQ_BUCKET_MS;
+        let rng = (cfg.seed ^ u64::from_le_bytes(me.0[..8].try_into().unwrap_or([7; 8]))) | 1;
+        let mut phase_rng =
+            (cfg.seed ^ 0x9e37_79b9_7f4a_7c15 ^ u64::from_le_bytes(me.0[8..16].try_into().unwrap_or([3; 8]))) | 1;
+        let seq_phase = Self::step_rng(&mut phase_rng) % SEQ_BUCKET_MS;
         Router {
             me,
             internet: false,
@@ -917,9 +925,14 @@ impl Router {
     }
 
     /// A via's seqno is recent enough, and it was heard recently enough.
+    /// The seqno margin includes `SEQ_FRESH_SLACK_MS` so discrete bucket
+    /// rollovers and restart catch-up jumps never invalidate a live route,
+    /// regardless of `cfg.announce_every`.
     fn fresh(&self, o: &Origin, v: &Via, now: Time) -> bool {
         let k = self.scale(v.hops);
-        v.seq + self.cfg.announce_every * 3 * k >= o.newest
+        v.seq.saturating_add(
+            self.cfg.announce_every.saturating_mul(3).saturating_mul(k).saturating_add(SEQ_FRESH_SLACK_MS),
+        ) >= o.newest
             && now.saturating_sub(v.at) < self.cfg.announce_every * 7 / 2 * k
     }
 
@@ -934,6 +947,11 @@ impl Router {
 
     pub fn stats(&self) -> Stats {
         self.stats
+    }
+
+    #[cfg(test)]
+    pub(crate) fn seq_phase(&self) -> u64 {
+        self.seq_phase
     }
 
     // ───────────── neighbours and the internet ─────────────
@@ -1154,8 +1172,8 @@ impl Router {
 
     /// The fields of our next announcement: a coarsened, phase-shifted seqno
     /// (still in ms, strictly increasing, boundedly catching up to any seqno
-    /// requested by direct neighbours after a restart), our flags, the fisheye
-    /// scope and our uplink cost.
+    /// requested by neighbours or relayed seqno requests), our flags, the
+    /// fisheye scope and our uplink cost.
     pub fn next_announce(&mut self, wall: u64) -> Origination {
         let coarse = wall.saturating_add(self.seq_phase) / SEQ_BUCKET_MS * SEQ_BUCKET_MS;
         let floor = self.seq_floor.min(coarse.saturating_add(SEQ_CATCHUP_SLACK_MS));
@@ -1227,9 +1245,15 @@ impl Router {
             self.stats.announcements_stale += 1;
             return;
         }
-        let far_window = self.cfg.announce_every * 3 * self.cfg.far_every.max(1);
-        let stale_far = self.origins.get(&a.origin).is_some_and(|o| a.seq + far_window < o.newest);
-        if stale_far && !(a.origin == from && a.hops == 0) {
+        let far_window = self
+            .cfg
+            .announce_every
+            .saturating_mul(3)
+            .saturating_mul(self.cfg.far_every.max(1))
+            .saturating_add(SEQ_FRESH_SLACK_MS);
+        let stale_far = self.origins.get(&a.origin).is_some_and(|o| a.seq.saturating_add(far_window) < o.newest);
+        let no_route = self.best_route(&a.origin, now).is_none();
+        if stale_far && !(a.origin == from && a.hops == 0) && !no_route {
             self.stats.announcements_stale += 1;
             return;
         }
@@ -1250,17 +1274,27 @@ impl Router {
                 self.verified.insert(verified);
             }
         }
-        // A direct neighbour restarted with a lower phase/seqno: send a direct
-        // seqno request so it can jump past our stored `newest` on its next
-        // announcement.
-        if a.origin == from
-            && a.hops == 0
-            && let Some(o) = self.origins.get_mut(&a.origin)
-            && a.seq < o.newest
+        // Babel RFC 8966 §3.8.2.2 catch-up: if an origin restarted with a lower
+        // coarse phase/seqno (or returned after retraction with the exact same
+        // seqno), ask it for `newest + 1` so relays forward the restored route.
+        if let Some(o) = self.origins.get(&a.origin)
+            && (a.seq < o.newest || (a.origin == from && a.hops == 0 && a.seq == o.newest && o.retracted))
         {
-            if o.last_req.is_none_or(|t| now.saturating_sub(t) >= SEQREQ_GAP) {
+            if a.origin == from && a.hops == 0 {
+                if let Some(o) = self.origins.get_mut(&a.origin)
+                    && o.last_direct_req.is_none_or(|t| now.saturating_sub(t) >= SEQREQ_GAP)
+                {
+                    o.last_direct_req = Some(now);
+                    let req = SeqReq { origin: a.origin, seq: o.newest.saturating_add(1), hops: 1 };
+                    self.stats.seqreqs_sent += 1;
+                    self.out.push(Out::SeqReq { to: from, req });
+                }
+            } else if no_route
+                && let Some(o) = self.origins.get_mut(&a.origin)
+                && o.last_req.is_none_or(|t| now.saturating_sub(t) >= SEQREQ_GAP)
+            {
                 o.last_req = Some(now);
-                let req = SeqReq { origin: a.origin, seq: o.newest.saturating_add(1), hops: 1 };
+                let req = SeqReq { origin: a.origin, seq: o.newest.saturating_add(1), hops: SEQREQ_HOPS };
                 self.stats.seqreqs_sent += 1;
                 self.out.push(Out::SeqReq { to: from, req });
             }
@@ -1297,14 +1331,18 @@ impl Router {
             heard: Vec::new(),
             retracted: false,
             last_req: None,
+            last_direct_req: None,
             req_forwarded: (0, 0),
             seen: now,
         });
         o.seen = now;
+        // If a rebooted origin repeats `o.newest` exactly with updated flags or
+        // uplink cost, receivers keep the prior copy until the next periodic announcement.
         if seq > o.newest {
             o.newest = seq;
             o.latest = a;
             o.heard.clear();
+            o.req_forwarded = (0, 0);
         }
         if seq == o.newest && !o.heard.iter().any(|(k, _)| *k == from) {
             o.heard.push((from, adv));
@@ -1412,10 +1450,12 @@ impl Router {
             return;
         }
         if req.origin == self.me {
+            let need_bump = req.seq > self.seq && req.seq > self.seq_floor;
             self.seq_floor = self.seq_floor.max(req.seq);
-            if self.last_forced.is_none_or(|t| now.saturating_sub(t) >= FORCED_GAP) {
-                self.last_forced = Some(now);
-                self.next_announce = now; // answer with a fresh one ...
+            let due = self.last_forced.map_or(now, |t| now.max(t + FORCED_GAP));
+            if due == now || (need_bump && self.next_announce > due) {
+                self.last_forced = Some(due);
+                self.next_announce = self.next_announce.min(due); // answer with a fresh one ...
                 self.force_full = true; // ... that reaches the requester
             }
             return;
@@ -1434,7 +1474,6 @@ impl Router {
             return;
         }
         if req.hops > 1 && (req.seq, req.hops) > o.req_forwarded {
-            o.req_forwarded = (req.seq, req.hops);
             // toward the origin: along any route we still know
             let next = o
                 .via
@@ -1443,6 +1482,7 @@ impl Router {
                 .min_by_key(|(n, v)| (v.cost, n.0))
                 .map(|(n, _)| *n);
             if let Some(n) = next {
+                o.req_forwarded = (req.seq, req.hops);
                 self.stats.seqreqs_sent += 1;
                 self.out.push(Out::SeqReq { to: n, req: SeqReq { hops: req.hops - 1, ..req } });
             }

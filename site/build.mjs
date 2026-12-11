@@ -15,6 +15,12 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { featureArt, paperFigures } from './art.mjs';
 
+// Remove until nothing changes, so a removal can't join two halves into a new
+// match (e.g. "<!-<!-- -->-" leaving "<!--").
+const untilStable = (s, step) => { for (let prev; prev !== s;) { prev = s; s = step(s); } return s; };
+// Source comments (<!-- -->) in the Markdown are notes for editors, never output.
+const stripComments = (s) => untilStable(s, (t) => t.replace(/<!--[\s\S]*?-->/g, '')).replace(/<!--|-->/g, '');
+
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
 const out = join(here, 'dist');
@@ -363,7 +369,7 @@ async function readPapers() {
   for (const name of names) {
     const { meta, body } = frontMatter(await readFile(join(here, 'papers', name), 'utf8'));
     const slug = name.replace(/\.md$/, '');
-    const words = body.replace(/<!--[\s\S]*?-->/g, '').split(/\s+/).filter(Boolean).length;
+    const words = stripComments(body).split(/\s+/).filter(Boolean).length;
     list.push({ slug, meta, body, minutes: Math.max(1, Math.round(words / 220)) });
   }
   return list.sort((a, b) => (Number(a.meta.order) || 99) - (Number(b.meta.order) || 99));
@@ -382,7 +388,7 @@ function frontMatter(text) {
 }
 
 const slugify = (s) =>
-  s.toLowerCase().replace(/<[^>]+>/g, '').replace(/&[a-z#0-9]+;/g, '').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+  untilStable(s.toLowerCase(), (t) => t.replace(/<[^>]+>/g, '')).replace(/&[a-z#0-9]+;/g, '').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 
 /** Inline Markdown: code, links, images, strong and emphasis. */
 function inline(text, opts = {}) {
@@ -405,7 +411,7 @@ function inline(text, opts = {}) {
  * callout. HTML comments are dropped. Returns the HTML and the h2 outline.
  */
 function markdown(text, opts = {}) {
-  const lines = text.replace(/<!--[\s\S]*?-->/g, '').replace(/\r/g, '').split('\n');
+  const lines = stripComments(text).replace(/\r/g, '').split('\n');
   const html = [];
   const outline = [];
   let figures = 0;
@@ -490,7 +496,7 @@ if (papers.length) {
   for (const paper of papers) {
     const root = '../../';
     const { meta } = paper;
-    const body = markdown(paper.body.replace(/<!--[\s\S]*?-->/g, '').replace(/^\s*#\s+.*\n/, ''), mdLinks(root));
+    const body = markdown(stripComments(paper.body).replace(/^\s*#\s+.*\n/, ''), mdLinks(root));
     const title = meta.title || /^#\s+(.*)$/m.exec(paper.body)?.[1] || paper.slug;
     const outline = [...(meta.summary ? [{ id: 'summary', title: 'Summary' }] : []), ...body.outline];
     const metaLine = [`${paper.minutes} minute read`, meta.updated && `Updated ${longDate(meta.updated)}`, meta.based && `Based on ${esc(meta.based)}`]
@@ -555,7 +561,7 @@ if (featuresSource) {
   const { meta, body } = frontMatter(featuresSource);
   // Each ## is a group: its first paragraphs are the intro, `::art <name>`
   // asks for a panel from art.mjs, and each ### is a feature.
-  const groups = body.replace(/<!--[\s\S]*?-->/g, '').split(/^##\s+/m).slice(1).map((chunk) => {
+  const groups = stripComments(body).split(/^##\s+/m).slice(1).map((chunk) => {
     const [titleLine, ...rest] = chunk.split('\n');
     let [intro, ...items] = rest.join('\n').split(/^###\s+/m);
     let art = '';

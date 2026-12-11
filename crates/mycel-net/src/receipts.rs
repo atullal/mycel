@@ -273,7 +273,8 @@ impl Inner {
             }
             Ok(())
         })??;
-        self.note_inventory(&proof.space, source, &proof.ids)
+        // only storing who holds what can fail here, and that may pass
+        self.note_inventory(&proof.space, source, &proof.ids).context(super::Retry)
     }
 
     pub(super) fn accept_return(&self, source: SignPk, sealed: &[u8]) -> Result<()> {
