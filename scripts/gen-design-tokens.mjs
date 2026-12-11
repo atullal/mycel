@@ -74,7 +74,6 @@ const sizes = items(tokens.sizes).map(([k, v]) => {
 const pairSizes = sizes.filter(([, m]) => !m.single);
 const singleSizes = sizes.filter(([, m]) => m.single);
 const avatarSizes = tokens.avatarSizes;
-const markTileSizes = tokens.markTileSizes;
 
 // Derived colours: alpha of an existing colour token (or white on black screens). Never a new hue.
 const derived = items(tokens.derivedColors).map(([k, d]) => {
@@ -224,7 +223,6 @@ ${types.map(([k, t]) => `    public static let type${cap(k)}: CGFloat = ${t.desk
 ${pairSizes.map(([k, m]) => `        public static let ${k} = Metric(phone: ${m.phone}, desktop: ${m.desktop})`).join("\n")}
 ${singleSizes.map(([k, m]) => `        public static let ${k}: CGFloat = ${m.phone}`).join("\n")}
         public static let avatars: [CGFloat] = [${avatarSizes.join(", ")}]
-        public static let markTiles: [CGFloat] = [${markTileSizes.join(", ")}]
     }
 
     // MARK: Motion (durations in seconds)
@@ -400,7 +398,6 @@ ${ratios.map(([k, v]) => `    public static final float ${upper(k)} = ${f(v)};`)
 
     /** Avatar diameters and mark tile sizes, dp. */
     public static final int[] AVATAR_SIZES_DP = {${avatarSizes.join(", ")}};
-    public static final int[] MARK_TILE_SIZES_DP = {${markTileSizes.join(", ")}};
 
     // Shadows. Light and dark layers; pick by the night mode.
 ${shadows.flatMap(([k, s]) => MODES.map((mode) => `    public static final ShadowLayer[] SHADOW_${upper(k)}_${mode.toUpperCase()} = {${shadowLayers(s, mode).map(jLayer).join(", ")}};`)).join("\n")}
@@ -575,7 +572,6 @@ ${sizes.map(([k, m]) => `SIZE_${upper(k)} = ${m.desktop}`).join("\n")}
 ${pyDict("SIZES_DESKTOP", sizes.map(([k, m]) => [lsnake(k), m.desktop]))}
 ${pyDict("SIZES_PHONE", sizes.map(([k, m]) => [lsnake(k), m.phone]))}
 AVATAR_SIZES = (${avatarSizes.join(", ")})
-MARK_TILE_SIZES = (${markTileSizes.join(", ")})
 
 TONE_NAMES = (${tones.map((t) => `"${t}"`).join(", ")})
 # GTK colour names for the tones, in the same order: @mycel_tone_<name>.

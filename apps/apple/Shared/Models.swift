@@ -93,8 +93,8 @@ enum InviteLink {
     static func shareURL(code: String) -> URL? {
         var parts = URLComponents()
         parts.scheme = "https"
-        parts.host = "atullal.xyz"
-        parts.path = "/mycel/invite/"
+        parts.host = "mycel-chat.com"
+        parts.path = "/invite/"
         parts.fragment = code
         return parts.url
     }
@@ -112,7 +112,9 @@ enum InviteLink {
     static func code(from url: URL) throws -> String {
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               parts.user == nil, parts.password == nil, parts.port == nil, parts.query == nil,
-              (parts.scheme == "https" && parts.host == "atullal.xyz" && parts.path == "/mycel/invite/") ||
+              (parts.scheme == "https" && parts.host == "mycel-chat.com" && (parts.path == "/invite/" || parts.path == "/invite")) ||
+              // Links shared before the site moved to its own domain.
+              (parts.scheme == "https" && parts.host == "atullal.xyz" && (parts.path == "/mycel/invite/" || parts.path == "/mycel/invite")) ||
               ((parts.scheme == "mycel" || parts.scheme == "mycel-native") && parts.host == "invite" && parts.path.isEmpty),
               let code = parts.fragment, code.hasPrefix("mycel:"), code.utf8.count <= 8192
         else { throw MycelError("This invite link is invalid. Ask them to share it again.") }

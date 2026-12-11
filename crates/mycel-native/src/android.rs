@@ -190,7 +190,9 @@ pub extern "system" fn Java_com_atullal_mycel_nativeapp_Core_videoPush(
 // pass through strings or JSON, and background Java threads do their own I/O.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_atullal_mycel_nativeapp_Core_bleInfo(
-    env: JNIEnv<'_>, _: JClass<'_>, psm: jni::sys::jint,
+    env: JNIEnv<'_>,
+    _: JClass<'_>,
+    psm: jni::sys::jint,
 ) -> jni::sys::jbyteArray {
     let value = u16::try_from(psm).ok().and_then(|psm| mycel_link_ble::android::active()?.info(psm));
     value.and_then(|b| env.byte_array_from_slice(&b).ok()).map(|a| a.into_raw()).unwrap_or(ptr::null_mut())
@@ -198,52 +200,89 @@ pub extern "system" fn Java_com_atullal_mycel_nativeapp_Core_bleInfo(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_atullal_mycel_nativeapp_Core_bleEvent(
-    mut env: JNIEnv<'_>, _: JClass<'_>, event: JString<'_>, peripheral: JString<'_>, channel: jlong,
+    mut env: JNIEnv<'_>,
+    _: JClass<'_>,
+    event: JString<'_>,
+    peripheral: JString<'_>,
+    channel: jlong,
     value: jni::objects::JByteArray<'_>,
 ) -> jni::sys::jboolean {
     let Some(driver) = mycel_link_ble::android::active() else { return 0 };
-    if channel < 0 || event.is_null() {return 0;}
-    let Ok(event) = env.get_string(&event).map(|s| s.to_string_lossy().into_owned()) else {return 0};
-    if event.len() > 24 {return 0}
-    let pid = if peripheral.is_null() { None } else {
-        let Ok(p) = env.get_string(&peripheral).map(|s| s.to_string_lossy().into_owned()) else {return 0;};
-        if p.is_empty() || p.len() > 72 { return 0; }
+    if channel < 0 || event.is_null() {
+        return 0;
+    }
+    let Ok(event) = env.get_string(&event).map(|s| s.to_string_lossy().into_owned()) else { return 0 };
+    if event.len() > 24 {
+        return 0;
+    }
+    let pid = if peripheral.is_null() {
+        None
+    } else {
+        let Ok(p) = env.get_string(&peripheral).map(|s| s.to_string_lossy().into_owned()) else {
+            return 0;
+        };
+        if p.is_empty() || p.len() > 72 {
+            return 0;
+        }
         Some(p)
     };
-    let bytes = if value.is_null() {Vec::new()} else {
-        let Ok(len) = env.get_array_length(&value) else {return 0;};
-        if len > 99 { return 0; }
-        let Ok(bytes) = env.convert_byte_array(value) else {return 0;};
+    let bytes = if value.is_null() {
+        Vec::new()
+    } else {
+        let Ok(len) = env.get_array_length(&value) else {
+            return 0;
+        };
+        if len > 99 {
+            return 0;
+        }
+        let Ok(bytes) = env.convert_byte_array(value) else {
+            return 0;
+        };
         bytes
     };
     driver.event(&event, pid.as_deref(), channel as u64, &bytes) as _
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_atullal_mycel_nativeapp_Core_blePoll(
-    env: JNIEnv<'_>, _: JClass<'_>,
-) -> jstring {
-    mycel_link_ble::android::active().and_then(|d| d.poll()).and_then(|s| env.new_string(s).ok())
-        .map(|s| s.into_raw()).unwrap_or(ptr::null_mut())
+pub extern "system" fn Java_com_atullal_mycel_nativeapp_Core_blePoll(env: JNIEnv<'_>, _: JClass<'_>) -> jstring {
+    mycel_link_ble::android::active()
+        .and_then(|d| d.poll())
+        .and_then(|s| env.new_string(s).ok())
+        .map(|s| s.into_raw())
+        .unwrap_or(ptr::null_mut())
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_atullal_mycel_nativeapp_Core_bleRx(
-    env: JNIEnv<'_>, _: JClass<'_>, channel: jlong, bytes: jni::objects::JByteArray<'_>,
+    env: JNIEnv<'_>,
+    _: JClass<'_>,
+    channel: jlong,
+    bytes: jni::objects::JByteArray<'_>,
 ) -> jni::sys::jboolean {
-    if channel <= 0 || bytes.is_null() {return 0}
-    let Ok(len) = env.get_array_length(&bytes) else {return 0};
-    if len <= 0 || len as usize > mycel_link_ble::android::MAX_RX {return 0;}
+    if channel <= 0 || bytes.is_null() {
+        return 0;
+    }
+    let Ok(len) = env.get_array_length(&bytes) else { return 0 };
+    if len <= 0 || len as usize > mycel_link_ble::android::MAX_RX {
+        return 0;
+    }
     let Some(driver) = mycel_link_ble::android::active() else { return 0 };
-    let Ok(data) = env.convert_byte_array(bytes) else {return 0};
+    let Ok(data) = env.convert_byte_array(bytes) else { return 0 };
     driver.rx(channel as u64, &data) as _
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_atullal_mycel_nativeapp_Core_bleTx(
-    env: JNIEnv<'_>, _: JClass<'_>, channel: jlong,
+    env: JNIEnv<'_>,
+    _: JClass<'_>,
+    channel: jlong,
 ) -> jni::sys::jbyteArray {
-    if channel <= 0 {return ptr::null_mut()}
-    mycel_link_ble::android::active().and_then(|d| d.tx(channel as u64))
-        .and_then(|b| env.byte_array_from_slice(&b).ok()).map(|a| a.into_raw()).unwrap_or(ptr::null_mut())
+    if channel <= 0 {
+        return ptr::null_mut();
+    }
+    mycel_link_ble::android::active()
+        .and_then(|d| d.tx(channel as u64))
+        .and_then(|b| env.byte_array_from_slice(&b).ok())
+        .map(|a| a.into_raw())
+        .unwrap_or(ptr::null_mut())
 }

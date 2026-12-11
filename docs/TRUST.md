@@ -1002,10 +1002,12 @@ A relay learns metadata:
   devices on the path.
 - When, how often and how much. Packet sizes and timing reveal activity
   patterns: a call is a steady 50 packets/s, a file is a burst.
-- Who is around. An announcement carries its origin's device key and display
-  name, the same name already shown over Bluetooth, peer-to-peer Wi-Fi and the
-  LAN. It travels 2 hops in most periods and up to 10 hops in every 8th, and
-  every device in that range receives it.
+- Who is around. An announcement carries its origin's device key (no display
+  name; the wire name field is empty on current builds, while direct peers learn
+  each other's display names from direct link discovery). It travels 2 hops in
+  most periods and up to 10 hops in every 8th, and every device in that range
+  receives it. Its sequence number is coarsened to 60 s buckets with a random
+  per-boot phase so relays cannot fingerprint sub-minute wall-clock skew.
 
 ### What a malicious relay can do
 
@@ -1203,10 +1205,11 @@ Inner   = Data { space, ops, envelopes, want_return } | Return { body, sig }
   keys ([§6]).
 - Carriers cannot alter a bundle: the source signs the outer bundle ID (a hash
   of the sealed payload), HPKE Base mode provides confidentiality and integrity
-  with `src ‖ dst` bound in `info` to authenticate the claimed endpoints, and
-  envelopes and ops inside carry their own signatures. They cannot fake
-  delivery: end-recipient receipts (`Inner::Return`) are signed by the original
-  recipient and travel inside the same sealed, bucket-padded format.
+  with `src ‖ dst` bound in `info` to bind the ciphertext to the signed
+  endpoints, and envelopes and ops inside carry their own signatures. They
+  cannot fake delivery: end-recipient receipts (`Inner::Return`) are signed by
+  the original recipient and travel inside the same sealed, bucket-padded
+  format.
 - Transition compatibility (until 2027-02): senders emit only `MYCEL/DTN/2\0`,
   so devices on older builds cannot open new bundles or `MYCEL/DTN/2\0`
   return receipts (carriers hold them until expiry, and older devices catch up

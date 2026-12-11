@@ -52,7 +52,5 @@
     <color name="mycel_on_black_2">#99FFFFFF</color>
     <color name="mycel_on_black_3">#B3FFFFFF</color>
     <color name="mycel_on_black_fill">#1FFFFFFF</color>
-    <color name="mycel_mark_tile">#FF000000</color>
-    <color name="mycel_mark_tile_ring_dark">#14FFFFFF</color>
     <color name="mycel_waveform_rest">#2EE6E7EF</color>
 </resources>

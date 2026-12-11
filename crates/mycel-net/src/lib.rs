@@ -28,9 +28,9 @@
 mod blobs;
 pub mod chunks;
 pub mod emu;
+pub mod keeper;
 pub mod link;
 pub mod mesh;
-pub mod keeper;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod native_mdns;
 mod pool;
@@ -394,6 +394,12 @@ impl Inner {
         };
         let changed = {
             let mut peers = self.peers.lock();
+            let route = route.map(|mut r| {
+                if r.via_name.is_none() {
+                    r.via_name = peers.get(&r.via).and_then(|v| v.name.clone());
+                }
+                r
+            });
             let p = peers.entry(pk).or_default();
             let changed = p.via != via || p.mesh != route;
             (p.via, p.mesh) = (via, route);
@@ -936,9 +942,13 @@ fn accept_invite(inner: &Inner, from: SignPk, space: SpaceId, ops: Vec<SignedOp>
     }
     // Serialize the initial admission with subsequent frames and simultaneous invites.
     let mut spaces = inner.spaces.lock();
-    if spaces.contains_key(&space) { return true; }
+    if spaces.contains_key(&space) {
+        return true;
+    }
     let mut quota = inner.keeper_budget.lock();
-    if let Some(q) = quota.as_ref() && q.invite(&r, inner.keys.sign_pk()).is_err() {
+    if let Some(q) = quota.as_ref()
+        && q.invite(&r, inner.keys.sign_pk()).is_err()
+    {
         return false;
     }
     // Re-create with the store attached so everything is persisted.
@@ -950,7 +960,9 @@ fn accept_invite(inner: &Inner, from: SignPk, space: SpaceId, ops: Vec<SignedOp>
         return false;
     };
     inner.prepare(&mut r);
-    if let Some(q) = quota.as_mut() && q.restore_space(space, &all, &[]).is_err() {
+    if let Some(q) = quota.as_mut()
+        && q.restore_space(space, &all, &[]).is_err()
+    {
         return false;
     }
     r.ingest_batch(all, vec![]);
@@ -1299,10 +1311,14 @@ impl Node {
         }
         let returns = if mesh.is_some() && opts.store.is_some() {
             opts.custody_path.as_ref().and_then(|p| {
-                receipts::Queue::open(&p.with_extension("returns.redb"), keys.sign_pk()).map(Arc::new)
-                    .map_err(|error| eprintln!("mycel: private delivery receipt queue unavailable: {error:#}")).ok()
+                receipts::Queue::open(&p.with_extension("returns.redb"), keys.sign_pk())
+                    .map(Arc::new)
+                    .map_err(|error| eprintln!("mycel: private delivery receipt queue unavailable: {error:#}"))
+                    .ok()
             })
-        } else {None};
+        } else {
+            None
+        };
         let mut links = opts.links;
         if let Some(m) = &mesh {
             alpns.push(mesh::ALPN.to_vec());
@@ -1459,17 +1475,21 @@ impl Node {
         if let Some(m) = &inner.mesh {
             let weak = Arc::downgrade(&inner);
             if let Some(queue) = &inner.returns {
-                let observer=Arc::downgrade(queue);
+                let observer = Arc::downgrade(queue);
                 m.set_receipt_observer(Arc::new(move |id, dst, sig| {
-                    if let Some(queue)=observer.upgrade() {queue.acknowledge(id,dst,sig);}
+                    if let Some(queue) = observer.upgrade() {
+                        queue.acknowledge(id, dst, sig);
+                    }
                 }));
                 queue.replay(m);
-                let node=Arc::downgrade(&inner);
+                let node = Arc::downgrade(&inner);
                 tasks.push(tokio::spawn(async move {
                     loop {
                         tokio::time::sleep(Duration::from_secs(300)).await;
-                        let Some(node)=node.upgrade() else { return };
-                        if let (Some(queue), Some(mesh))=(&node.returns,&node.mesh) {queue.replay(mesh);}
+                        let Some(node) = node.upgrade() else { return };
+                        if let (Some(queue), Some(mesh)) = (&node.returns, &node.mesh) {
+                            queue.replay(mesh);
+                        }
                     }
                 }));
             }
@@ -1477,7 +1497,9 @@ impl Node {
                 weak.upgrade().is_some_and(|node| node.on_bundle(source, &bytes).is_ok())
             }));
         }
+        let initial_name = inner.name.lock().clone();
         for l in &inner.links {
+            l.set_name(&initial_name);
             let (tx, mut rx) = mpsc::unbounded_channel();
             let kind = l.kind();
             if let Err(e) = l.start(tx) {
@@ -2139,19 +2161,37 @@ mod security_exchange_tests {
         impl Store for NoopStore {
             fn put_op(&self, _space: &SpaceId, _op: &SignedOp) {}
             fn put_envelope(&self, _space: &SpaceId, _env: &mycel_sync::Envelope) {}
-            fn put_secrets(&self, _space: &SpaceId, _sealed: Vec<u8>, _durable: bool) -> std::result::Result<(), String> {
+            fn put_secrets(
+                &self,
+                _space: &SpaceId,
+                _sealed: Vec<u8>,
+                _durable: bool,
+            ) -> std::result::Result<(), String> {
                 Ok(())
             }
         }
 
-        let dir = std::env::temp_dir().join(format!("mycel-legacy-ret-{}", mycel_crypto::random_u64()));
-        std::fs::create_dir(&dir).unwrap();
+        struct TempDir(std::path::PathBuf);
+        impl TempDir {
+            fn new(prefix: &str) -> Self {
+                let path = std::env::temp_dir().join(format!("{prefix}-{}", mycel_crypto::random_u64()));
+                std::fs::create_dir(&path).unwrap();
+                Self(path)
+            }
+        }
+        impl Drop for TempDir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+
+        let dir = TempDir::new("mycel-legacy-ret");
         let alice_keys = Arc::new(DeviceKeys::generate());
         let bob_keys = Arc::new(DeviceKeys::generate());
         let alice = Node::spawn(alice_keys.clone(), NodeOptions::new(NetMode::Local, "alice")).await.unwrap();
         let mut bob_opts = NodeOptions::new(NetMode::Local, "bob");
         bob_opts.store = Some(Arc::new(NoopStore));
-        bob_opts.custody_path = Some(dir.join("custody.redb"));
+        bob_opts.custody_path = Some(dir.0.join("custody.redb"));
         bob_opts.mesh = Some(MeshOptions::default());
         let bob = Node::spawn(bob_keys.clone(), bob_opts).await.unwrap();
 
@@ -2203,6 +2243,5 @@ mod security_exchange_tests {
 
         alice.shutdown().await.unwrap();
         bob.shutdown().await.unwrap();
-        std::fs::remove_dir_all(dir).unwrap();
     }
 }

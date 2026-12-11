@@ -240,7 +240,7 @@ video.pearl { object-fit: contain; background: transparent; }
   top: 0;
   width: 90.91%;
   border-radius: 12px;
-  box-shadow: 0 24px 64px color-mix(in srgb, var(--brand-black) 28%, transparent), 0 0 0 1px var(--on-black-fill);
+  box-shadow: 0 24px 64px color-mix(in srgb, var(--brand-black) 18%, transparent), 0 0 0 1px var(--line);
 }
 .art-phone {
   left: 78.67%;

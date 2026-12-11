@@ -805,7 +805,11 @@ impl Replica {
         Ok(true)
     }
 
-    fn stage_envelope(&mut self, env: Envelope, commit: Option<&dyn Fn(&SpaceId, &Envelope) -> std::result::Result<(), String>>) -> Result<Option<EnvelopeId>> {
+    fn stage_envelope(
+        &mut self,
+        env: Envelope,
+        commit: Option<&dyn Fn(&SpaceId, &Envelope) -> std::result::Result<(), String>>,
+    ) -> Result<Option<EnvelopeId>> {
         if env.header.space != self.space_id() {
             return Err(SyncError::WrongSpace);
         }
@@ -826,7 +830,9 @@ impl Replica {
         }
         env.verify_sig()?;
         if let Some(commit) = commit {
-            if let Some(store) = &self.store { store.flush_replica(self).map_err(SyncError::Storage)?; }
+            if let Some(store) = &self.store {
+                store.flush_replica(self).map_err(SyncError::Storage)?;
+            }
             commit(&self.space_id(), &env).map_err(SyncError::Storage)?;
         } else {
             self.persist_envelope(&env);
@@ -1568,14 +1574,19 @@ impl Replica {
     pub fn append(&mut self, feed: StreamId, body: Vec<u8>) -> Result<(Vec<SignedOp>, Envelope)> {
         let store = self.store.clone();
         self.append_with_commit(feed, body, move |space, env| {
-            if let Some(store) = &store { store.put_local_envelope(space, env)?; }
+            if let Some(store) = &store {
+                store.put_local_envelope(space, env)?;
+            }
             Ok(())
         })
     }
 
     /// Commit a new authorized envelope and an application receipt together before publishing either.
     pub fn append_with_commit(
-        &mut self, feed: StreamId, body: Vec<u8>, commit: impl Fn(&SpaceId, &Envelope) -> std::result::Result<(), String>,
+        &mut self,
+        feed: StreamId,
+        body: Vec<u8>,
+        commit: impl Fn(&SpaceId, &Envelope) -> std::result::Result<(), String>,
     ) -> Result<(Vec<SignedOp>, Envelope)> {
         debug_assert_eq!(feed.kind, StreamKind::Feed);
         let (ops, epoch) = self.write_epoch()?;

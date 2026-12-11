@@ -85,18 +85,20 @@ to prefer `X25519MLKEM768` (following
 gated on cross-platform CI builds (macOS, iOS, Android, Linux, Windows) to
 verify `aws-lc-sys` C and assembly toolchains on every target.
 
-### 2.4 Direct-neighbour-only mesh display names (`crates/mycel-net/src/mesh/wire.rs`)
+### 2.4 Direct-neighbour-only mesh display names (`crates/mycel-net/src/mesh/`)
 
-Today, `Announce` carries a cleartext UTF-8 `name` (up to 32 bytes) inside the
-origin's signature and floods 2 hops (and 10 hops every 8th period). Also,
-`seq` is a raw millisecond wall-clock timestamp, which allows clock-skew
-fingerprinting.
+Status: implemented on `native/apple-chats`.
 
-In a v2 `Announce` format, moving `name` out of relayed announcements (sharing
-display names only on direct `mycel/2` / `Card` exchanges and 1-hop neighbour
-greetings) limits multi-hop relays to keys and flags, and replacing raw
-wall-clock `seq` with a coarse monotonic counter persisted or jittered on boot
-prevents clock-skew fingerprinting.
+- `sign_announce` in `crates/mycel-net/src/mesh/wire.rs` always signs an empty
+  display name (`""`), keeping the v1 wire layout and `OGM_CTX` intact so
+  v1 and v2 devices keep routing through each other without splitting the mesh.
+- `Router::origin_name` and `Out::RouteUp.name` are removed from `core.rs`;
+  `Inner::note_path` in `crates/mycel-net/src/lib.rs` fills
+  `MeshRoute::via_name` from direct link discovery (`Inner::peers`).
+- `Router::next_announce` in `crates/mycel-net/src/mesh/core.rs` coarsens
+  origination sequence numbers to 60 s buckets shifted by a per-boot random
+  phase (`SEQ_BUCKET_MS`), with Babel-style direct-neighbour self-`SeqReq`
+  catch-up (clamped to `SEQ_CATCHUP_SLACK_MS`) for rapid mid-bucket restarts.
 
 ## Phase 3: Hiding who talks to whom from relays
 

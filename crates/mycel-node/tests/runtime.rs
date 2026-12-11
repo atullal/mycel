@@ -627,15 +627,15 @@ async fn voice_call_between_runtimes() {
     assert_eq!(out["direction"], "outgoing");
     assert_eq!(out["peerName"], "Bob");
     let id = out["id"].as_str().unwrap().to_string();
-    let hints = alice.outgoing_call_notices(&id,false).unwrap();
-    assert_eq!(hints.len(),1);
+    let hints = alice.outgoing_call_notices(&id, false).unwrap();
+    assert_eq!(hints.len(), 1);
     let sealed = &hints[0].1;
     assert!(alice.open_call_notice(sealed).is_err());
     let notice = bob.open_call_notice(sealed).unwrap();
-    assert_eq!(notice["call"],id);
-    assert_eq!(notice["title"],"Alice");
-    assert_eq!(notice["duplicate"],false);
-    assert_eq!(bob.open_call_notice(sealed).unwrap()["duplicate"],true);
+    assert_eq!(notice["call"], id);
+    assert_eq!(notice["title"], "Alice");
+    assert_eq!(notice["duplicate"], false);
+    assert_eq!(bob.open_call_notice(sealed).unwrap()["duplicate"], true);
     let incoming = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             if let Ok(Event::CallIncoming { call }) = bob_events.recv().await {

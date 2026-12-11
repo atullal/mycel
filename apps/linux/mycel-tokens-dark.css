@@ -50,6 +50,4 @@
 @define-color mycel_on_black_2 alpha(#FFFFFF, 0.6);
 @define-color mycel_on_black_3 alpha(#FFFFFF, 0.7);
 @define-color mycel_on_black_fill alpha(#FFFFFF, 0.12);
-@define-color mycel_mark_tile alpha(@mycel_brand_black, 1);
-@define-color mycel_mark_tile_ring_dark alpha(#FFFFFF, 0.08);
 @define-color mycel_waveform_rest alpha(@mycel_ink, 0.18);

@@ -136,7 +136,6 @@ pub struct Global {
     pub role: Role,
     pk: SignPk,
     old: Vec<Announce>,
-    name: Arc<str>,
     period: Time,
     burst_until: Time,
     burst_armed: bool,
@@ -201,7 +200,6 @@ impl Global {
             role: Role::Honest,
             pk: key(me),
             old: Vec::new(),
-            name: Arc::from(format!("n{me}").as_str()),
             period,
             burst_until: 0,
             burst_armed: false,
@@ -774,7 +772,7 @@ impl Router for Global {
                         flags: o.flags,
                         scope: o.scope,
                         uplink: o.uplink,
-                        name: self.name.clone(),
+                        name: Arc::from(""),
                         sig: Sig([0; 64]),
                     };
                     self.core.originate(a, now);

@@ -53,8 +53,6 @@
   --on-black-2: rgb(255 255 255 / 0.6);
   --on-black-3: rgb(255 255 255 / 0.7);
   --on-black-fill: rgb(255 255 255 / 0.12);
-  --mark-tile: color-mix(in srgb, var(--brand-black) 100%, transparent);
-  --mark-tile-ring-dark: rgb(255 255 255 / 0.08);
   --waveform-rest: color-mix(in srgb, var(--ink) 18%, transparent);
 
   --shadow-pop: 0 0 0 1px oklch(23% 0.03 278 / 0.05), 0 1px 2px oklch(23% 0.03 278 / 0.06), 0 8px 28px -6px oklch(23% 0.03 278 / 0.18);
@@ -75,7 +73,6 @@
   --r-sheet: 24px;
   --r-full: 999px;
 
-  --mark-tile-ratio: 0.225;
   --mark-scale: 0.8;
   --presence-ratio: 0.25;
   --group-avatar-ratio: 0.625;
@@ -310,8 +307,6 @@
     --on-black-2: rgb(255 255 255 / 0.6);
     --on-black-3: rgb(255 255 255 / 0.7);
     --on-black-fill: rgb(255 255 255 / 0.12);
-    --mark-tile: color-mix(in srgb, var(--brand-black) 100%, transparent);
-    --mark-tile-ring-dark: rgb(255 255 255 / 0.08);
     --waveform-rest: color-mix(in srgb, var(--ink) 18%, transparent);
     --shadow-pop: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 30px -6px rgba(0, 0, 0, 0.55);
     --shadow-sheet: 0 0 0 1px rgba(255, 255, 255, 0.04), 24px 0 60px -20px rgba(0, 0, 0, 0.6);
@@ -371,8 +366,6 @@
   --on-black-2: rgb(255 255 255 / 0.6);
   --on-black-3: rgb(255 255 255 / 0.7);
   --on-black-fill: rgb(255 255 255 / 0.12);
-  --mark-tile: color-mix(in srgb, var(--brand-black) 100%, transparent);
-  --mark-tile-ring-dark: rgb(255 255 255 / 0.08);
   --waveform-rest: color-mix(in srgb, var(--ink) 18%, transparent);
   --shadow-pop: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 30px -6px rgba(0, 0, 0, 0.55);
   --shadow-sheet: 0 0 0 1px rgba(255, 255, 255, 0.04), 24px 0 60px -20px rgba(0, 0, 0, 0.6);

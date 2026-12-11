@@ -330,10 +330,7 @@ public final class ChatsActivity extends Activity {
         Uri uri = Uri.parse(pendingLink);
         pendingLink = null;
         String code = uri.getFragment();
-        boolean website =
-                "https".equals(uri.getScheme())
-                        && "atullal.xyz".equals(uri.getEncodedAuthority())
-                        && "/mycel/invite/".equals(uri.getPath());
+        boolean website = InviteLinks.isWebsite(uri);
         boolean app =
                 ("mycel".equals(uri.getScheme()) || "mycel-native".equals(uri.getScheme()))
                         && "invite".equals(uri.getEncodedAuthority())
@@ -441,8 +438,8 @@ public final class ChatsActivity extends Activity {
         Uri url =
                 new Uri.Builder()
                         .scheme("https")
-                        .authority("atullal.xyz")
-                        .path("/mycel/invite/")
+                        .authority(InviteLinks.HOST)
+                        .path(InviteLinks.PATH)
                         .encodedFragment(Uri.encode(profile.optString("contactCodeFull"), ":@,"))
                         .build();
         Intent send =

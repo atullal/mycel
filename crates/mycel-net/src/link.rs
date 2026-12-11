@@ -722,6 +722,7 @@ struct Packet {
 #[derive(Default)]
 struct MemNetInner {
     inboxes: HashMap<SignPk, mpsc::Sender<Packet>>,
+    names: HashMap<SignPk, String>,
     started: Vec<(SignPk, mpsc::UnboundedSender<LinkEvent>)>,
 }
 
@@ -840,9 +841,10 @@ impl MemNet {
         self.down.store(false, Ordering::SeqCst);
         let inner = self.inner.lock();
         for (pk, _) in &inner.started {
+            let name = inner.names.get(pk).cloned();
             for (other, tx) in &inner.started {
                 if other != pk {
-                    let _ = tx.send(LinkEvent::Found { peer: *pk, addr: self.addr_of(pk), name: None });
+                    let _ = tx.send(LinkEvent::Found { peer: *pk, addr: self.addr_of(pk), name: name.clone() });
                 }
             }
         }
@@ -890,12 +892,28 @@ impl Link for MemLink {
 
     fn start(&self, events: mpsc::UnboundedSender<LinkEvent>) -> Result<()> {
         let mut inner = self.net.inner.lock();
+        let my_name = inner.names.get(&self.me).cloned();
         for (pk, tx) in &inner.started {
-            let _ = events.send(LinkEvent::Found { peer: *pk, addr: self.net.addr_of(pk), name: None });
-            let _ = tx.send(LinkEvent::Found { peer: self.me, addr: self.net.addr_of(&self.me), name: None });
+            let peer_name = inner.names.get(pk).cloned();
+            let _ = events.send(LinkEvent::Found { peer: *pk, addr: self.net.addr_of(pk), name: peer_name });
+            let _ =
+                tx.send(LinkEvent::Found { peer: self.me, addr: self.net.addr_of(&self.me), name: my_name.clone() });
         }
         inner.started.push((self.me, events));
         Ok(())
+    }
+
+    fn set_name(&self, name: &str) {
+        let name = (!name.is_empty()).then(|| name.to_string());
+        let mut inner = self.net.inner.lock();
+        match name {
+            Some(n) => {
+                inner.names.insert(self.me, n);
+            }
+            None => {
+                inner.names.remove(&self.me);
+            }
+        }
     }
 
     fn status(&self) -> LinkStatus {

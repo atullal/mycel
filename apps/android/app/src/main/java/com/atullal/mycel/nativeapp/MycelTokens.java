@@ -76,7 +76,6 @@ public final class MycelTokens {
     public static final TypeStyle TYPE_CAPTION = new TypeStyle(11f, 14f, 500, 0f, "sans-serif-medium");
 
     // Ratios: multipliers of a size.
-    public static final float MARK_TILE_RATIO = 0.225f;
     public static final float MARK_SCALE = 0.8f;
     public static final float PRESENCE_RATIO = 0.25f;
     public static final float GROUP_AVATAR_RATIO = 0.625f;
@@ -88,7 +87,6 @@ public final class MycelTokens {
 
     /** Avatar diameters and mark tile sizes, dp. */
     public static final int[] AVATAR_SIZES_DP = {24, 32, 40, 48, 64, 96};
-    public static final int[] MARK_TILE_SIZES_DP = {20, 24, 32, 40, 64};
 
     // Shadows. Light and dark layers; pick by the night mode.
     public static final ShadowLayer[] SHADOW_POP_LIGHT = {new ShadowLayer(0f, 0f, 0f, 1f, 0x0D191C2B), new ShadowLayer(0f, 1f, 2f, 0f, 0x0F191C2B), new ShadowLayer(0f, 8f, 28f, -6f, 0x2E191C2B)};

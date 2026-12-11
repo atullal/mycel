@@ -169,8 +169,10 @@ triggered ones when something changes.
 ### Announcements
 
 An announcement (`Announce`) is signed by its origin over the origin's key,
-seqno, flags, scope, uplink cost and name. Relays fill in `hops` and
-`cost`, which are not signed, as in B.A.T.M.A.N. and Babel.
+seqno, flags, scope, uplink cost and name (left empty on current builds so
+multi-hop relays see keys and flags only; direct neighbours learn names over
+link discovery). Relays fill in `hops` and `cost`, which are not signed, as in
+B.A.T.M.A.N. and Babel.
 
 Each relay rebroadcasts the best copy of each seqno once, after a jitter of
 10–50 ms. It never sends it to a neighbour that already sent it that seqno,
@@ -193,16 +195,20 @@ four hops away beats a congested one next door.
 
 ### Sequence numbers
 
-A seqno is the origin's wall clock in milliseconds, made strictly
-increasing per origin (`max(now, last + 1)`). Seqnos are only ever
-compared for the same origin, so clock skew between devices doesn't affect
-the comparison, and a restarted device needs no stored counter. A
-per-origin counter would need persistence and a recovery path after a
-reinstall; wall-clock milliseconds give both for free.
+A seqno is derived from the origin's wall clock coarsened to 60 s buckets with a
+random per-boot phase offset (`floor((wall + phase) / 60s) * 60s`), made
+strictly increasing per origin (`max(..., last + 1)`). Seqnos are only ever
+compared for the same origin, so clock skew and random per-boot phase between
+devices don't affect route comparison or expose sub-minute wall-clock offsets
+across relays. If a device restarts quickly into the same or an earlier bucket
+with nothing stored, its direct neighbours detect `a.seq < o.newest` and send
+a bounded self-`SeqReq` (`hops = 1`) so the restarted origin jumps past
+`o.newest` (clamped within two buckets) within one forced-announcement interval.
 
-An announcement more than 10 minutes from the receiver's clock is rejected
-as a replay. That needs clocks within 10 minutes of each other, which
-phones synced by NTP or GPS have.
+An announcement outside the replay clock-skew window (10 minutes plus bucket
+rounding / catch-up slack from the receiver's clock) is rejected as a replay. That
+needs clocks within 10 minutes of each other, which phones synced by NTP or GPS
+have.
 
 ### Feasibility condition
 

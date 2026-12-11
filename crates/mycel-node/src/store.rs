@@ -431,10 +431,16 @@ impl DbStore {
         })
     }
 
-    pub(crate) fn record_text_send(&self, space: &SpaceId, env: &Envelope, slot: &str, fingerprint: Hash32) -> Result<()> {
+    pub(crate) fn record_text_send(
+        &self,
+        space: &SpaceId,
+        env: &Envelope,
+        slot: &str,
+        fingerprint: Hash32,
+    ) -> Result<()> {
         let id = env.id();
         let writes = vec![
-            Write::Unique(slot.to_owned(), postcard::to_allocvec(&(fingerprint,id))?),
+            Write::Unique(slot.to_owned(), postcard::to_allocvec(&(fingerprint, id))?),
             Write::Env(key(space, &id), postcard::to_allocvec(env)?),
         ];
         commit_pending(&self.shared, writes, false)
@@ -713,7 +719,7 @@ mod tests {
         let encode = |space: &SpaceId, env: &Envelope| {
             // Fail the transaction after the previous replica flush succeeded.
             store.fail_commits(1);
-            store.record_text_send(space, env, "watch-request", Hash32([3;32])).map_err(|e| e.to_string())
+            store.record_text_send(space, env, "watch-request", Hash32([3; 32])).map_err(|e| e.to_string())
         };
         assert!(r.append_with_commit(feed, b"watch".to_vec(), encode).is_err());
         assert_eq!(r.envelope_ids().len(), 1);

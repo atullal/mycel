@@ -138,11 +138,13 @@ impl Queue {
         write.commit()?;
         let mut state = State::default();
         let mut corrupt = Vec::new();
+        let mut corrupt_raw = Vec::new();
         {
             let read = db.begin_read()?;
             for item in read.open_table(RETURNS)?.iter()? {
                 let (key, value) = item?;
                 let Ok(arr): std::result::Result<[u8; 32], _> = key.value().try_into() else {
+                    corrupt_raw.push(key.value().to_vec());
                     continue;
                 };
                 let request = Hash32(arr);
@@ -163,6 +165,16 @@ impl Queue {
             }
         }
         let queue = Self { db, owner, state: Mutex::new(state) };
+        if !corrupt_raw.is_empty() {
+            let write = queue.db.begin_write()?;
+            {
+                let mut table = write.open_table(RETURNS)?;
+                for raw in &corrupt_raw {
+                    table.remove(raw.as_slice())?;
+                }
+            }
+            write.commit()?;
+        }
         if !corrupt.is_empty() {
             let mut s = queue.state.lock();
             queue.remove(&mut s, &corrupt)?;
@@ -409,15 +421,28 @@ mod tests {
         assert!(!original_recipient(&r, &env.id(), later.sign_pk(), reader.sign_pk()));
     }
 
+    struct TempDir(std::path::PathBuf);
+    impl TempDir {
+        fn new(prefix: &str) -> Self {
+            let path = std::env::temp_dir().join(format!("{prefix}-{}", mycel_crypto::random_u64()));
+            std::fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+    }
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     #[test]
     fn a_pending_sealed_return_survives_recipient_reboot_and_repeated_handoffs() {
         let reader = Arc::new(DeviceKeys::generate());
         let author = DeviceKeys::generate();
         let space = Hash32([9; 32]);
         let req = Hash32([6; 32]);
-        let folder = std::env::temp_dir().join(format!("mycel-return-{}", mycel_crypto::random_u64()));
-        std::fs::create_dir(&folder).unwrap();
-        let path = folder.join("returns.redb");
+        let folder = TempDir::new("mycel-return");
+        let path = folder.0.join("returns.redb");
         let mesh = Mesh::new(reader.clone(), "reader", Default::default());
         let queue = Queue::open(&path, reader.sign_pk()).unwrap();
         queue
@@ -446,20 +471,17 @@ mod tests {
         drop(queue);
         let queue = Queue::open(&path, reader.sign_pk()).unwrap();
         assert!(queue.state.lock().requests.is_empty());
-        drop(queue);
-        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
-    fn queue_open_skips_and_removes_unexpected_prefix_entries() {
+    fn queue_open_skips_and_removes_unexpected_prefix_and_bad_key_entries() {
         let reader = Arc::new(DeviceKeys::generate());
         let author = DeviceKeys::generate();
         let space = Hash32([9; 32]);
         let valid_req = Hash32([1; 32]);
         let bad_req = Hash32([2; 32]);
-        let folder = std::env::temp_dir().join(format!("mycel-return-bad-{}", mycel_crypto::random_u64()));
-        std::fs::create_dir(&folder).unwrap();
-        let path = folder.join("returns.redb");
+        let folder = TempDir::new("mycel-return-bad");
+        let path = folder.0.join("returns.redb");
 
         let mesh = Mesh::new(reader.clone(), "reader", Default::default());
         let queue = Queue::open(&path, reader.sign_pk()).unwrap();
@@ -474,11 +496,11 @@ mod tests {
             until: now().saturating_add(RETENTION_MS),
         };
         let write = queue.db.begin_write().unwrap();
-        write
-            .open_table(RETURNS)
-            .unwrap()
-            .insert(&bad_req.0[..], postcard::to_allocvec(&bad).unwrap().as_slice())
-            .unwrap();
+        {
+            let mut table = write.open_table(RETURNS).unwrap();
+            table.insert(&bad_req.0[..], postcard::to_allocvec(&bad).unwrap().as_slice()).unwrap();
+            table.insert(&b"short-key"[..], b"junk".as_slice()).unwrap();
+        }
         write.commit().unwrap();
         drop(queue);
 
@@ -487,10 +509,9 @@ mod tests {
         assert!(reopened.state.lock().requests.contains_key(&valid_req));
         assert!(!reopened.state.lock().requests.contains_key(&bad_req));
         let read = reopened.db.begin_read().unwrap();
-        assert!(read.open_table(RETURNS).unwrap().get(&bad_req.0[..]).unwrap().is_none());
-        drop(read);
-        drop(reopened);
-        std::fs::remove_dir_all(folder).unwrap();
+        let table = read.open_table(RETURNS).unwrap();
+        assert!(table.get(&bad_req.0[..]).unwrap().is_none());
+        assert!(table.get(&b"short-key"[..]).unwrap().is_none());
     }
 
     #[test]

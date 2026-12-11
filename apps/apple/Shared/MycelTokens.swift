@@ -134,8 +134,6 @@ public enum MycelTokens {
     public static let onBlack2 = AlphaPair(light: 0xFFFFFF, lightAlpha: 0.6, dark: 0xFFFFFF, darkAlpha: 0.6)
     public static let onBlack3 = AlphaPair(light: 0xFFFFFF, lightAlpha: 0.7, dark: 0xFFFFFF, darkAlpha: 0.7)
     public static let onBlackFill = AlphaPair(light: 0xFFFFFF, lightAlpha: 0.12, dark: 0xFFFFFF, darkAlpha: 0.12)
-    public static let markTile = AlphaPair(light: 0x000000, lightAlpha: 1, dark: 0x000000, darkAlpha: 1)
-    public static let markTileRingDark = AlphaPair(light: 0xFFFFFF, lightAlpha: 0.08, dark: 0xFFFFFF, darkAlpha: 0.08)
     public static let waveformRest = AlphaPair(light: 0x191C2B, lightAlpha: 0.18, dark: 0xE6E7EF, darkAlpha: 0.18)
 
     // MARK: Shadows
@@ -164,7 +162,6 @@ public enum MycelTokens {
     public static let rFull: CGFloat = 999
 
     // MARK: Ratios (multipliers of a size)
-    public static let markTileRatio: CGFloat = 0.225
     public static let markScale: CGFloat = 0.8
     public static let presenceRatio: CGFloat = 0.25
     public static let groupAvatarRatio: CGFloat = 0.625
@@ -299,7 +296,6 @@ public enum MycelTokens {
         public static let loaderPanel: CGFloat = 40
         public static let loaderOnBlack: CGFloat = 96
         public static let avatars: [CGFloat] = [24, 32, 40, 48, 64, 96]
-        public static let markTiles: [CGFloat] = [20, 24, 32, 40, 64]
     }
 
     // MARK: Motion (durations in seconds)

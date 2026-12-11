@@ -504,7 +504,6 @@ struct Driver {
     keys: Arc<DeviceKeys>,
     me: SignPk,
     opts: MeshOptions,
-    name: Mutex<String>,
     router: Mutex<Router>,
     hops: Mutex<HashMap<SignPk, Hop>>,
     base: Instant,
@@ -649,9 +648,8 @@ impl Driver {
                 }
                 Out::Resolve(peer) => self.resolve(peer),
                 Out::PublishReach { gateways } => self.publish_reach(gateways),
-                Out::RouteUp { dst, via, name } => {
-                    let name = (!name.is_empty()).then(|| name.to_string());
-                    self.send_event(LinkEvent::Found { peer: dst, addr: mesh_addr(&dst, &via), name });
+                Out::RouteUp { dst, via } => {
+                    self.send_event(LinkEvent::Found { peer: dst, addr: mesh_addr(&dst, &via), name: None });
                 }
                 Out::RouteDown { dst, via } => {
                     self.send_event(LinkEvent::Lost { peer: dst, addr: mesh_addr(&dst, &via) });
@@ -1442,7 +1440,6 @@ async fn run(d: Arc<Driver>) {
         let slow = Instant::now() >= next_slow;
         let internet = slow.then(|| d.internet_now());
         let uplink = slow.then(|| d.uplink_cost());
-        let name = d.name.lock().clone();
         let keys = d.keys.clone();
         d.with_router(|r, now| {
             if let Some(on) = internet {
@@ -1453,7 +1450,7 @@ async fn run(d: Arc<Driver>) {
             }
             if r.announce_due(now) {
                 let o = r.next_announce(wall_ms());
-                r.originate(wire::sign_announce(&keys, o, &name), now);
+                r.originate(wire::sign_announce(&keys, o), now);
             }
             r.tick(now);
         });
@@ -1490,7 +1487,7 @@ impl std::fmt::Debug for Mesh {
 }
 
 impl Mesh {
-    pub fn new(keys: Arc<DeviceKeys>, name: &str, opts: MeshOptions) -> Mesh {
+    pub fn new(keys: Arc<DeviceKeys>, _name: &str, opts: MeshOptions) -> Mesh {
         let (inbox, rx) = mpsc::channel(INBOX);
         let me = keys.sign_pk();
         let directory = opts.directory.clone();
@@ -1505,7 +1502,6 @@ impl Mesh {
         let d = Arc::new(Driver {
             me,
             keys,
-            name: Mutex::new(name.to_string()),
             router: Mutex::new(router),
             hops: Mutex::default(),
             base: Instant::now(),
@@ -1563,10 +1559,9 @@ impl Mesh {
     pub fn route_info(&self, addr: &CustomAddr) -> Option<MeshRoute> {
         let (dst, via) = parse_mesh_addr(addr)?;
         let r = self.d.router.lock();
-        let via_name = r.origin_name(&via).map(|n| n.to_string());
         match r.route_hops(&dst, &via) {
-            Some(hops) => Some(MeshRoute { via, via_name, hops, gateway: false }),
-            None => Some(MeshRoute { via, via_name, hops: 0, gateway: true }),
+            Some(hops) => Some(MeshRoute { via, via_name: None, hops, gateway: false }),
+            None => Some(MeshRoute { via, via_name: None, hops: 0, gateway: true }),
         }
     }
 
@@ -1752,15 +1747,13 @@ impl Link for Mesh {
         Ok(())
     }
 
-    fn set_name(&self, name: &str) {
-        *self.d.name.lock() = name.to_string();
-    }
+    fn set_name(&self, _name: &str) {}
 
     fn status(&self) -> LinkStatus {
         let r = self.d.router.lock();
         let neighbours = r.neighbours().iter().filter(|(_, direct)| *direct).count();
         let relay = r.config().relay;
-        let gateway = r.my_gateways().first().map(|g| r.origin_name(g).map_or_else(|| g.short(), |n| n.to_string()));
+        let gateway = r.my_gateways().first().map(|g| g.short());
         let mut detail = match (neighbours, relay) {
             (0, _) => "No Mycel devices nearby to relay through".to_string(),
             (n, true) => format!("{n} nearby, relaying for others"),

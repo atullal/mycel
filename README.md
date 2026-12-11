@@ -56,7 +56,7 @@ the [status](#status) section below say which.
 
 ## Install
 
-The [website](https://atullal.xyz/mycel/) offers the build for your system.
+The [website](https://mycel-chat.com/) offers the build for your system.
 Every build, for macOS, Windows, Linux and Android, is also on the
 [releases page](https://github.com/atullal/mycel/releases), with a
 `SHA256SUMS` file and a build provenance attestation:

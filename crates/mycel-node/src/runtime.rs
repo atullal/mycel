@@ -560,7 +560,10 @@ impl Runtime {
         Self::open_configured(opts, |_, _| {}).await
     }
 
-    async fn open_configured(opts: RuntimeOptions, configure: impl FnOnce(SignPk, &mut NodeOptions)) -> Result<Arc<Runtime>> {
+    async fn open_configured(
+        opts: RuntimeOptions,
+        configure: impl FnOnce(SignPk, &mut NodeOptions),
+    ) -> Result<Arc<Runtime>> {
         let dir = opts.data_dir;
         let profile_lock = crate::identity::ProfileLock::acquire(&dir)?;
         let identity = crate::identity::load(&dir, &profile_lock)?;

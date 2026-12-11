@@ -188,7 +188,7 @@ if LOADER_MS < 3000:
     LOADER_MS = 3200  # Older token files carry the retired 1.8 s eased loader.
 # Only the fallback (no sprite on disk) tumbles the still mark itself; it draws it at
 # 0.8 of its box so perspective never pushes it past the edge. The rendered frames
-# fill the box (DESIGN.md §7.16). The tokens' LOADER_MARK_SCALE still holds the old tile value.
+# fill the box (DESIGN.md §7.16).
 LOADER_MARK = 0.8
 SIZE_ROW = token("SIZE_CHAT_ROW", 60)
 SIZE_RING = token("SIZE_RING_BUTTON", 32)
@@ -5162,7 +5162,7 @@ class Messenger(Gtk.Application):
 
 
     def share_link(self):
-        url = "https://atullal.xyz/mycel/invite/#" + quote(self.profile["contactCodeFull"], safe=":@,")
+        url = "https://mycel-chat.com/invite/#" + quote(self.profile["contactCodeFull"], safe=":@,")
         actions = [("Copy link", lambda: self.window.get_clipboard().set(url))]
         for scheme, prefix in (
             ("mailto", "mailto:?body="),
@@ -5186,6 +5186,9 @@ class Messenger(Gtk.Application):
         parts = urlsplit(uri)
         code = unquote(parts.fragment)
         valid = (parts.scheme, parts.netloc, parts.path) in (
+            ("https", "mycel-chat.com", "/invite/"),
+            ("https", "mycel-chat.com", "/invite"),
+            # Links shared before the site moved to its own domain.
             ("https", "atullal.xyz", "/mycel/invite/"),
             ("https", "atullal.xyz", "/mycel/invite"),
             ("mycel", "invite", ""),

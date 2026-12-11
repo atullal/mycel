@@ -123,8 +123,6 @@ DERIVED_LIGHT = {
     "on_black_2": ("#FFFFFF", 0.6),
     "on_black_3": ("#FFFFFF", 0.7),
     "on_black_fill": ("#FFFFFF", 0.12),
-    "mark_tile": ("#000000", 1),
-    "mark_tile_ring_dark": ("#FFFFFF", 0.08),
     "waveform_rest": ("#191C2B", 0.18),
 }
 DERIVED_DARK = {
@@ -136,8 +134,6 @@ DERIVED_DARK = {
     "on_black_2": ("#FFFFFF", 0.6),
     "on_black_3": ("#FFFFFF", 0.7),
     "on_black_fill": ("#FFFFFF", 0.12),
-    "mark_tile": ("#000000", 1),
-    "mark_tile_ring_dark": ("#FFFFFF", 0.08),
     "waveform_rest": ("#E6E7EF", 0.18),
 }
 
@@ -167,7 +163,6 @@ R_SHEET = 24
 R_FULL = 999
 
 # Ratios: multipliers of a size.
-MARK_TILE_RATIO = 0.225
 MARK_SCALE = 0.8
 PRESENCE_RATIO = 0.25
 GROUP_AVATAR_RATIO = 0.625
@@ -330,7 +325,6 @@ SIZES_PHONE = {
     "loader_on_black": 96,
 }
 AVATAR_SIZES = (24, 32, 40, 48, 64, 96)
-MARK_TILE_SIZES = (20, 24, 32, 40, 64)
 
 TONE_NAMES = ("mint", "slate", "ochre", "plum", "clay", "tide")
 # GTK colour names for the tones, in the same order: @mycel_tone_<name>.

@@ -74,9 +74,7 @@ final class DeliverySettings {
                     (("mycel".equals(u.getScheme()) || "mycel-native".equals(u.getScheme()))
                                     && "invite".equals(u.getAuthority())
                                     && u.getPath().isEmpty())
-                            || ("https".equals(u.getScheme())
-                                    && "atullal.xyz".equals(u.getAuthority())
-                                    && "/mycel/invite/".equals(u.getPath()));
+                            || InviteLinks.isWebsite(u);
             if (!valid || u.getQuery() != null || u.getFragment() == null) {
                 app.toast("Invalid Mycel invitation");
                 return;

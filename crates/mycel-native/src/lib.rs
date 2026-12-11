@@ -252,8 +252,9 @@ impl NativeNode {
             }
             "preview_invite" => {
                 let code = args["code"].as_str().ok_or_else(|| anyhow!("Missing invitation"))?;
-                let (invite, hints) = mycel_node::parse_contact_code(code)
-                    .map_err(|_| anyhow!("This Mycel code is invalid. Ask the person who sent it to share it again."))?;
+                let (invite, hints) = mycel_node::parse_contact_code(code).map_err(|_| {
+                    anyhow!("This Mycel code is invalid. Ask the person who sent it to share it again.")
+                })?;
                 let pk = invite.sign_pk();
                 if pk == self.node.node().id() {
                     return Err(anyhow!("This is your own Mycel code."));

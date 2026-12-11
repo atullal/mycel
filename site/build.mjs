@@ -634,7 +634,7 @@ const invitePage = await readFile(join(here,'invite','index.html'), 'utf8');
 const fallback = verifiedDownloads.length ? verifiedDownloads.join('\n') :
   `<p>This release has no native installer. Keep this invitation and ask the person who sent it how to join the Mycel test.</p>`;
 await writeFile(join(inviteDir, 'index.html'), invitePage.replace(/<!-- native-install -->[\s\S]*?<!-- \/native-install -->/, fallback));
-// Android and Apple validate at the origin root. Project Pages is commonly served under /mycel.
+// Android and Apple validate at the origin root, which is the site's own domain (mycel-chat.com).
 const associations = join(out, '.well-known');
 await mkdir(associations, {recursive: true});
 const fingerprint = process.env.MYCEL_ANDROID_CERT_SHA256 || '';
@@ -649,7 +649,7 @@ const appleApp = process.env.MYCEL_APPLE_APP_ID || '';
 if (appleApp) {
   if (!/^[A-Z0-9]{10}\.com\.atullal\.mycel\.native$/.test(appleApp)) throw new Error('Invalid Apple application identifier');
   await writeFile(join(associations, 'apple-app-site-association'), JSON.stringify({applinks:{
-    details:[{appIDs:[appleApp],components:[{'/':'/mycel/invite/'},{'/':'/mycel/invite'}]}]}}));
+    details:[{appIDs:[appleApp],components:[{'/':'/invite/'},{'/':'/invite'}]}]}}));
 }
 await cp(join(here, 'assets'), join(out, 'assets'), { recursive: true });
 // The 3D mark (design/brand/mark-3d): the opening's hero loop and its poster,

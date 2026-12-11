@@ -78,7 +78,7 @@ pub(crate) trait Backend: Send + Sync + 'static {
 /// permission. On Linux it uses BlueZ (`bluetoothd`); the user needs to be
 /// allowed to advertise (the `bluetooth` group on most distributions). On
 /// Android the host drives GATT and L2CAP after Nearby devices consent.
-    /// Other platforms report the link unavailable.
+/// Other platforms report the link unavailable.
 pub fn link(me: SignPk, name: &str) -> Arc<dyn Link> {
     BleLink::new(me, name, platform_backend())
 }
