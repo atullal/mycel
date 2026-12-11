@@ -26,6 +26,8 @@ pub struct Profile {
     /// Short enough to paste and to scan as a QR code: it names this device,
     /// and theirs fetches this device's keys the first time it reaches it.
     pub contact_code: String,
+    /// Checksummed, QR-alphanumeric device identity with an optional direct address.
+    pub compact_code: String,
     /// The same with this device's keys in it (about 1.8 kB of text): for
     /// someone whose device can't reach this one first.
     pub contact_code_full: String,
@@ -133,15 +135,30 @@ pub enum Delivery {
     Local,
     /// At least one other device (member or keeper) holds it.
     Sent,
-    /// Every other member has it.
+    /// Each original recipient has it on at least one originally authorized device.
     Delivered,
-    /// Every other member has read up to it.
+    /// Each original recipient has acknowledged reading up to it.
     Read,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RecipientDelivery {
+    pub name: String,
+    pub delivery: Delivery,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MessageDeliveryDetails {
+    pub recipients: Vec<RecipientDelivery>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MessageView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_body: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mentions: Vec<PeerId>,
     pub id: MessageId,
     pub conversation: ConversationId,
     pub author: PeerId,

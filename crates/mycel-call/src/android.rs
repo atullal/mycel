@@ -104,12 +104,19 @@ unsafe impl Send for Streams {}
 fn mic_allowed() -> Result<bool> {
     let ctx = ndk_context::android_context();
     // SAFETY: tao keeps the process's JavaVM and Context alive for the app's life.
-    let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }?;
-    let mut env = vm.attach_current_thread()?;
-    // SAFETY: a global reference to the app's Context, borrowed.
-    let context = unsafe { jni::objects::JObject::from_raw(ctx.context().cast()) };
-    let permission = env.new_string("android.permission.RECORD_AUDIO")?;
-    let granted =
-        env.call_method(&context, "checkSelfPermission", "(Ljava/lang/String;)I", &[(&permission).into()])?.i()?;
-    Ok(granted == 0)
+    let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) };
+    vm.attach_current_thread(|env| {
+        // SAFETY: a global reference to the app's Context, borrowed in this frame.
+        let context = unsafe { jni::objects::JObject::from_raw(env, ctx.context().cast()) };
+        let permission = env.new_string("android.permission.RECORD_AUDIO")?;
+        let granted = env
+            .call_method(
+                &context,
+                jni::jni_str!("checkSelfPermission"),
+                jni::jni_sig!("(Ljava/lang/String;)I"),
+                &[(&permission).into()],
+            )?
+            .i()?;
+        Ok(granted == 0)
+    })
 }

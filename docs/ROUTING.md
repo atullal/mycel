@@ -628,13 +628,19 @@ to end, and each pair of US and EU gateways is a separate path.
 
 ## Store-and-forward
 
-Data that must arrive later (sync envelopes, message requests) travels as
-**bundles**. A bundle is an already-signed, already-encrypted batch of Mycel
-envelopes addressed to a key. Its id is the hash of its source, destination
-and payload, and the source signs the id, the creation time and the
-lifetime. A device that holds a bundle for someone else is a **carrier**.
-Carriers learn the source and destination keys, the size and the timing,
-never the content.
+Data that must arrive later (sync envelopes, message requests, returning
+delivery receipts) travels as **bundles**. The layer above (`sealed_bundle.rs`)
+seals the inner payload with X-Wing HPKE to the recipient's `kex_pk` (binding
+sender and recipient keys in `info`) and pads it with zeros to a fixed bucket
+(`{2, 8, 32, 128, 200} KiB` plaintext, `MYCEL/DTN/2`). Its id is the hash of
+its source, destination and sealed payload, and the source signs the id, the
+creation time and the lifetime. A device that holds a bundle for someone else
+is a **carrier**. Carriers learn the source and destination keys, the padded
+bucket size and the timing, never the space ID, membership ops, envelope
+headers or content. The inner variant is unlabelled on the wire, though a
+1-ID returning receipt fits the 2 KiB bucket (3,200 B) and travels from
+recipient back to sender shortly after delivery (identifying returns in
+practice), and the bucket coarsely reveals op-history size.
 
 ### From live route to stored bundle
 
@@ -737,21 +743,28 @@ next summary.
 A summary says what changed:
 
 - A new hop connection gets everything: the bundles held, the latest
-  receipts, room, and the most useful 64 predictabilities.
-- After that a neighbour hears what changed, at most every 2 s: bundles
-  taken since, receipts learnt since, room, and the predictabilities the
-  gradient uses. With the internet gradient that is P(internet), plus
-  P(destination) for the destinations the neighbour holds bundles for that
-  the internet doesn't lead to (its summary `wants` them).
-- Every 60 s it gets everything held again, so it learns what was dropped,
-  with the full predictability table, so PRoPHET's transitivity keeps
-  carrying destination predictabilities hop by hop.
+  receipts, room, and the gradient's predictabilities.
+- Under the default `Gradient::Internet`, **both** full and delta summaries
+  send only `P(internet)` plus `P(destination)` for destinations the
+  neighbour explicitly named in `wants` (never broadcasting arbitrary
+  physical encounter history; a nearby device can still query a specific
+  key by naming it in `wants`). Under `Gradient::Destination` and
+  `Gradient::Both`, full summaries carry up to 64 predictabilities for
+  PRoPHET transitivity.
+- Every 60 s it gets everything held again, so it learns what was dropped.
 - When nothing changes, nothing is sent. A summary that may not have
   arrived, because its stream failed, resets the neighbour to "tell it
   everything".
 
-Sending all 64 predictabilities to every neighbour every 10 s cost 8 kB/s
-per device at 2,000 devices ([SIMULATION.md](SIMULATION.md), section 4).
+Restricting `Gradient::Internet` summaries so they do not broadcast encounter
+history cuts carrier control traffic in `disaster-dtn` from 511 B/s to
+141 B/s per device while keeping `partial-route` (100%), `mailbox` (100%),
+and `trace-replay` (99.5%) unchanged; `disaster-dtn` mean delivery over seeds
+1–12 moves from 87.2% to 80.0% (meeting the ≥ 80.0% target) because
+unreachable-by-internet destinations no longer receive speculative
+multi-hop PRoPHET transitivity ahead of `wants`. Sending all 64
+predictabilities to every neighbour every 10 s cost 8 kB/s per device at
+2,000 devices ([SIMULATION.md](SIMULATION.md), section 4).
 
 ### Hand-offs
 

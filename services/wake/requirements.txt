@@ -1,0 +1,5 @@
+cryptography>=44,<50
+httpx[http2]>=0.28,<1
+PyJWT[crypto]>=2.10,<3
+google-auth[requests]>=2.38,<3
+gunicorn>=23,<28

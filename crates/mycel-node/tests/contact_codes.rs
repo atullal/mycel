@@ -180,3 +180,22 @@ async fn removing_an_awaited_contact_forgets_it() {
     assert!(alice.contacts().is_empty());
     alice.shutdown().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn compact_invites_fetch_the_pinned_card_before_messaging() {
+    let alice = open(&tmp("compact-a"), "Alice").await;
+    let bob = open(&tmp("compact-b"), "Bob").await;
+    let id = bob.profile().id;
+    let contact = alice.add_contact(bob.profile().compact_code).unwrap();
+    assert_eq!(contact.id, id);
+    eventually("matched signed identity", || {
+        alice.contacts().iter().any(|c| c.id == id && c.name == "Bob" && !c.awaiting_keys)
+    })
+    .await;
+    let chat = alice.create_conversation(None, vec![id]).unwrap();
+    alice.send_message(chat.id.clone(), "hello from a QR".into(), None, vec![]).await.unwrap();
+    eventually("compact invitation delivers a chat", || bob.conversations().iter().any(|c| c.id == chat.id)).await;
+    assert!(alice.add_contact(alice.profile().compact_code).is_err());
+    alice.shutdown().await.unwrap();
+    bob.shutdown().await.unwrap();
+}

@@ -14,7 +14,9 @@ checks everything it receives. When two devices have no direct path, other
 devices running Mycel carry the traffic between them without being able to
 read it, and hold messages for someone who is offline.
 
-It runs on macOS, Windows, Linux, Android, iPhone and iPad.
+The native messenger uses SwiftUI on iPhone, iPad and Mac, Android Views on Android and GTK on Linux. Its Apple Watch companion reads recent chats and queues replies through the paired iPhone. Build and install these clients using the [native guide](apps/README.md). The [native roadmap](docs/NATIVE_PRODUCTION_ROADMAP.md) records the current beta evidence and remaining release gates.
+
+The original Tauri client also supports Windows and includes an encrypted handover for people moving to the native app.
 
 > [!WARNING]
 > Mycel is experimental. Its cryptography and trust layer have not had an

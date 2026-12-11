@@ -1,0 +1,273 @@
+import XCTest
+import CoreImage
+#if os(macOS)
+import AppKit
+#endif
+
+final class InvitationTests: XCTestCase {
+    @MainActor
+    func testInviteIsConfirmedBeforeSavingAndOpensAConversation() async throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["MYCEL_NET"] = "local"
+        app.launchEnvironment["MYCEL_TEST_PROFILE"] = UUID().uuidString
+        #if os(macOS)
+        app.launchArguments = ["-ApplePersistenceIgnoreState", "YES"]
+        #endif
+        app.launch()
+        try confirmName(app)
+        XCTAssertTrue(app.staticTexts["No chats yet"].firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.buttons["Start a chat"].firstMatch.exists, app.debugDescription)
+
+        #if os(iOS)
+        openMyCode(app)
+        app.buttons["Share invite link"].pressControl()
+        let sheet = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Copy' OR label == 'Copy Link' OR identifier == 'com.apple.UIKit.activity.CopyToPasteboard'")).firstMatch
+        XCTAssertTrue(sheet.waitForExistence(timeout: 8), app.debugDescription)
+        sheet.pressControl()
+        app.buttons["Done"].firstMatch.pressControl()
+        #endif
+        let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "invite", withExtension: "txt"))
+        let code = try String(contentsOf: fixture, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        var parts = URLComponents()
+        parts.scheme = "mycel"
+        parts.host = "invite"
+        parts.fragment = ProcessInfo.processInfo.environment["MYCEL_TEST_INVITE"] ?? code
+        let url = try XCTUnwrap(parts.url)
+        try await openInvite(url, app: app)
+        XCTAssertTrue(app.buttons["Start chat"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["Cancel"].firstMatch.pressControl()
+        XCTAssertTrue(app.staticTexts["No chats yet"].firstMatch.exists)
+
+        try await openInvite(url, app: app)
+        app.buttons["Start chat"].firstMatch.pressControl()
+        let composer = app.descendants(matching: .any)["messageComposer"]
+        XCTAssertTrue(composer.waitForExistence(timeout: 10), app.debugDescription)
+        composer.pressControl()
+        composer.typeText("Hello from Mycel")
+        app.buttons["Send message"].pressControl()
+        XCTAssertTrue(app.staticTexts["Hello from Mycel"].waitForExistence(timeout: 10))
+        #if os(macOS)
+        composer.click()
+        app.typeKey(.return, modifierFlags: [])
+        composer.typeText("FirstLast")
+        for _ in 0..<4 { app.typeKey(.leftArrow, modifierFlags: []) }
+        app.typeKey(.return, modifierFlags: [.shift])
+        let multiline = "First\nLast"
+        XCTAssertEqual(composer.value as? String, multiline)
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.staticTexts[multiline].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Send message"].isEnabled)
+        app.typeText("Second message")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.staticTexts["Second message"].firstMatch.waitForExistence(timeout: 5))
+        #endif
+        try await openInvite(url, app: app)
+        app.buttons["Start chat"].firstMatch.pressControl()
+        XCTAssertTrue(app.staticTexts["Hello from Mycel"].waitForExistence(timeout: 10))
+        let conversation = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        conversation.name = "Conversation"
+        conversation.lifetime = .keepAlways
+        add(conversation)
+        if app.buttons["BackButton"].exists { app.buttons["BackButton"].pressControl() }
+        let recent = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        recent.name = "Chats"
+        recent.lifetime = .keepAlways
+        add(recent)
+    }
+
+    @MainActor func testMyCodeRendersAndCanBeEntered() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["MYCEL_NET"] = "local"
+        app.launchEnvironment["MYCEL_TEST_PROFILE"] = UUID().uuidString
+        app.launch()
+        try confirmName(app)
+        openMyCode(app)
+        let copy = app.buttons["Copy Mycel code"].firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 8))
+        let screenshot = app.windows.firstMatch.screenshot()
+        #if os(macOS)
+        let png = try XCTUnwrap(screenshot.image.tiffRepresentation)
+        #else
+        let png = screenshot.pngRepresentation
+        #endif
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = "Compact-invite"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        let image = try XCTUnwrap(CIImage(data: png))
+        let detector = try XCTUnwrap(CIDetector(ofType: CIDetectorTypeQRCode, context: nil,
+                                               options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]))
+        let code = try XCTUnwrap((detector.features(in: image).first as? CIQRCodeFeature)?.messageString)
+        XCTAssertTrue(code.hasPrefix("MC1-"))
+        XCTAssertLessThan(code.count, 90)
+        copy.pressControl()
+        XCTAssertTrue(app.buttons["Copied"].firstMatch.exists)
+        #if os(macOS)
+        app.radioButtons["Enter code"].firstMatch.pressControl()
+        #else
+        app.buttons["Enter code"].firstMatch.pressControl()
+        #endif
+        let field = app.descendants(matching: .any)["inviteInput"].firstMatch
+        field.pressControl()
+        field.typeText(code)
+        app.buttons["Continue"].firstMatch.pressControl()
+        XCTAssertTrue(app.staticTexts["This is your own Mycel code."].firstMatch.waitForExistence(timeout: 6))
+    }
+
+    @MainActor func testEnteringAnotherDevicesCompactCodeOpensChat() throws {
+        guard let code = ProcessInfo.processInfo.environment["MYCEL_TEST_COMPACT"] else {
+            throw XCTSkip("Requires a running peer with a compact invitation.")
+        }
+        let app = XCUIApplication()
+        app.launchEnvironment["MYCEL_NET"] = "local"
+        app.launchEnvironment["MYCEL_TEST_PROFILE"] = UUID().uuidString
+        app.launch()
+        try confirmName(app)
+        openMyCode(app)
+        #if os(macOS)
+        app.radioButtons["Enter code"].firstMatch.pressControl()
+        #else
+        app.buttons["Enter code"].firstMatch.pressControl()
+        #endif
+        let field = app.descendants(matching: .any)["inviteInput"].firstMatch
+        field.pressControl()
+        field.typeText(code)
+        app.buttons["Continue"].firstMatch.pressControl()
+        XCTAssertTrue(app.staticTexts["Chat with Robin?"].firstMatch.waitForExistence(timeout: 12))
+        app.buttons["Start chat"].firstMatch.pressControl()
+        XCTAssertTrue(app.descendants(matching: .any)["messageComposer"].firstMatch.waitForExistence(timeout: 12))
+    }
+
+    @MainActor func testDraftAndSearchSurviveRelaunch() async throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["MYCEL_NET"] = "local"
+        app.launchEnvironment["MYCEL_TEST_PROFILE"] = UUID().uuidString
+        #if os(macOS)
+        app.launchArguments = ["-ApplePersistenceIgnoreState", "YES"]
+        #endif
+        app.launch()
+        try confirmName(app)
+        let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "invite", withExtension: "txt"))
+        let code = try String(contentsOf: fixture, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        var parts = URLComponents()
+        parts.scheme = "mycel-native"
+        parts.host = "invite"
+        parts.fragment = code
+        let url = try XCTUnwrap(parts.url)
+        try await openInvite(url, app: app)
+        let start = app.buttons["Start chat"].firstMatch
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        start.pressControl()
+        let composer = app.descendants(matching: .any)["messageComposer"].firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 10))
+        composer.pressControl()
+        composer.typeText("Meeting by the clock")
+        app.buttons["Send message"].firstMatch.pressControl()
+        XCTAssertTrue(app.staticTexts["Meeting by the clock"].firstMatch.waitForExistence(timeout: 5))
+        // A message still waiting for a connection explains the connection first.
+        let info = app.buttons["messageInfo"].firstMatch
+        XCTAssertTrue(info.label.contains("Waiting"), info.label)
+        info.pressControl()
+        XCTAssertTrue(app.staticTexts["No connection yet"].firstMatch.waitForExistence(timeout: 8), app.debugDescription)
+        app.buttons["Close"].firstMatch.pressControl()
+        composer.pressControl()
+        composer.typeText("Keep this draft")
+        // Drafts are saved after a short pause in typing (ChatPreferences.draftDelay).
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        app.terminate()
+        app.launch()
+        try await openInvite(url, app: app)
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        start.pressControl()
+        XCTAssertTrue(composer.waitForExistence(timeout: 10))
+        XCTAssertEqual(composer.value as? String, "Keep this draft")
+        let actions = app.descendants(matching: .any)["chatActions"].firstMatch
+        actions.pressControl()
+        let search = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Search messages' OR title == 'Search messages'")).firstMatch
+        search.pressControl()
+        let query = app.textFields["historySearch"].firstMatch
+        XCTAssertTrue(query.waitForExistence(timeout: 5))
+        query.pressControl()
+        query.typeText("clock")
+        let hit = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "historyResult-")).firstMatch
+        XCTAssertTrue(hit.waitForExistence(timeout: 5))
+        hit.pressControl()
+        XCTAssertTrue(app.buttons["Back to latest messages"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    @MainActor func testCapturePreparedConversation() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let directory = env["MYCEL_SCREEN_PROFILE"], let id = env["MYCEL_SCREEN_CHAT"] else {
+            throw XCTSkip("Requires an isolated screenshot profile.")
+        }
+        let app = XCUIApplication()
+        app.launchEnvironment["MYCEL_DATA_DIR"] = directory
+        app.launchEnvironment["MYCEL_NET"] = "local"
+        #if os(macOS)
+        app.launchArguments = ["-ApplePersistenceIgnoreState", "YES"]
+        #endif
+        app.launch()
+        let row = app.descendants(matching: .any)["chat-" + id].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15), app.debugDescription)
+        let chats = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        chats.name = "Paper-Chats"
+        chats.lifetime = .keepAlways
+        add(chats)
+        #if os(macOS)
+        row.click()
+        #else
+        row.pressControl()
+        #endif
+        XCTAssertTrue(app.staticTexts["Absolutely. Doors open at ten."].firstMatch.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertTrue(app.buttons["Open Side A.png"].firstMatch.waitForExistence(timeout: 8), app.debugDescription)
+        let chat = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        chat.name = "Paper-Conversation"
+        chat.lifetime = .keepAlways
+        add(chat)
+    }
+
+    /// A new profile starts on the black name screen (SCREENS.md §1): the field is empty,
+    /// Continue on an empty field asks for a name, then a typed name goes through.
+    @MainActor private func confirmName(_ app: XCUIApplication) throws {
+        let field = app.descendants(matching: .any)["nameField"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue((field.value as? String ?? "").isEmpty || field.value as? String == "Your name",
+                      "name field should start empty, found \(String(describing: field.value))")
+        app.buttons["Continue"].firstMatch.pressControl()
+        XCTAssertTrue(app.staticTexts["Enter your name"].firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+        field.pressControl()
+        field.typeText("Robin Test")
+        app.buttons["Continue"].firstMatch.pressControl()
+        XCTAssertTrue(app.descendants(matching: .any)["youMenu"].firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+    }
+
+    /// Your code opens from the you menu in the Chats header (SCREENS.md §2.1): a popover on
+    /// the Mac, a sheet on iPhone.
+    @MainActor private func openMyCode(_ app: XCUIApplication) {
+        let you = app.descendants(matching: .any)["youMenu"].firstMatch
+        XCTAssertTrue(you.waitForExistence(timeout: 15), app.debugDescription)
+        you.pressControl()
+        let item = app.buttons["Your code"].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 5), app.debugDescription)
+        item.pressControl()
+    }
+
+    @MainActor private func openInvite(_ url: URL, app: XCUIApplication) async throws {
+        #if os(macOS)
+        let running = try XCTUnwrap(NSRunningApplication.runningApplications(withBundleIdentifier: "com.atullal.mycel.native").first(where: { $0.isActive })?.bundleURL)
+        _ = try await NSWorkspace.shared.open([url], withApplicationAt: running, configuration: NSWorkspace.OpenConfiguration())
+        #else
+        app.open(url)
+        #endif
+    }
+}
+
+private extension XCUIElement {
+    @MainActor func pressControl() {
+        #if os(macOS)
+        click()
+        #else
+        tap()
+        #endif
+    }
+}

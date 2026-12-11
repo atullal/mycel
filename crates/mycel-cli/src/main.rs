@@ -162,7 +162,7 @@ async fn keeper(dev: DeviceArgs) -> Result<()> {
     let rt = open(&dev, true).await?;
     let p = rt.profile();
     println!("Mycel keeper running ({:?}).", rt.network_status().mode);
-    println!("Add it to a conversation with this contact code:\n\n{}\n", p.contact_code);
+    println!("Full signed keeper code for Mycel settings:\n\n{}\n", p.contact_code_full);
     let mut events = rt.subscribe();
     loop {
         tokio::select! {

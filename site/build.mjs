@@ -9,14 +9,29 @@
 // SITE_RELEASE_JSON=<file> reads a saved release instead of asking GitHub
 // (for working on the page offline).
 
-import { renderFigure } from './isometric.mjs';
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { featureArt, paperFigures } from './art.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
 const out = join(here, 'dist');
+
+// The 3D mark. Stills use the WebP twins where the folder has them, else PNG.
+const markDir = join(root, 'design', 'brand', 'mark-3d');
+const stillExt = existsSync(join(markDir, 'stills', 'mark-512.webp')) ? 'webp' : 'png';
+const markFiles = [
+  'hero/mark-hero-480.webm',
+  'hero/mark-hero-480.mp4',
+  'hero/mark-hero-480-poster.webp',
+  `stills/mark-256.${stillExt}`,
+  `stills/mark-512.${stillExt}`,
+];
+/** The still mark, at `size` CSS pixels (`small` on phones). */
+const markStill = (root, size, small) =>
+  `<img class="pearl" src="${root}assets/mark/mark-512.${stillExt}" srcset="${root}assets/mark/mark-256.${stillExt} 256w, ${root}assets/mark/mark-512.${stillExt} 512w" sizes="(max-width: 640px) ${small}px, ${size}px" alt="" width="${size}" height="${size}">`;
 const repo = process.env.GITHUB_REPOSITORY || 'atullal/mycel';
 const repoUrl = `https://github.com/${repo}`;
 
@@ -64,9 +79,10 @@ const esc = (s) =>
 
 const megabytes = (bytes) => `${Math.max(1, Math.round(bytes / 1e6))} MB`;
 
-async function newestRelease() {
+async function availableReleases() {
   if (process.env.SITE_RELEASE_JSON) {
-    return JSON.parse(await readFile(process.env.SITE_RELEASE_JSON, 'utf8'));
+    const saved = JSON.parse(await readFile(process.env.SITE_RELEASE_JSON, 'utf8'));
+    return Array.isArray(saved) ? saved : saved ? [saved] : [];
   }
   const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'mycel-site-build' };
   if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
@@ -74,10 +90,10 @@ async function newestRelease() {
     const res = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=30`, { headers });
     if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
     const releases = (await res.json()).filter((r) => !r.draft);
-    return releases.find((r) => !r.prerelease) ?? releases[0] ?? null;
+    return releases;
   } catch (e) {
     console.warn(`no release information (${e.message}): the page will link to the releases list`);
-    return null;
+    return [];
   }
 }
 
@@ -87,7 +103,7 @@ function buildsIn(release) {
   for (const system of SYSTEMS) {
     const files = [];
     for (const [pattern, label] of system.files) {
-      const asset = release?.assets?.find((a) => pattern.test(a.name));
+      const asset = release?.assets?.find((a) => !a.name.startsWith('mycel-native') && pattern.test(a.name));
       if (asset) files.push({ label, url: asset.browser_download_url, size: asset.size });
     }
     if (files.length) found.push({ ...system, files });
@@ -109,9 +125,11 @@ const dateOf = (release) =>
 // The platform list works before detection and when the browser's OS is unknown.
 function heroDownload(release, builds, version) {
   if (!builds.length) {
-    return `<p class="get"><a class="button" href="${repoUrl}/releases">See the releases</a></p>
-    <p class="fine">Experimental preview. No build is published for download yet;
-      <a href="${repoUrl}#build-from-source">building from source</a> takes a few minutes.</p>`;
+    return `<div class="actions">
+      <a class="button" href="${repoUrl}/releases">See the releases</a>
+      <a class="all-platforms" href="${repoUrl}#build-from-source">Build from source</a>
+    </div>
+    <p class="fine">Experimental preview. <a href="#status">Read what that means first.</a></p>`;
   }
   const buttons = builds
     .map(
@@ -119,86 +137,525 @@ function heroDownload(release, builds, version) {
         `<a class="button" data-system="${b.id}" href="${esc(b.files[0].url)}" hidden>Download for ${esc(b.name)} <span class="v">${esc(version)}</span></a>`,
     )
     .join('\n      ');
-  const needs = builds.map((b) => `<span data-system="${b.id}" hidden>${esc(b.needs)}.</span>`).join(' ');
-  return `<p class="get">
+  return `<div class="actions">
       <a class="button" data-system="choose" href="#download">Choose a download</a>
       <a class="button" data-system="ios" href="${repoUrl}/blob/main/docs/PLATFORMS.md" hidden>iPhone and iPad setup</a>
       ${buttons}
-    </p>
-    <p class="fine">${needs} Experimental preview:
-      <a href="#status">read this first</a>. <a href="#download">Other systems</a>.</p>`;
+      <a class="all-platforms" href="#download">All platforms</a>
+    </div>
+    <p class="fine">Experimental preview. <a href="#status">Read what that means first.</a></p>`;
 }
 
-function downloads(release, builds, version) {
+const iosRow = () => `<li class="build" data-system="ios">
+      <div class="build-os"><h3>iPhone and iPad</h3><p>Build it with your own Apple developer account</p></div>
+      <a class="text-link" href="${repoUrl}/blob/main/docs/PLATFORMS.md">Platform notes</a>
+    </li>`;
+
+function downloads(release, builds, version, nativeReleased) {
   if (!builds.length) {
-    return `<p class="release">No build is published for download yet. The
-    <a href="${repoUrl}/releases">releases list</a> has what there is, and
-    <a href="${repoUrl}#build-from-source">building from source</a> takes a few minutes.</p>`;
+    return `<div class="split-intro">
+    <h2 id="download-title" class="h-display">Download</h2>
+    <p>No build is published for download yet. The releases list has what there is, and building from source takes a few minutes.</p>
+    <p class="intro-links"><a class="text-link" href="${repoUrl}/releases">Releases</a><a class="text-link" href="${repoUrl}#build-from-source">Build from source</a></p>
+  </div>
+  <div class="builds"><ul class="build-list">
+    ${iosRow()}
+  </ul></div>`;
   }
   const rows = builds
     .map(
-      (b) => `    <li>
-      <span class="os">${esc(b.name)}</span>
-      <span class="files">${b.files
-        .map((f) => `<span class="file"><a href="${esc(f.url)}">${esc(f.label)}</a> <span class="size">${megabytes(f.size)}</span></span>`)
-        .join(' ')}</span>
-      <span class="needs">${esc(b.needs)}</span>
+      (b) => `<li class="build" data-system="${b.id}">
+      <div class="build-os"><h3>${esc(b.name)}</h3><p>${esc(b.needs)}</p></div>
+      <div class="build-files">${b.files
+        .map((f) => `<a class="file-button" href="${esc(f.url)}">${esc(f.label)} <span class="size">${megabytes(f.size)}</span></a>`)
+        .join('')}</div>
     </li>`,
     )
-    .join('\n');
-  const sums = release.assets.find((a) => /^SHA256SUMS/.test(a.name));
-  const after = [];
+    .join('\n    ');
+  const notes = [];
   if (!MAC_SIGNED && builds.some((b) => b.id === 'mac')) {
-    after.push(`<p><strong>The Mac app is not signed yet.</strong> The first time, right-click Mycel in
-      Applications and choose Open. If macOS says the app is damaged, run
-      <code>xattr -dr com.apple.quarantine /Applications/Mycel.app</code> in Terminal.</p>`);
+    notes.push(`<p>The Mac app isn’t signed yet. The first time, right-click Mycel in Applications and choose Open.</p>`);
+    notes.push(`<p>If macOS says the app is damaged, run <code>xattr -dr com.apple.quarantine /Applications/Mycel.app</code> in Terminal.</p>`);
   }
   if (builds.some((b) => b.id === 'windows')) {
-    after.push(`<p><strong>Windows shows a SmartScreen warning,</strong> because the installer is not
-      signed: choose More info, then Run anyway.</p>`);
+    notes.push(`<p>Windows shows a SmartScreen warning because the installer isn’t signed: choose More info, then Run anyway.</p>`);
   }
-  after.push(`<p><strong>iPhone and iPad</strong> need a build signed with your own Apple developer
-      account: see <a href="${repoUrl}/blob/main/docs/PLATFORMS.md">the platform notes</a>.</p>`);
-  after.push(
-    sums
-      ? `<p><strong>Check what you downloaded</strong> against <a href="${esc(sums.browser_download_url)}">SHA256SUMS</a>,
-      or its build provenance with <code>gh attestation verify &lt;file&gt; --repo ${esc(repo)}</code>.</p>`
-      : `<p>Every build, with its notes, is on the <a href="${esc(release.html_url)}">release page</a>.</p>`,
+  const sums = (release.assets || []).find((a) => /^SHA256SUMS/.test(a.name));
+  notes.push(
+    `<p>Check what you downloaded against ${sums ? `<a href="${esc(sums.browser_download_url)}">SHA256SUMS</a>` : 'the SHA256SUMS file in the release'}, or its build provenance with <code>gh attestation verify &lt;file&gt; --repo ${esc(repo)}</code>.</p>`,
   );
-  return `<p class="release">Version ${esc(version)}, ${esc(dateOf(release))}.
-    <a href="${esc(release.html_url)}">Release notes</a>.
-    <a href="${repoUrl}/releases">Older versions</a>.</p>
-  <ul class="builds">
-${rows}
-  </ul>
-  <div class="after">
-    ${after.join('\n    ')}
+  const native = nativeReleased ? '' : ' The native apps shown on this page aren’t in a release yet.';
+  return `<div class="split-intro">
+    <h2 id="download-title" class="h-display">Download</h2>
+    <p>Version ${esc(version)}, ${esc(dateOf(release))}. These are preview builds of the earlier Mycel app.${native}</p>
+    <p class="intro-links"><a class="text-link" href="${esc(release.html_url)}">Release notes</a><a class="text-link" href="${repoUrl}/releases">Older versions</a></p>
+  </div>
+  <div class="builds">
+    <ul class="build-list">
+    ${rows}
+    ${iosRow()}
+    </ul>
+    ${notes.length ? `<div class="build-notes">\n      ${notes.join('\n      ')}\n    </div>` : ''}
   </div>`;
 }
 
-const release = await newestRelease();
+/** The globe drawing, inlined so its strokes take the page's colours. */
+async function globePoster() {
+  const svg = await readFile(join(here, 'assets', 'globe.svg'), 'utf8');
+  return svg
+    .replace(/^[\s\S]*?<svg[^>]*>/, '')
+    .replace(/<\/svg>\s*$/, '')
+    .replace(/<title>[\s\S]*?<\/title>/, '')
+    .trim();
+}
+
+const releases = await availableReleases();
+const release = releases.find(r => !r.prerelease) ?? releases[0] ?? null;
 const builds = buildsIn(release);
 const version = versionOf(release);
-
-let page = await readFile(join(here, 'index.html'), 'utf8');
-const fill = {
-  COASTLINES: (await readFile(join(here, 'coastlines.json'), 'utf8')).trim(),
-  HOW_IT_WORKS: (await readFile(join(here, 'how-it-works.html'), 'utf8'))
-    .replace(/\{\{FIGURE_(\w+)\}\}/g, (_, id) => renderFigure(id)),
-  HERO_DOWNLOAD: heroDownload(release, builds, version),
-  DOWNLOADS: downloads(release, builds, version),
-  REPO_URL: repoUrl,
-};
-for (const [key, value] of Object.entries(fill)) page = page.replaceAll(`{{${key}}}`, value);
-const left = page.match(/\{\{[A-Z_]+\}\}/);
-if (left) throw new Error(`unfilled placeholder ${left[0]}`);
+const nativeKinds = [
+  [/^mycel-native[-_].*\.apk$/i, 'Install on Android'],
+  [/^mycel-native[-_].*\.dmg$/i, 'Install on Mac'],
+  [/^mycel-native[-_].*\.deb$/i, 'Install on Linux'],
+];
+const nativeRelease = releases.find(r => (r.assets || []).some(asset => nativeKinds.some(([pattern]) => pattern.test(asset.name))));
 
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
-await writeFile(join(out, 'index.html'), page);
+
+// ---------------------------------------------------------------------------
+// Shared parts of every page. `root` is the path back to the site root ('' on
+// the home page, '../' one folder down), so the site works under any prefix.
+
+const papers = await readPapers();
+const featuresSource = await readOptional(join(here, 'features', 'index.md'));
+
+function head({ root, title, description, image = 'assets/screens/mac-group-light.png' }) {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(title)}</title>
+<meta name="description" content="${esc(description)}">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#000000">
+<meta property="og:title" content="${esc(title)}">
+<meta property="og:description" content="${esc(description)}">
+<meta property="og:type" content="website">
+<meta property="og:image" content="${root}${image}">
+<link rel="icon" href="${root}assets/favicon.png" type="image/png" sizes="64x64">
+<link rel="apple-touch-icon" href="${root}assets/app-icon.png">
+<link rel="stylesheet" href="${root}tokens.css">
+<link rel="stylesheet" href="${root}style.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>`;
+}
+
+function nav({ root, current }) {
+  const links = [
+    featuresSource ? ['features', `${root}features/`, 'Features'] : ['features-section', `${root}#features`, 'Features'],
+    papers.length && ['papers', `${root}papers/`, 'White papers'],
+    ['privacy', `${root}#privacy`, 'Privacy'],
+    ['download', `${root}#download`, 'Download'],
+    ['github', repoUrl, 'GitHub'],
+  ].filter(Boolean);
+  return `<header class="top wrap-wide">
+    <a class="brand" href="${root || './'}"><img src="${root}assets/lockup-black.svg" alt="Mycel" width="89" height="32"></a>
+    <div class="top-actions">
+      <nav id="site-nav" class="site-nav" aria-label="Main">
+        ${links.map(([id, href, label]) => `<a href="${href}"${id === current ? ' aria-current="page"' : ''}>${label}</a>`).join('\n        ')}
+      </nav>
+      <a class="pill-download" href="${root}#download">Download</a>
+      <button class="menu-button" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Menu">
+        <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 6h16M3 11h16M3 16h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </header>`;
+}
+
+function footer({ root, scripts = [] }) {
+  const mycel = [
+    featuresSource ? [`${root}features/`, 'Features'] : [`${root}#features`, 'Features'],
+    [`${root}#download`, 'Download'],
+    [`${root}#status`, 'Status'],
+  ].filter(Boolean);
+  const column = (title, items) =>
+    `<div><h2>${title}</h2><ul>${items.map(([href, label]) => `<li><a href="${href}">${label}</a></li>`).join('')}</ul></div>`;
+  return `<footer class="site-footer on-black">
+  <div class="wrap">
+    <div class="footer-top">
+      <img class="footer-lockup" src="${root}assets/lockup-black.svg" alt="Mycel" width="100" height="36">
+      <nav class="footer-links" aria-label="Footer">
+        ${column('Mycel', mycel)}
+        ${column('Developers', [...(papers.length ? [[`${root}papers/`, 'White papers']] : []), [`${repoUrl}/tree/main/docs`, 'Docs'], [`${repoUrl}/tree/main/packages/sdk`, 'SDK'], [`${repoUrl}/blob/main/CONTRIBUTING.md`, 'Contributing']])}
+        ${column('Project', [[repoUrl, 'GitHub'], [`${repoUrl}/blob/main/SECURITY.md`, 'Security'], [`${repoUrl}#licence`, 'Licences']])}
+      </nav>
+    </div>
+    <div class="footer-bottom">
+      <p>Mycel is free software under the MIT and Apache 2.0 licences.</p>
+      ${version ? `<p>Version ${esc(version)}</p>` : ''}
+    </div>
+  </div>
+</footer>
+${scripts.map((src) => `<script src="${root}${src}" defer></script>\n`).join('')}<script src="${root}site.js" defer></script>
+</body>
+</html>
+`;
+}
+
+function fillPage(page, values) {
+  for (const [key, value] of Object.entries(values)) page = page.replaceAll(`{{${key}}}`, value);
+  const left = page.match(/\{\{[A-Z_]+\}\}/);
+  if (left) throw new Error(`unfilled placeholder ${left[0]}`);
+  return page;
+}
+
+async function writePage(path, html) {
+  await mkdir(dirname(join(out, path)), { recursive: true });
+  await writeFile(join(out, path), html);
+}
+
+// ---------------------------------------------------------------------------
+// The home page.
+
+await writePage(
+  'index.html',
+  fillPage(await readFile(join(here, 'index.html'), 'utf8'), {
+    HEAD: head({
+      root: '',
+      title: 'Mycel · Messages that go from device to device',
+      description:
+        'No account, no phone number. Chats travel over the Wi‑Fi you’re on, over the internet, or from one nearby device to the next, encrypted end to end.',
+    }),
+    NAV: nav({ root: '', current: 'home' }),
+    FOOTER: footer({ root: '', scripts: ['globe.js'] }),
+    COASTLINES: (await readFile(join(here, 'coastlines.json'), 'utf8')).trim(),
+    GLOBE_POSTER: await globePoster(),
+    HERO_DOWNLOAD: heroDownload(release, builds, version),
+    DOWNLOADS: downloads(release, builds, version, Boolean(nativeRelease)),
+    REPO_URL: repoUrl,
+  }),
+);
+
+// ---------------------------------------------------------------------------
+// Pages written in Markdown: the features page (site/features/index.md) and
+// the white papers (site/papers/<slug>.md). Neither exists until its copy does.
+
+async function readOptional(path) {
+  try {
+    return await readFile(path, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+async function readPapers() {
+  let names = [];
+  try {
+    names = (await readdir(join(here, 'papers'))).filter((n) => n.endsWith('.md')).sort();
+  } catch {
+    return [];
+  }
+  const list = [];
+  for (const name of names) {
+    const { meta, body } = frontMatter(await readFile(join(here, 'papers', name), 'utf8'));
+    const slug = name.replace(/\.md$/, '');
+    const words = body.replace(/<!--[\s\S]*?-->/g, '').split(/\s+/).filter(Boolean).length;
+    list.push({ slug, meta, body, minutes: Math.max(1, Math.round(words / 220)) });
+  }
+  return list.sort((a, b) => (Number(a.meta.order) || 99) - (Number(b.meta.order) || 99));
+}
+
+/** `---` front matter of `key: value` lines, then the Markdown. */
+function frontMatter(text) {
+  const meta = {};
+  const m = /^---\n([\s\S]*?)\n---\n?/.exec(text);
+  if (!m) return { meta, body: text };
+  for (const line of m[1].split('\n')) {
+    const kv = /^(\w[\w-]*):\s*(.*)$/.exec(line);
+    if (kv) meta[kv[1]] = kv[2].replace(/^["']|["']$/g, '');
+  }
+  return { meta, body: text.slice(m[0].length) };
+}
+
+const slugify = (s) =>
+  s.toLowerCase().replace(/<[^>]+>/g, '').replace(/&[a-z#0-9]+;/g, '').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+
+/** Inline Markdown: code, links, images, strong and emphasis. */
+function inline(text, opts = {}) {
+  const codes = [];
+  let s = text.replace(/`([^`]+)`/g, (_, c) => `\u0000${codes.push(esc(c)) - 1}\u0000`);
+  s = esc(s)
+    .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, alt, src) => `<img src="${esc(opts.src ? opts.src(src) : src)}" alt="${alt}">`)
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, href) => `<a href="${opts.href ? opts.href(href) : href}">${label}</a>`)
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[^\w*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>')
+    .replace(/(^|[^\w])_([^_\s][^_]*)_(?!\w)/g, '$1<em>$2</em>');
+  // A number keeps its unit on the same line.
+  s = s.replace(/(\d) (?=(?:[KMG]iB|[kKMG]B|kbps|ms|s|kB\/s|KB\/s|MB\/s|MiB\/s|minutes|seconds|hours|days|hops|bytes)\b)/g, '$1\u00a0');
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[i]}</code>`);
+}
+
+/**
+ * Block Markdown: #–#### headings (with ids), paragraphs, - and 1. lists,
+ * ``` code, a line with only ![alt](src "caption") as a figure, and > lines as a
+ * callout. HTML comments are dropped. Returns the HTML and the h2 outline.
+ */
+function markdown(text, opts = {}) {
+  const lines = text.replace(/<!--[\s\S]*?-->/g, '').replace(/\r/g, '').split('\n');
+  const html = [];
+  const outline = [];
+  let figures = 0;
+  let lastHeading = 'Table';
+  for (let i = 0; i < lines.length; ) {
+    const line = lines[i];
+    if (!line.trim()) { i++; continue; }
+    let m;
+    if ((m = /^```(\w*)/.exec(line))) {
+      const code = [];
+      for (i++; i < lines.length && !/^```/.test(lines[i]); i++) code.push(lines[i]);
+      i++;
+      html.push(`<pre><code${m[1] ? ` class="language-${m[1]}"` : ''}>${esc(code.join('\n'))}</code></pre>`);
+    } else if ((m = /^(#{1,4})\s+(.*)$/.exec(line))) {
+      const level = Math.max(2, m[1].length);
+      const content = inline(m[2].trim(), opts);
+      const id = slugify(m[2]);
+      if (level === 2) outline.push({ id, title: content });
+      lastHeading = m[2].replace(/[*_`]/g, '').trim();
+      html.push(`<h${level} id="${id}">${content}</h${level}>`);
+      i++;
+    } else if ((m = /^!\[([^\]]*)\]\((\S+)(?:\s+"([^"]*)")?\)\s*$/.exec(line))) {
+      figures++;
+      const src = opts.src ? opts.src(m[2]) : m[2];
+      const caption = m[3] ? `<figcaption>${inline(m[3], opts)}</figcaption>` : '';
+      html.push(`<figure><div class="figure-frame"><img src="${esc(src)}" alt="${esc(m[1])}" loading="lazy"></div>${caption}</figure>`);
+      i++;
+    } else if ((m = /^::figure\s+(\w+)\s+"([^"]*)"\s*$/.exec(line))) {
+      // A diagram drawn in art.mjs, with its caption.
+      figures++;
+      const draw = paperFigures[m[1]];
+      if (!draw) throw new Error(`no figure named ${m[1]}`);
+      html.push(
+        `<figure class="diagram"><div class="figure-frame" tabindex="0" role="group" aria-labelledby="${m[1]}-caption">${draw()}</div><figcaption id="${m[1]}-caption">${inline(m[2], opts)}</figcaption></figure>`,
+      );
+      i++;
+    } else if (/^\|.*\|\s*$/.test(line) && /^\|[\s:|-]+\|\s*$/.test(lines[i + 1] || '')) {
+      // A table: a header row, a |---| row, then body rows.
+      const cells = (l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => inline(c.trim(), opts));
+      const headRow = cells(line);
+      const body = [];
+      for (i += 2; i < lines.length && /^\|/.test(lines[i]); i++) body.push(cells(lines[i]));
+      html.push(
+        `<div class="table" tabindex="0" role="region" aria-label="${esc(lastHeading)}"><table><thead><tr>${headRow.map((c) => `<th scope="col">${c}</th>`).join('')}</tr></thead><tbody>${body
+          .map((r) => `<tr>${r.map((c, j) => (j ? `<td>${c}</td>` : `<th scope="row">${c}</th>`)).join('')}</tr>`)
+          .join('')}</tbody></table></div>`,
+      );
+    } else if (/^>\s?/.test(line)) {
+      const quote = [];
+      for (; i < lines.length && /^>\s?/.test(lines[i]); i++) quote.push(lines[i].replace(/^>\s?/, ''));
+      html.push(`<aside class="callout"><div>${markdown(quote.join('\n'), opts).html}</div></aside>`);
+    } else if (/^\s*([-*]|\d+\.)\s+/.test(line)) {
+      const ordered = /^\s*\d+\./.test(line);
+      const items = [];
+      for (; i < lines.length && lines[i].trim(); i++) {
+        if (/^\s*([-*]|\d+\.)\s+/.test(lines[i])) items.push(lines[i].replace(/^\s*([-*]|\d+\.)\s+/, ''));
+        else items[items.length - 1] += ' ' + lines[i].trim();
+      }
+      const tag = ordered ? 'ol' : 'ul';
+      html.push(`<${tag}>${items.map((it) => `<li>${inline(it, opts)}</li>`).join('')}</${tag}>`);
+    } else {
+      const para = [];
+      for (; i < lines.length && lines[i].trim() && !/^(#{1,4}\s|```|>|::|\||\s*([-*]|\d+\.)\s)/.test(lines[i]); i++) para.push(lines[i].trim());
+      html.push(`<p>${inline(para.join(' '), opts)}</p>`);
+    }
+  }
+  return { html: html.join('\n'), outline, figures };
+}
+
+const longDate = (iso) =>
+  iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : '';
+
+// Links in Markdown are written as the repository writes them; a path into
+// the repository becomes a GitHub link, a page-relative path is kept.
+const mdLinks = (root) => ({
+  href: (h) => (/^(docs|apps|packages|crates)\//.test(h) || /^[A-Z_]+\.md$/.test(h) ? `${repoUrl}/blob/main/${h}` : h),
+  src: (s) => (/^(https?:|\/|data:)/.test(s) ? s : `${root}papers/${s}`),
+});
+
+const papersLede = 'Long-form explanations of how Mycel is built, for curious and technical readers.';
+if (papers.length) {
+  for (const paper of papers) {
+    const root = '../../';
+    const { meta } = paper;
+    const body = markdown(paper.body.replace(/<!--[\s\S]*?-->/g, '').replace(/^\s*#\s+.*\n/, ''), mdLinks(root));
+    const title = meta.title || /^#\s+(.*)$/m.exec(paper.body)?.[1] || paper.slug;
+    const outline = [...(meta.summary ? [{ id: 'summary', title: 'Summary' }] : []), ...body.outline];
+    const metaLine = [`${paper.minutes} minute read`, meta.updated && `Updated ${longDate(meta.updated)}`, meta.based && `Based on ${esc(meta.based)}`]
+      .filter(Boolean)
+      .join(' · ');
+    await writePage(
+      `papers/${paper.slug}/index.html`,
+      `${head({ root, title: `${title} · Mycel white papers`, description: meta.description || '' })}
+<div class="opening on-black">
+  ${nav({ root, current: 'papers' })}
+  <div class="paper-head wrap">
+    <p class="crumb"><a href="../">White papers</a></p>
+    <h1>${inline(title)}</h1>
+    ${meta.lede ? `<p class="paper-lede">${inline(meta.lede)}</p>` : ''}
+    <p class="paper-meta">${metaLine}</p>
+  </div>
+</div>
+<main id="main" class="paper wrap">
+  <nav class="contents" aria-label="On this page">
+    <p>On this page</p>
+    <ul>${outline.map((o) => `<li><a href="#${o.id}">${o.title}</a></li>`).join('')}</ul>
+  </nav>
+  <article class="prose">
+    ${meta.summary ? `<section class="summary" id="summary"><h2>Summary</h2><p>${inline(meta.summary)}</p></section>` : ''}
+    ${body.html}
+  </article>
+</main>
+${footer({ root })}`,
+    );
+  }
+  await writePage(
+    'papers/index.html',
+    `${head({ root: '../', title: 'White papers · Mycel', description: papersLede })}
+<div class="opening on-black">
+  ${nav({ root: '../', current: 'papers' })}
+  <div class="paper-head index wrap">
+    <h1>White papers</h1>
+    <p class="paper-lede">${papersLede}</p>
+  </div>
+</div>
+<main id="main" class="papers-index section wrap">
+  <ul class="paper-list">
+    ${papers
+      .map(
+        (p) => `<li class="question"><h2><a href="${p.slug}/">${inline(p.meta.title || p.slug)}</a></h2>
+      ${p.meta.description ? `<p>${inline(p.meta.description)}</p>` : ''}
+      <p class="paper-time">${[`${p.minutes} minute read`, p.meta.updated && `Updated ${longDate(p.meta.updated)}`].filter(Boolean).join(' · ')}</p></li>`,
+      )
+      .join('\n    ')}
+  </ul>
+</main>
+${footer({ root: '../' })}`,
+  );
+  // Pictures and drawings the papers use.
+  for (const name of await readdir(join(here, 'papers'))) {
+    if (!name.endsWith('.md')) await cp(join(here, 'papers', name), join(out, 'papers', name), { recursive: true });
+  }
+}
+
+if (featuresSource) {
+  const root = '../';
+  const { meta, body } = frontMatter(featuresSource);
+  // Each ## is a group: its first paragraphs are the intro, `::art <name>`
+  // asks for a panel from art.mjs, and each ### is a feature.
+  const groups = body.replace(/<!--[\s\S]*?-->/g, '').split(/^##\s+/m).slice(1).map((chunk) => {
+    const [titleLine, ...rest] = chunk.split('\n');
+    let [intro, ...items] = rest.join('\n').split(/^###\s+/m);
+    let art = '';
+    intro = intro.replace(/^::art\s+(\w+)\s*$/m, (_, name) => {
+      art = featureArt[name];
+      if (!art) throw new Error(`no art named ${name}`);
+      return '';
+    });
+    return {
+      id: slugify(titleLine),
+      title: titleLine.trim(),
+      intro: markdown(intro, mdLinks(root)).html,
+      art,
+      items: items.map((it) => {
+        const [t, ...b] = it.split('\n');
+        return { title: t.trim(), html: markdown(b.join('\n'), mdLinks(root)).html };
+      }),
+    };
+  });
+  const headline = meta.headline || meta.title || 'Features';
+  await writePage(
+    'features/index.html',
+    `${head({ root, title: `Features · Mycel`, description: meta.description || headline })}
+<div class="opening on-black">
+  ${nav({ root, current: 'features' })}
+  <div class="features-head wrap">
+    <div class="features-head-text">
+      <h1>${inline(headline)}</h1>
+      ${meta.lede ? `<p class="features-lede">${inline(meta.lede)}</p>` : ''}
+    </div>
+    ${markStill(root, 168, 96)}
+  </div>
+</div>
+<nav class="group-index" aria-label="Groups">
+  ${groups.map((g) => `<a href="#${g.id}">${esc(g.title)}</a>`).join('\n  ')}
+</nav>
+<main id="main" class="feature-groups">
+  ${meta.note ? `<div class="wrap features-note"><aside class="callout"><div><p>${inline(meta.note)}</p></div></aside></div>` : ''}
+  ${groups
+    .map(
+      (g) => `<section class="feature-group${g.art ? '' : ' plain'}" id="${g.id}" aria-labelledby="${g.id}-title">
+    <div class="split">
+      <div class="split-intro"><h2 id="${g.id}-title">${esc(g.title)}</h2>${g.intro}</div>
+      <div class="group-body">${g.art}<div class="feature-list">${g.items
+        .map((it) => `<div><h3>${inline(it.title)}</h3>${it.html}</div>`)
+        .join('')}</div></div>
+    </div>
+  </section>`,
+    )
+    .join('\n  ')}
+</main>
+${footer({ root })}`,
+  );
+}
+
 for (const file of ['style.css', 'site.js', 'globe.js']) await cp(join(here, file), join(out, file));
+// Colours, type and motion come from the shared design tokens, as in the apps.
+await cp(join(root, 'design', 'tokens.css'), join(out, 'tokens.css'));
+const inviteDir = join(out, 'invite');
+await mkdir(inviteDir, {recursive: true});
+const verifiedDownloads = (nativeRelease?.assets || []).flatMap((asset) => {
+  const label = nativeKinds.find(([pattern]) => pattern.test(asset.name))?.[1];
+  if (!label) return [];
+  const url = new URL(asset.browser_download_url);
+  if (!url.href.startsWith(repoUrl + '/releases/download/')) return [];
+  return [`<p><a href="${esc(url.href)}">${label} · ${esc(asset.name)}</a></p>`];
+});
+const appleInstall = process.env.MYCEL_IOS_INSTALL_URL;
+if (appleInstall) {
+  const url = new URL(appleInstall);
+  if (url.protocol !== 'https:' || !['testflight.apple.com','apps.apple.com'].includes(url.hostname) ||
+      url.username || url.password) throw new Error('Invalid iOS install URL');
+  verifiedDownloads.unshift(`<p><a href="${esc(url.href)}">Install on iPhone or iPad</a></p>`);
+}
+const invitePage = await readFile(join(here,'invite','index.html'), 'utf8');
+const fallback = verifiedDownloads.length ? verifiedDownloads.join('\n') :
+  `<p>This release has no native installer. Keep this invitation and ask the person who sent it how to join the Mycel test.</p>`;
+await writeFile(join(inviteDir, 'index.html'), invitePage.replace(/<!-- native-install -->[\s\S]*?<!-- \/native-install -->/, fallback));
+// Android and Apple validate at the origin root. Project Pages is commonly served under /mycel.
+const associations = join(out, '.well-known');
+await mkdir(associations, {recursive: true});
+const fingerprint = process.env.MYCEL_ANDROID_CERT_SHA256 || '';
+if (fingerprint) {
+  if (!/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/i.test(fingerprint)) throw new Error('Invalid Android release signing fingerprint');
+  await writeFile(join(associations, 'assetlinks.json'), JSON.stringify([{
+    relation:['delegate_permission/common.handle_all_urls'],target:{namespace:'android_app',
+    package_name:'com.atullal.mycel.nativeapp',sha256_cert_fingerprints:[fingerprint.toUpperCase()]}
+  }]));
+}
+const appleApp = process.env.MYCEL_APPLE_APP_ID || '';
+if (appleApp) {
+  if (!/^[A-Z0-9]{10}\.com\.atullal\.mycel\.native$/.test(appleApp)) throw new Error('Invalid Apple application identifier');
+  await writeFile(join(associations, 'apple-app-site-association'), JSON.stringify({applinks:{
+    details:[{appIDs:[appleApp],components:[{'/':'/mycel/invite/'},{'/':'/mycel/invite'}]}]}}));
+}
 await cp(join(here, 'assets'), join(out, 'assets'), { recursive: true });
-await cp(join(root, 'docs', 'screenshots'), join(out, 'screenshots'), { recursive: true });
+// The 3D mark (design/brand/mark-3d): the opening's hero loop and its poster,
+// and the stills, only the files the pages use.
+await mkdir(join(out, 'assets', 'mark'), { recursive: true });
+for (const file of markFiles) await cp(join(markDir, file), join(out, 'assets', 'mark', basename(file)));
 // GitHub Pages runs Jekyll unless told not to.
 await writeFile(join(out, '.nojekyll'), '');
 

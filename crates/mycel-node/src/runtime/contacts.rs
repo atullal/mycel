@@ -25,8 +25,8 @@ use std::sync::Weak;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
-use data_encoding::BASE64URL_NOPAD;
-use mycel_crypto::{DeviceKeys, MemberKeys, Sig, SignPk};
+use data_encoding::{BASE32_NOPAD, BASE64URL_NOPAD};
+use mycel_crypto::{DeviceKeys, Hash32, MemberKeys, Sig, SignPk};
 use mycel_net::{ContactCard, PeerState};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -78,6 +78,7 @@ impl ContactStub {
 /// A decoded contact code.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ContactCode {
+    Device(SignPk),
     Short(ContactStub),
     Full(ContactCard),
 }
@@ -85,6 +86,7 @@ pub enum ContactCode {
 impl ContactCode {
     pub fn sign_pk(&self) -> SignPk {
         match self {
+            ContactCode::Device(pk) => *pk,
             ContactCode::Short(s) => s.sign_pk,
             ContactCode::Full(c) => c.keys.sign_pk,
         }
@@ -92,6 +94,7 @@ impl ContactCode {
 
     pub fn name(&self) -> &str {
         match self {
+            ContactCode::Device(_) => "",
             ContactCode::Short(s) => &s.name,
             ContactCode::Full(c) => &c.name,
         }
@@ -104,6 +107,42 @@ fn encode(kind: u8, body: Vec<u8>, hints: &[String]) -> String {
     payload.extend_from_slice(&body);
     let base = format!("{CONTACT_PREFIX}{}", BASE64URL_NOPAD.encode(&payload));
     if hints.is_empty() { base } else { format!("{base}@{}", hints.join(",")) }
+}
+
+/// Alphanumeric QR payload. Keep the whole device identity and at most one
+/// direct address. The signed name and encryption keys come from that device.
+fn compact_code(pk: SignPk, hints: &[String]) -> String {
+    let mut bytes = pk.0.to_vec();
+    if let Some(addr) = hints.iter().filter_map(|s| s.parse::<SocketAddr>().ok()).find(|a| match a {
+        SocketAddr::V4(_) => true,
+        SocketAddr::V6(v6) => v6.scope_id() == 0,
+    }) {
+        match addr.ip() {
+            std::net::IpAddr::V4(ip) => bytes.extend(ip.octets()),
+            std::net::IpAddr::V6(ip) => bytes.extend(ip.octets()),
+        }
+        bytes.extend(addr.port().to_be_bytes());
+    }
+    let check = Hash32::digest("mycel/compact-invite/v1", &bytes);
+    bytes.extend_from_slice(&check.0[..2]);
+    format!("MC1-{}", BASE32_NOPAD.encode(&bytes))
+}
+
+fn parse_compact(body: &str) -> Result<(ContactCode, Vec<SocketAddr>)> {
+    let bytes = BASE32_NOPAD.decode(body.to_ascii_uppercase().as_bytes()).context("Invalid Mycel code")?;
+    anyhow::ensure!(matches!(bytes.len(), 34 | 40 | 52), "Incomplete Mycel code");
+    let (data, check) = bytes.split_at(bytes.len() - 2);
+    anyhow::ensure!(&Hash32::digest("mycel/compact-invite/v1", data).0[..2] == check, "Mistyped Mycel code");
+    let pk = SignPk(data[..32].try_into()?);
+    let route = &data[32..];
+    let addr = match route.len() {
+        6 => Some(std::net::IpAddr::V4(<[u8; 4]>::try_from(&route[..4])?.into())),
+        18 => Some(std::net::IpAddr::V6(<[u8; 16]>::try_from(&route[..16])?.into())),
+        _ => None,
+    };
+    let hints =
+        addr.map(|ip| SocketAddr::new(ip, u16::from_be_bytes([route[route.len() - 2], route[route.len() - 1]])));
+    Ok((ContactCode::Device(pk), hints.into_iter().collect()))
 }
 
 /// The short code: device key and signed name, plus optional
@@ -130,6 +169,9 @@ pub fn parse_contact_code(code: &str) -> Result<(ContactCode, Vec<SocketAddr>)> 
         bail!("that's too long to be a Mycel contact code");
     }
     let code: String = code.split_whitespace().collect();
+    if code.get(..4).is_some_and(|s| s.eq_ignore_ascii_case("MC1-")) {
+        return parse_compact(&code[4..]);
+    }
     let body = code.strip_prefix(CONTACT_PREFIX).unwrap_or(&code);
     let (card_part, hints) = body.split_once('@').unwrap_or((body, ""));
     let bytes = BASE64URL_NOPAD.decode(card_part.as_bytes()).context(NOT_A_CODE)?;
@@ -161,7 +203,9 @@ pub fn decode_contact_code(code: &str) -> Result<ContactCard> {
 pub fn decode_contact_code_with_hints(code: &str) -> Result<(ContactCard, Vec<SocketAddr>)> {
     match parse_contact_code(code)? {
         (ContactCode::Full(card), hints) => Ok((card, hints)),
-        (ContactCode::Short(_), _) => bail!("a short contact code doesn't hold the device's card"),
+        (ContactCode::Short(_) | ContactCode::Device(_), _) => {
+            bail!("a short contact code doesn't hold the device's card")
+        }
     }
 }
 
@@ -184,6 +228,7 @@ impl Runtime {
         let name = self.name.lock().clone();
         Profile {
             id: hex_id(&self.keys.sign_pk()),
+            compact_code: compact_code(self.keys.sign_pk(), &hints),
             contact_code: encode_short_contact_code(&ContactStub::new(&self.keys, &name), &hints),
             contact_code_full: encode_contact_code_with_hints(&self.node.card(), &hints),
             name,
@@ -227,29 +272,42 @@ impl Runtime {
         self.contact(&pk).context("contact vanished")
     }
 
+    pub(super) fn remember_peer_hints(&self, pk: SignPk, hints: &[SocketAddr]) {
+        if !hints.is_empty() {
+            self.node.add_peer_hints(pk, hints);
+            let mut all = self.hints.lock();
+            all.insert(pk, hints.iter().map(|h| h.to_string()).collect());
+            let list: Vec<(SignPk, Vec<String>)> = all.iter().map(|(k, v)| (*k, v.clone())).collect();
+            self.store.kv_put("hints", postcard::to_allocvec(&list).unwrap());
+        }
+    }
+
     pub fn add_contact(&self, code: String) -> Result<Contact> {
         let (code, hints) = parse_contact_code(&code)?;
         let pk = code.sign_pk();
         if pk == self.keys.sign_pk() {
             bail!("that's your own contact code");
         }
-        if !hints.is_empty() {
-            self.node.add_peer_hints(pk, &hints);
-            let mut all = self.hints.lock();
-            all.insert(pk, hints.iter().map(|h| h.to_string()).collect());
-            let list: Vec<(SignPk, Vec<String>)> = all.iter().map(|(k, v)| (*k, v.clone())).collect();
-            self.store.kv_put("hints", postcard::to_allocvec(&list).unwrap());
-        }
+        self.remember_peer_hints(pk, &hints);
         match code {
             ContactCode::Full(card) => self.remember(card.keys, card.name),
-            ContactCode::Short(stub) => {
+            compact => {
+                let name = compact.name().to_owned();
                 // Already known with its keys: nothing to wait for.
                 if !self.contacts.lock().contains_key(&pk) {
                     // The device may already be in a conversation with us.
                     if let Some(keys) = self.keys_in_spaces(&pk) {
-                        return self.remember(keys, stub.name);
+                        return self.remember(keys, name);
                     }
-                    self.awaiting.lock().insert(pk, stub.name);
+                    self.awaiting
+                        .lock()
+                        .entry(pk)
+                        .and_modify(|n| {
+                            if !name.is_empty() {
+                                n.clone_from(&name);
+                            }
+                        })
+                        .or_insert(name);
                     self.save_awaiting();
                     self.fetch_card_of(pk);
                     self.emit(Event::ContactsChanged);
@@ -395,6 +453,25 @@ mod tests {
 
     fn hints() -> Vec<String> {
         vec!["192.168.1.20:4433".into(), "[fe80::1]:4433".into()]
+    }
+
+    #[test]
+    fn compact_invites_round_trip_routes_and_detect_typing_errors() {
+        let pk = DeviceKeys::generate().sign_pk();
+        for (addresses, length) in
+            [(vec![], 59), (vec!["192.168.1.2:1234".to_owned()], 68), (vec!["[2001:db8::2]:1234".to_owned()], 88)]
+        {
+            let code = compact_code(pk, &addresses);
+            assert_eq!(code.len(), length);
+            assert!(code.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '-'));
+            let (person, hints) = parse_contact_code(&code.to_lowercase()).unwrap();
+            assert_eq!(person, ContactCode::Device(pk));
+            assert_eq!(hints.iter().map(ToString::to_string).collect::<Vec<_>>(), addresses);
+            let mut typo = code.clone();
+            typo.replace_range(4..5, if &code[4..5] == "A" { "B" } else { "A" });
+            assert!(parse_contact_code(&typo).is_err());
+            assert!(parse_contact_code(&code[..code.len() - 3]).is_err());
+        }
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //! transport (local HTTP for browsers/CLI). The Tauri host has typed
 //! commands of its own; both call the same `Runtime` methods.
 
-use anyhow::{Result, anyhow};
+use anyhow::{Context, Result, anyhow};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -17,6 +17,17 @@ struct Id {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct DefaultKeeper {
+    enabled: bool,
+    code: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Enabled {
+    enabled: bool,
+}
+
+#[derive(Deserialize)]
 struct Name {
     name: String,
 }
@@ -57,6 +68,15 @@ struct SearchMessages {
     id: String,
     query: String,
     limit: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TextOnce {
+    id: String,
+    body: String,
+    request_id: String,
+    expected_profile: String,
 }
 
 #[derive(Deserialize)]
@@ -209,6 +229,13 @@ pub async fn dispatch(rt: &Runtime, cmd: &str, a: Value) -> Result<Value> {
         "remove_contact" => ok(rt.remove_contact(args::<Id>(a)?.id)?),
         "list_contacts" => ok(rt.contacts()),
         "list_nearby" => ok(rt.nearby()),
+        "keeper_preferences" => ok(rt.keeper_preferences()),
+        "set_default_keeper" => {
+            let choice = args::<DefaultKeeper>(a)?;
+            ok(rt.set_default_keeper(choice.enabled, choice.code)?)
+        }
+        "carrier_status" => ok(rt.carrier_status()),
+        "set_carrier" => ok(rt.set_carrier(args::<Enabled>(a)?.enabled)?),
         "network_status" => ok(rt.network_status()),
         "list_notices" => ok(rt.notices()),
         "dismiss_notice" => ok(rt.dismiss_notice(args::<DismissNotice>(a)?.notice)?),
@@ -223,6 +250,10 @@ pub async fn dispatch(rt: &Runtime, cmd: &str, a: Value) -> Result<Value> {
             let l: ListMessages = args(a)?;
             ok(rt.messages(l.id, l.limit, l.before)?)
         }
+        "message_delivery_details" => {
+            let m: MessagesAround = args(a)?;
+            ok(rt.message_delivery_details(m.id, m.message)?)
+        }
         "messages_around" => {
             let m: MessagesAround = args(a)?;
             ok(rt.messages_around(m.id, m.message, m.before, m.after)?)
@@ -230,6 +261,11 @@ pub async fn dispatch(rt: &Runtime, cmd: &str, a: Value) -> Result<Value> {
         "search_messages" => {
             let s: SearchMessages = args(a)?;
             ok(rt.search_messages(s.id, s.query, s.limit)?)
+        }
+        "send_text_once" => {
+            let s = args::<TextOnce>(a)?;
+            let (message, created) = rt.send_text_once(s.id, s.body, s.request_id, s.expected_profile)?;
+            Ok(json!({"messageId": message.to_string(), "created": created}))
         }
         "send_message" => {
             let s: Send = args(a)?;
@@ -256,6 +292,35 @@ pub async fn dispatch(rt: &Runtime, cmd: &str, a: Value) -> Result<Value> {
             let r: React = args(a)?;
             ok(rt.toggle_reaction(r.id, r.message, r.emoji)?)
         }
+        "blocked_contacts" => ok(rt.blocked_people()),
+        "set_peer_blocked" => {
+            let b: Decline = args(a)?;
+            ok(rt.set_peer_blocked(&b.id, b.block)?)
+        }
+        "contact_verification" | "verify_contact" => {
+            let id = a["id"].as_str().context("Choose a contact")?;
+            let check = if cmd == "verify_contact" {
+                Some(a["fingerprint"].as_str().context("Compare the verification code first")?)
+            } else {
+                None
+            };
+            ok(rt.contact_verification(id, check)?)
+        }
+        "mention_text" => {
+            let m: MemberArg = args(a)?;
+            ok(rt.mention_text(m.id, m.member)?)
+        }
+        "chat_privacy" => ok(rt.chat_privacy()),
+        "set_chat_privacy" => {
+            #[derive(serde::Deserialize)]
+            #[serde(rename_all = "camelCase", deny_unknown_fields)]
+            struct Settings {
+                read_receipts: Option<bool>,
+                typing: Option<bool>,
+            }
+            let s: Settings = args(a)?;
+            ok(rt.set_chat_privacy(s.read_receipts, s.typing)?)
+        }
         "mark_read" => ok(rt.mark_read(args::<Id>(a)?.id)?),
         "set_typing" => ok(rt.set_typing(args::<Id>(a)?.id)?),
         "add_members" => {
@@ -274,6 +339,7 @@ pub async fn dispatch(rt: &Runtime, cmd: &str, a: Value) -> Result<Value> {
             let t: Title = args(a)?;
             ok(rt.rename_conversation(t.id, t.title)?)
         }
+        "pause_attachment" => ok(rt.pause_attachment(&args::<Blob>(a)?.blob)?),
         "fetch_attachment" => ok(rt.fetch_attachment(args::<Blob>(a)?.blob).await?),
         "accept_request" => ok(rt.accept_request(args::<Id>(a)?.id)?),
         "decline_request" => {

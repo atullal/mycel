@@ -1,0 +1,139 @@
+name: Mycel
+options:
+  postGenCommand: bash Bridge/update-voip-plist.sh
+  deploymentTarget:
+    iOS: "17.0"
+    macOS: "14.0"
+    watchOS: "10.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: 2
+    DEVELOPMENT_TEAM: G2RU5ZQR8P
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+targetTemplates:
+  Messenger:
+    type: application
+    sources: [Shared, PhoneMac, Assets.xcassets, Loader.xcassets, ../artwork/drawable-nodpi]
+    info:
+      path: Info/${target_name}.plist
+      properties:
+        CFBundleDisplayName: Mycel
+        MycelWakeEndpoint: "$(MYCEL_WAKE_ENDPOINT)"
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleURLTypes:
+          - CFBundleURLName: com.atullal.mycel.native.invite
+            CFBundleURLSchemes: [mycel, mycel-native]
+        NSCameraUsageDescription: Mycel uses the camera for video calls, photos and scanning a friend’s QR code.
+        NSMicrophoneUsageDescription: Mycel uses the microphone for voice calls and voice notes.
+        NSLocalNetworkUsageDescription: Mycel uses local Wi-Fi to deliver messages to your friends.
+        NSBluetoothAlwaysUsageDescription: Mycel uses Bluetooth to deliver messages when friends are nearby.
+        NSBonjourServices: [_mycel._udp, _mycel-p2p._udp]
+    settings:
+      base:
+        PRODUCT_NAME: Mycel
+        PRODUCT_BUNDLE_IDENTIFIER: com.atullal.mycel.native
+        SWIFT_OBJC_BRIDGING_HEADER: Bridge/MycelBridge.h
+        LIBRARY_SEARCH_PATHS: "$(inherited) $(DERIVED_FILE_DIR)"
+        OTHER_LDFLAGS: "$(inherited) -lmycel_native -lc++ -lz -framework Security -framework Network -framework SystemConfiguration -framework CoreBluetooth -framework AVFoundation -framework AudioToolbox -framework CoreAudio -framework VideoToolbox -framework CoreMedia -framework CoreVideo"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    preBuildScripts:
+      - name: Build Mycel messaging core
+        script: '"$SRCROOT/Bridge/build.sh"'
+        basedOnDependencyAnalysis: false
+        outputFiles: ["$(DERIVED_FILE_DIR)/libmycel_native.a"]
+targets:
+  MycelMacTests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources: [Tests]
+    dependencies:
+      - target: MycelMac
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.atullal.mycel.native.mactests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: MycelMac
+  MycelMobileTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: MycelMobile
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.atullal.mycel.native.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: MycelMobile
+  MycelMobile:
+    templates: [Messenger]
+    platform: iOS
+    settings:
+      base:
+        SUPPORTS_MACCATALYST: NO
+        MYCEL_MOBILE_PLIST: Info/MycelMobile.plist
+        INFOPLIST_FILE: "$(MYCEL_MOBILE_PLIST)"
+        CODE_SIGN_ENTITLEMENTS: "$(MYCEL_APPLE_PUSH_ENTITLEMENTS)"
+        TARGETED_DEVICE_FAMILY: "1,2"
+    info:
+      properties:
+        UILaunchScreen: { UIColorName: LaunchBackground, UIImageName: LaunchMark, UIImageRespectsSafeAreaInsets: true }
+        UIBackgroundModes: [audio, remote-notification]
+        MycelAPNSEnvironment: "$(MYCEL_APNS_ENVIRONMENT)"
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+    dependencies:
+      - target: MycelWatch
+        embed: true
+  MycelMac:
+    templates: [Messenger]
+    platform: macOS
+    settings:
+      base:
+        CURRENT_PROJECT_VERSION: 3
+        CODE_SIGN_ENTITLEMENTS: "$(MYCEL_MAC_ENTITLEMENTS)"
+    info:
+      properties:
+        MycelMacKeychain: "$(MYCEL_MAC_KEYCHAIN)"
+        MycelKeychainGroup: "$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)"
+        LSApplicationCategoryType: public.app-category.social-networking
+  MycelWatch:
+    type: application
+    platform: watchOS
+    sources: [Shared, Watch, Assets.xcassets, ../artwork/drawable-nodpi]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.atullal.mycel.native.watchkitapp
+        PRODUCT_NAME: MycelWatch
+        TARGETED_DEVICE_FAMILY: "4"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    info:
+      path: Info/MycelWatch.plist
+      properties:
+        CFBundleDisplayName: Mycel
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: com.atullal.mycel.native
+schemes:
+  MycelMobile:
+    build:
+      targets:
+        MycelMobile: all
+    test:
+      targets: [MycelMobileTests]
+  MycelMac:
+    build:
+      targets:
+        MycelMac: all
+    test:
+      targets: [MycelMacTests]
+  MycelWatch:
+    build:
+      targets:
+        MycelWatch: all
