@@ -34,7 +34,7 @@ jobs:
       - run: cargo test --locked -p mycel-node --test delivery_durability --test device_link --test keeper_preferences --test recovery --test send_text_once
       - run: cargo test --locked -p mycel-node --lib return_tests
       - run: scripts/package-native-linux.sh
-      - run: cd dist-release/native && sha256sum *.deb > SHA256SUMS
+      - run: cd dist-release/native && sha256sum ./*.deb > SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: native-linux

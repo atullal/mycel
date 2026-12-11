@@ -15,11 +15,31 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { featureArt, paperFigures } from './art.mjs';
 
-// Remove until nothing changes, so a removal can't join two halves into a new
-// match (e.g. "<!-<!-- -->-" leaving "<!--").
-const untilStable = (s, step) => { for (let prev; prev !== s;) { prev = s; s = step(s); } return s; };
-// Source comments (<!-- -->) in the Markdown are notes for editors, never output.
-const stripComments = (s) => untilStable(s, (t) => t.replace(/<!--[\s\S]*?-->/g, '')).replace(/<!--|-->/g, '');
+// Source comments (<!-- -->) in the Markdown are notes for editors, never
+// output. A scan, not a regex: an unclosed comment drops the rest of the text,
+// and nothing is re-scanned, so a removal can't join two halves into a new one.
+function stripComments(s) {
+  let out = '';
+  for (let i = 0; ;) {
+    const open = s.indexOf('<!--', i);
+    if (open === -1) return out + s.slice(i);
+    out += s.slice(i, open);
+    const close = s.indexOf('-->', open + 4);
+    if (close === -1) return out;
+    i = close + 3;
+  }
+}
+// Text with every <…> tag removed, by the same kind of scan.
+function stripTags(s) {
+  let out = '';
+  let inTag = false;
+  for (const c of s) {
+    if (inTag) inTag = c !== '>';
+    else if (c === '<') inTag = true;
+    else out += c;
+  }
+  return out;
+}
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
@@ -388,7 +408,7 @@ function frontMatter(text) {
 }
 
 const slugify = (s) =>
-  untilStable(s.toLowerCase(), (t) => t.replace(/<[^>]+>/g, '')).replace(/&[a-z#0-9]+;/g, '').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+  stripTags(s.toLowerCase()).replace(/&[a-z#0-9]+;/g, '').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 
 /** Inline Markdown: code, links, images, strong and emphasis. */
 function inline(text, opts = {}) {
