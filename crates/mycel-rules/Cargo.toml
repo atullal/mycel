@@ -8,6 +8,10 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme = "README.md"
+documentation = "https://docs.rs/mycel-rules"
+keywords = ["wasm", "wasmi", "deterministic", "sandbox", "mycel"]
+categories = ["wasm", "virtualization"]
 
 [dependencies]
 blake3 = "1.8.7"

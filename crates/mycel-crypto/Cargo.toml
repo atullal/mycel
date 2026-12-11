@@ -8,6 +8,10 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme = "README.md"
+documentation = "https://docs.rs/mycel-crypto"
+keywords = ["cryptography", "hpke", "post-quantum", "ed25519", "aead"]
+categories = ["cryptography"]
 
 [dependencies]
 blake3 = "1.8.7"
