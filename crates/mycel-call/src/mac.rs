@@ -135,7 +135,23 @@ impl AudioIo for VoiceProcessingAudio {
 /// a Bluetooth headset are connected. Dropping it hands audio back to other
 /// apps.
 #[cfg(target_os = "ios")]
-struct CallSession;
+struct CallSession {
+    managed: bool,
+}
+
+// The native iOS host lets CallKit own session activation. Other callers
+// retain the normal audio session path. The media engine opens on a blocking
+// worker, so waiting here never stalls CallKit's delegate or the UI.
+#[cfg(target_os = "ios")]
+static SYSTEM_AUDIO: (std::sync::Mutex<u8>, std::sync::Condvar) = (std::sync::Mutex::new(0), std::sync::Condvar::new());
+
+#[cfg(target_os = "ios")]
+#[unsafe(no_mangle)]
+pub extern "C" fn mycel_apple_system_audio(state: u8) {
+    let (lock, changed) = &SYSTEM_AUDIO;
+    *lock.lock().unwrap_or_else(|e| e.into_inner()) = state.min(2);
+    changed.notify_all();
+}
 
 #[cfg(target_os = "ios")]
 impl CallSession {
@@ -149,6 +165,16 @@ impl CallSession {
     }
 
     fn activate() -> Result<CallSession> {
+        let (lock, changed) = &SYSTEM_AUDIO;
+        let state = lock.lock().unwrap_or_else(|e| e.into_inner());
+        if *state != 0 {
+            let (state, _) = changed
+                .wait_timeout_while(state, std::time::Duration::from_secs(8), |s| *s == 1)
+                .unwrap_or_else(|e| e.into_inner());
+            anyhow::ensure!(*state == 2, "The system could not activate call audio");
+            return Ok(CallSession { managed: true });
+        }
+        drop(state);
         let session = Self::session()?;
         let category = NSString::from_str("AVAudioSessionCategoryPlayAndRecord");
         let mode = NSString::from_str("AVAudioSessionModeVoiceChat");
@@ -166,13 +192,16 @@ impl CallSession {
         if !ok.as_bool() {
             bail!("couldn't start audio for the call (is another app using the microphone?)");
         }
-        Ok(CallSession)
+        Ok(CallSession { managed: false })
     }
 }
 
 #[cfg(target_os = "ios")]
 impl Drop for CallSession {
     fn drop(&mut self) {
+        if self.managed {
+            return;
+        }
         if let Ok(session) = Self::session() {
             let no_error = std::ptr::null_mut::<*mut objc2::runtime::AnyObject>();
             // NotifyOthersOnDeactivation (1): music apps may resume.

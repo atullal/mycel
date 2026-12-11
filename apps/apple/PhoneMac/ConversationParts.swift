@@ -1,0 +1,788 @@
+import SwiftUI
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
+
+// The pieces of the conversation timeline, after the host's MessageList: message rows
+// with grouped bubbles, the time and delivery tick inside the bubble, reactions, hover
+// actions (Mac) and long press (iPhone), day separators, the typing line, missed calls
+// and the message request bar.
+
+/// A message as the core sends it, plus fields `ChatMessage` doesn't decode yet.
+struct LoadedMessage: Decodable {
+    let message: ChatMessage
+    let extras: [AttachmentExtra]
+    /// The author's id: picks their avatar tone and groups their run of bubbles.
+    let author: String?
+
+    private struct Extras: Decodable {
+        let attachments: [AttachmentExtra]?
+        let author: String?
+    }
+
+    init(from decoder: Decoder) throws {
+        message = try ChatMessage(from: decoder)
+        let more = try? Extras(from: decoder)
+        extras = more?.attachments ?? []
+        author = more?.author
+    }
+}
+
+/// The quick reactions offered on every message, in the same order as the other Mycel apps.
+let quickReactions = ["👍", "❤️", "😂", "😮", "😢", "🙏"]
+
+enum Clipboard {
+    static func copy(_ text: String) {
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #else
+        UIPasteboard.general.string = text
+        #endif
+    }
+}
+
+/// Everything a message row can ask the conversation to do.
+struct MessageHandlers {
+    var react: (ChatMessage, String) -> Void
+    var reply: (ChatMessage) -> Void
+    var forward: (ChatMessage) -> Void
+    /// Second argument: open straight on the "why is this waiting" explanation.
+    var info: (ChatMessage, Bool) -> Void
+    var edit: (ChatMessage) -> Void
+    var delete: (ChatMessage) -> Void
+    var openQuote: (String) -> Void
+    var openSharing: (ChatMessage) -> Void
+}
+
+/// What a row may offer, from the chat's state.
+struct MessageAbilities {
+    var canReply: Bool
+    var canForward: Bool
+    var allowFiles: Bool
+    var myID: String?
+
+    func canEdit(_ message: ChatMessage) -> Bool {
+        canReply && message.isMine && !message.deleted && !message.body.isEmpty && !message.isSharingCode
+    }
+}
+
+/// Dates as the host writes them in the thread.
+enum ThreadTime {
+    /// "8:03 PM"
+    static func clock(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
+
+    /// The day separator: "Today", "Yesterday", "Monday" within the week, then
+    /// "Wednesday 3 December" (with the year when it isn't this year).
+    static func day(_ date: Date, now: Date = Date()) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return "Today" }
+        if calendar.isDateInYesterday(date) { return "Yesterday" }
+        if let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date),
+                                              to: calendar.startOfDay(for: now)).day, days >= 0, days <= 6 {
+            return date.formatted(.dateTime.weekday(.wide))
+        }
+        if calendar.isDate(date, equalTo: now, toGranularity: .year) {
+            return date.formatted(.dateTime.weekday(.wide).day().month(.wide))
+        }
+        return date.formatted(.dateTime.weekday(.wide).day().month(.wide).year())
+    }
+}
+
+// MARK: - Message row
+
+struct MessageRow: View {
+    let message: ChatMessage
+    let chat: Chat
+    /// The author's id, for the avatar tone. Nil for older cores; the name stands in.
+    let authorID: String?
+    let quoted: ChatMessage?
+    let extras: [String: AttachmentExtra]
+    /// The bubble above is from the same person, the same day, within a few minutes.
+    let joinsAbove: Bool
+    /// The bubble below continues this run.
+    let joinsBelow: Bool
+    let highlighted: Bool
+    let editingThis: Bool
+    let abilities: MessageAbilities
+    let handlers: MessageHandlers
+    @EnvironmentObject private var model: ChatsModel
+    @State private var hovering = false
+    @State private var showingActions = false
+    @State private var picking = false
+    /// Tapping a bubble in the middle of a run shows its own time.
+    @State private var showsOwnMeta = false
+
+    private var mine: Bool { message.isMine }
+    private var group: Bool { !chat.direct }
+    private var canAct: Bool { abilities.canReply && !message.deleted }
+    private var toneKey: String { authorID ?? message.authorName }
+    /// Group chats: each sender's bubbles take the pale form of their avatar tone.
+    private var tinted: Bool { group && !mine }
+    /// The bubble's colour for glyphs: accent on mine and theirs, the sender's tone on a tint.
+    private var bubbleTone: Color { tinted ? Theme.tone(for: toneKey) : Theme.accent }
+    private var showsMeta: Bool { !joinsBelow || showsOwnMeta }
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: Theme.Space.s) {
+            if mine { Spacer(minLength: Self.sideRoom) }
+            if group && !mine {
+                Group {
+                    if !joinsBelow { PersonAvatar(id: toneKey, name: message.authorName, size: 28) }
+                    else { Color.clear }
+                }
+                .frame(width: 28, height: 28)
+                // Sit level with the bubble, not with the reactions under it.
+                .padding(.bottom, message.reactions.isEmpty || message.deleted ? 0 : 28)
+            }
+            VStack(alignment: mine ? .trailing : .leading, spacing: 0) {
+                if group && !mine && !joinsAbove {
+                    Text(message.authorName).font(.system(size: Theme.Typo.meta.size, weight: .semibold))
+                        .foregroundStyle(Theme.ink2)
+                        .lineLimit(1).padding(.leading, Self.padX).padding(.bottom, Theme.Space.xs)
+                }
+                line
+                if !message.deleted && !message.reactions.isEmpty {
+                    ReactionChips(reactions: message.reactions, myID: abilities.myID, enabled: abilities.canReply) {
+                        handlers.react(message, $0)
+                    }
+                    .padding(.horizontal, Theme.Space.s)
+                    .padding(.top, Theme.Space.xs)
+                }
+            }
+            .frame(maxWidth: Self.maxBubble, alignment: mine ? .trailing : .leading)
+            if !mine { Spacer(minLength: Self.sideRoom) }
+        }
+        .padding(.top, joinsAbove ? Theme.Space.xxs : Theme.Space.m)
+        .contentShape(Rectangle())
+        .onHover { inside in
+            #if DEBUG
+            if DebugHooks.snapshotting { return }
+            #endif
+            hovering = inside
+            if !inside { picking = false }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: "Message actions") { showingActions = true }
+    }
+
+    #if os(macOS)
+    private static let sideRoom: CGFloat = 64
+    private static let maxBubble: CGFloat = 520
+    private static let padX: CGFloat = 12
+    private static let padY: CGFloat = 8
+    #else
+    /// 78 % of the message column on a phone.
+    private static let sideRoom: CGFloat = 72
+    private static let maxBubble: CGFloat = 560
+    private static let padX: CGFloat = 14
+    private static let padY: CGFloat = 10
+    #endif
+
+    // MARK: Bubble and its tools
+
+    private var line: some View {
+        content
+            #if os(macOS)
+            .contextMenu { MessageMenu(message: message, abilities: abilities, handlers: handlers) }
+            .overlay(alignment: mine ? .leading : .trailing) {
+                if !message.deleted {
+                    hoverTools.fixedSize()
+                        .alignmentGuide(mine ? .leading : .trailing) { d in
+                            mine ? d.width + 6 : -6
+                        }
+                }
+            }
+            #else
+            .onLongPressGesture(minimumDuration: 0.45) { showingActions = true }
+            #endif
+            .onTapGesture { if joinsBelow { withAnimation(.mycelMove) { showsOwnMeta.toggle() } } }
+            .popover(isPresented: $showingActions, arrowEdge: mine ? .leading : .trailing) {
+                MessageActionsPanel(message: message, abilities: abilities, handlers: handlers) { showingActions = false }
+                    .presentationDetents([.medium, .large])
+            }
+    }
+
+    @ViewBuilder private var content: some View {
+        if chat.direct && !message.deleted && message.isSharingCode {
+            Button { handlers.openSharing(message) } label: {
+                Label(mine ? "Shared chat offer sent" : "Review the shared chat offer",
+                      systemImage: "laptopcomputer.and.iphone")
+                    .font(Theme.bodyStrong).foregroundStyle(Theme.accent)
+                    .padding(.horizontal, Self.padX).padding(.vertical, Self.padY)
+                    .background(Theme.accentSoft, in: shape)
+            }
+            .buttonStyle(.plain)
+        } else if message.deleted {
+            deletedBubble
+        } else {
+            bubble
+        }
+    }
+
+    private var emojiOnly: Bool {
+        guard message.attachments.isEmpty, !message.deleted else { return false }
+        let body = message.body.filter { !$0.isWhitespace }
+        return (1...3).contains(body.count) && body.allSatisfy { $0.unicodeScalars.first?.properties.isEmojiPresentation == true
+            || ($0.unicodeScalars.count > 1 && $0.unicodeScalars.first?.properties.isEmoji == true) }
+    }
+
+    /// Photos and videos alone: edge to edge, the time on a pill.
+    private var mediaOnly: Bool {
+        !message.deleted && message.body.isEmpty && message.replyTo == nil && !message.attachments.isEmpty
+            && message.attachments.allSatisfy { [.image, .video].contains(AttachmentKind(mime: $0.mime)) }
+    }
+
+    /// A voice note or file on its own: the bubble keeps its colour, padding follows the part.
+    private var voiceOnly: Bool {
+        !message.deleted && message.body.isEmpty && message.attachments.count == 1
+            && AttachmentKind(mime: message.attachments[0].mime) == .audio
+    }
+
+    private var shape: BubbleShape { BubbleShape(mine: mine, joinsAbove: joinsAbove, joinsBelow: joinsBelow) }
+
+    private var fill: Color {
+        if mine { return Theme.mine }
+        return tinted ? Theme.tint(for: toneKey) : Theme.theirs
+    }
+    private var ink: Color { mine ? Theme.mineInk : (tinted ? Theme.ink : Theme.theirsInk) }
+    private var metaTint: Color { mine ? Theme.mineMeta : (tinted ? Theme.ink2 : Theme.ink3) }
+
+    @ViewBuilder private var bubble: some View {
+        if mediaOnly {
+            VStack(alignment: .trailing, spacing: Theme.Space.xxs) {
+                ForEach(Array(message.attachments.enumerated()), id: \.offset) { _, file in
+                    AttachmentView(file: file, engine: model.engine, allowed: abilities.allowFiles,
+                                   size: extras[file.blob]?.size, isMine: mine, tone: bubbleTone, corner: 0)
+                }
+            }
+            .clipShape(shape)
+            .overlay(alignment: .bottomTrailing) {
+                if showsMeta {
+                    meta(onPhoto: true)
+                        .padding(.horizontal, Theme.Space.s).frame(height: 20)
+                        .background(Theme.photoMetaGround, in: Capsule())
+                        .padding(Theme.Space.s)
+                }
+            }
+            .overlay { if highlighted || editingThis { shape.stroke(Theme.accent, lineWidth: 2) } }
+        } else if emojiOnly {
+            VStack(alignment: .trailing, spacing: Theme.Space.xxs) {
+                Text(message.body).font(.system(size: 34))
+                if showsMeta { meta() }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                if let replyID = message.replyTo {
+                    Button { handlers.openQuote(replyID) } label: {
+                        BubbleQuote(author: quoted.map { $0.isMine ? "You" : $0.authorName } ?? "Reply",
+                                    text: quoted.map(\.text) ?? "Earlier message")
+                    }
+                    .buttonStyle(.plain)
+                    .help("Go to message")
+                    .accessibilityLabel("Go to the message this replies to")
+                    .padding(Theme.Space.xs)
+                }
+                BubbleStack(trailingLast: showsMeta) {
+                    ForEach(Array(message.attachments.enumerated()), id: \.offset) { _, file in
+                        AttachmentView(file: file, engine: model.engine, allowed: abilities.allowFiles,
+                                       size: extras[file.blob]?.size, isMine: mine, tone: bubbleTone)
+                            .padding(.bottom, message.body.isEmpty ? 0 : Theme.Space.xs)
+                    }
+                    if !message.body.isEmpty {
+                        selectable(Text(MessageText.styled(message, members: chat.members, mine: mine))
+                            .font(Theme.Typo.body.font)
+                            .foregroundColor(ink))
+                            .lineSpacing(max(0, Theme.Typo.body.line - Theme.Typo.body.size * 1.2))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if showsMeta {
+                        meta().padding(.top, Theme.Space.xxs)
+                    }
+                }
+                .padding(.leading, voiceOnly ? Theme.Space.xs : Self.padX)
+                .padding(.trailing, Self.padX)
+                .padding(.top, message.replyTo == nil ? Self.padY : Theme.Space.xxs)
+                .padding(.bottom, showsMeta ? Theme.Space.s : Self.padY)
+            }
+            .fixedSize(horizontal: message.body.isEmpty, vertical: false)
+            .background(shape.fill(fill))
+            .overlay { if highlighted || editingThis { shape.stroke(Theme.accent, lineWidth: 2) } }
+            .animation(.mycelMove, value: highlighted)
+            .accessibilityElement(children: .contain)
+        }
+    }
+
+    /// Deleted (DESIGN.md §7.3): no fill, a 1 ring of ink at 12 %, glyph and 15/20 text in ink-3.
+    private var deletedBubble: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "nosign").font(.system(size: 13))
+            Text(mine ? "You deleted this message" : "Message deleted").font(.system(size: 15))
+        }
+        .foregroundStyle(Theme.ink3)
+        .padding(.horizontal, Self.padX).padding(.vertical, Self.padY)
+        .overlay(shape.stroke(Theme.ringTranslucent, lineWidth: 1))
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func selectable(_ text: Text) -> some View {
+        #if os(macOS)
+        text.textSelection(.enabled)
+        #else
+        text
+        #endif
+    }
+
+    /// "edited", the time and, on your own messages, the delivery glyph: bubbleMeta,
+    /// mine-meta on yours, ink-3 on theirs, ink-2 on a tint, white on a photo.
+    private func meta(onPhoto: Bool = false) -> some View {
+        let tint = onPhoto ? Color.white : metaTint
+        return HStack(spacing: Theme.Space.xs) {
+            if message.edited { Text("edited") }
+            Text(ThreadTime.clock(message.date)).monospacedDigit()
+                .help(message.date.formatted(date: .complete, time: .shortened))
+            if mine {
+                Button { handlers.info(message, message.delivery == "local") } label: {
+                    DeliveryTick(delivery: message.delivery, tint: tint).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(DeliveryTick.label(message.delivery))
+                .accessibilityLabel("Message info, " + DeliveryTick.label(message.delivery))
+                .accessibilityIdentifier("messageInfo")
+            }
+        }
+        .font(Theme.Typo.bubbleMeta.font)
+        .foregroundStyle(tint)
+        .lineLimit(1)
+        .fixedSize()
+    }
+
+/// On Mac: react, reply, edit and more float beside the bubble on hover (host .mx-actions).
+    @ViewBuilder private var hoverTools: some View {
+        #if os(macOS)
+        HStack(spacing: 1) {
+            if canAct {
+                tool("face.smiling", "React") { picking.toggle() }
+                    .popover(isPresented: $picking, arrowEdge: .top) {
+                        HStack(spacing: 2) {
+                            ForEach(quickReactions, id: \.self) { emoji in
+                                Button { picking = false; handlers.react(message, emoji) } label: {
+                                    Text(emoji).font(.system(size: 20)).frame(width: 34, height: 34)
+                                }
+                                .buttonStyle(ReactionPickStyle())
+                                .accessibilityLabel("React with " + emoji)
+                            }
+                        }
+                        .padding(4)
+                    }
+                tool("arrowshape.turn.up.left", "Reply") { handlers.reply(message) }
+                if abilities.canEdit(message) { tool("pencil", "Edit") { handlers.edit(message) } }
+            }
+            tool("ellipsis", "More actions") { showingActions = true }
+                .help("Copy, forward, delete…")
+        }
+        .padding(2)
+        .background(Theme.raised, in: RoundedRectangle(cornerRadius: Theme.Radius.field, style: .continuous))
+        .popShadow(RoundedRectangle(cornerRadius: Theme.Radius.field, style: .continuous))
+        .opacity(hovering || picking || showingActions ? 1 : 0)
+        .allowsHitTesting(hovering || picking || showingActions)
+        .animation(.mycelMove, value: hovering)
+        #endif
+    }
+
+    private func tool(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Label(title, systemImage: icon) }
+            .buttonStyle(HeaderIconButtonStyle(size: 28))
+            .help(title)
+    }
+}
+
+/// Stacks a bubble's parts: as wide as the widest part, each part leading, except the
+/// last (the meta line) which sits at the trailing edge.
+struct BubbleStack: Layout {
+    var trailingLast = true
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) }
+        return CGSize(width: sizes.map(\.width).max() ?? 0, height: sizes.map(\.height).reduce(0, +))
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for (index, part) in subviews.enumerated() {
+            let size = part.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            let last = trailingLast && index == subviews.count - 1 && subviews.count > 1
+            part.place(at: CGPoint(x: last ? bounds.maxX - size.width : bounds.minX, y: y),
+                       proposal: ProposedViewSize(width: size.width, height: size.height))
+            y += size.height
+        }
+    }
+}
+
+/// A reply quote inside a bubble (DESIGN.md §7.3): inset 4, radius 14, ink 6 %, padding
+/// 8 × 12, a 2 accent bar and 10 gap; the name meta 600 accent, one line 14/18 ink-2.
+struct BubbleQuote: View {
+    let author: String
+    let text: String
+    @State private var hovering = false
+    var body: some View {
+        HStack(spacing: 10) {
+            RoundedRectangle(cornerRadius: 1).fill(Theme.accent).frame(width: 2)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(author).font(.system(size: Theme.Typo.meta.size, weight: .semibold)).foregroundStyle(Theme.accent).lineLimit(1)
+                Text(text.replacingOccurrences(of: "\n", with: " ")).font(.system(size: pd(14, 13))).foregroundStyle(Theme.ink2)
+                    .lineLimit(1).truncationMode(.tail)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Theme.Space.m).padding(.vertical, Theme.Space.s)
+        .frame(minWidth: 160, maxWidth: 420, alignment: .leading)
+        .background(hovering ? Theme.ringTranslucent : Theme.quoteFill,
+                    in: RoundedRectangle(cornerRadius: Theme.Radius.quote, style: .continuous))
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct ReactionPickStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? Theme.field : Color.clear, in: Circle())
+            .scaleEffect(configuration.isPressed ? 1.15 : 1)
+    }
+}
+
+// MARK: - Body text with mentions and links
+
+enum MessageText {
+    static func styled(_ message: ChatMessage, members: [Chat.Member], mine: Bool) -> AttributedString {
+        let raw = message.displayBody ?? message.body
+        var text = AttributedString(raw)
+        for member in members where !member.name.isEmpty {
+            let token = "@" + member.name
+            var searchStart = text.startIndex
+            while searchStart < text.endIndex,
+                  let range = text[searchStart...].range(of: token) {
+                text[range].foregroundColor = Theme.accent
+                text[range].font = Theme.bubbleText.weight(.semibold)
+                searchStart = range.upperBound
+            }
+        }
+        if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) {
+            for match in detector.matches(in: raw, range: NSRange(raw.startIndex..., in: raw)) {
+                guard let url = match.url, let found = Range(match.range, in: raw),
+                      let lower = AttributedString.Index(found.lowerBound, within: text),
+                      let upper = AttributedString.Index(found.upperBound, within: text) else { continue }
+                text[lower..<upper].link = url
+                text[lower..<upper].underlineStyle = .single
+            }
+        }
+        return text
+    }
+}
+
+// MARK: - Reactions (host .mx-reaction)
+
+struct ReactionChips: View {
+    let reactions: [ChatMessage.Reaction]
+    let myID: String?
+    var enabled = true
+    let toggle: (String) -> Void
+    var body: some View {
+        HStack(spacing: Theme.Space.xs) {
+            ForEach(reactions, id: \.emoji) { reaction in
+                let picked = myID.map { reaction.by.contains($0) } ?? false
+                let others = reaction.by.count - (picked ? 1 : 0)
+                let label = picked
+                    ? (others > 0 ? "You and \(others) other\(others > 1 ? "s" : "") reacted \(reaction.emoji)" : "You reacted \(reaction.emoji)")
+                    : "\(reaction.by.count) reacted \(reaction.emoji)"
+                Button { toggle(reaction.emoji) } label: {
+                    HStack(spacing: 2) {
+                        Text(reaction.emoji).font(.system(size: 14))
+                        Text("\(reaction.by.count)").font(Theme.badge)
+                            .foregroundStyle(picked ? Theme.accent : Theme.ink2).monospacedDigit()
+                    }
+                    .padding(.horizontal, Theme.Space.s).frame(height: 24)
+                    .background(picked ? Theme.accentSoft : Theme.fill, in: Capsule())
+                    .overlay(Capsule().strokeBorder(picked ? Color.clear : Theme.lineSoft))
+                }
+                .buttonStyle(.plain)
+                .disabled(!enabled)
+                .help(label)
+                .accessibilityLabel(label)
+                .accessibilityAddTraits(picked ? .isSelected : [])
+            }
+        }
+    }
+}
+
+// MARK: - Actions: context menu and the actions panel
+
+/// Right-click menu with the same items, in the same order, as the actions panel.
+struct MessageMenu: View {
+    let message: ChatMessage
+    let abilities: MessageAbilities
+    let handlers: MessageHandlers
+    var body: some View {
+        if !message.deleted && abilities.canReply {
+            ControlGroup {
+                ForEach(quickReactions, id: \.self) { emoji in
+                    Button(emoji) { handlers.react(message, emoji) }
+                }
+            }
+            .controlGroupStyle(.palette)
+            Divider()
+        }
+        if !message.deleted {
+            if abilities.canReply {
+                Button { handlers.reply(message) } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") }
+            }
+            if !message.text.isEmpty {
+                Button { Clipboard.copy(message.displayBody ?? message.text) } label: { Label("Copy", systemImage: "doc.on.doc") }
+            }
+            if abilities.canForward {
+                Button { handlers.forward(message) } label: { Label("Forward…", systemImage: "arrowshape.turn.up.right") }
+            }
+        }
+        if message.isMine && !message.deleted {
+            Button { handlers.info(message, false) } label: { Label("Message info", systemImage: "info.circle") }
+        }
+        if abilities.canEdit(message) {
+            Button { handlers.edit(message) } label: { Label("Edit", systemImage: "pencil") }
+        }
+        Divider()
+        Button(role: .destructive) { handlers.delete(message) } label: { Label("Delete…", systemImage: "trash") }
+    }
+}
+
+/// The actions panel (host MessageActions): the message, quick reactions, then a list.
+struct MessageActionsPanel: View {
+    let message: ChatMessage
+    let abilities: MessageAbilities
+    let handlers: MessageHandlers
+    let close: () -> Void
+
+    var body: some View {
+        PanelSheet(title: "Message actions", width: 360, close: close) {
+            VStack(alignment: .leading, spacing: Theme.Space.m) {
+                QuotePreview(author: message.isMine ? "You" : message.authorName, text: message.text, lines: 3)
+                if !message.deleted && abilities.canReply {
+                    HStack(spacing: 0) {
+                        ForEach(quickReactions, id: \.self) { emoji in
+                            let picked = message.reactions.contains { $0.emoji == emoji && abilities.myID.map($0.by.contains) == true }
+                            Button { run { handlers.react(message, emoji) } } label: {
+                                Text(emoji).font(.system(size: 22))
+                                    .frame(width: 44, height: 44)
+                                    .background(picked ? Theme.accentSoft : Theme.field, in: Circle())
+                                    .overlay(Circle().strokeBorder(picked ? Theme.accent : Color.clear, lineWidth: 1.5))
+                            }
+                            .buttonStyle(.plain)
+                            .frame(maxWidth: .infinity)
+                            .accessibilityLabel("React with " + emoji)
+                        }
+                    }
+                    .padding(.bottom, Theme.Space.xs)
+                    Hairline()
+                }
+                VStack(spacing: 0) {
+                    if !message.deleted {
+                        if abilities.canReply {
+                            PanelRow(icon: "arrowshape.turn.up.left", title: "Reply") { run { handlers.reply(message) } }
+                        }
+                        if !message.text.isEmpty {
+                            PanelRow(icon: "doc.on.doc", title: "Copy") { run { Clipboard.copy(message.displayBody ?? message.text) } }
+                        }
+                        if abilities.canForward {
+                            PanelRow(icon: "arrowshape.turn.up.right", title: "Forward") { run { handlers.forward(message) } }
+                        }
+                    }
+                    if message.isMine && !message.deleted {
+                        PanelRow(icon: "info.circle", title: "Message info") { run { handlers.info(message, false) } }
+                    }
+                    if abilities.canEdit(message) {
+                        PanelRow(icon: "pencil", title: "Edit") { run { handlers.edit(message) } }
+                    }
+                    PanelRow(icon: "trash", title: "Delete", destructive: true, showsDivider: false) { run { handlers.delete(message) } }
+                }
+            }
+        }
+    }
+
+    /// Close the panel first, then act, so any sheet the action opens isn't fighting the popover.
+    private func run(_ action: @escaping () -> Void) {
+        close()
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            action()
+        }
+    }
+}
+
+// MARK: - Day separator, origin note, typing, missed call
+
+/// Day separator (DESIGN.md §7.5): bubbleMeta 600 ink-3, centred, no line, no pill,
+/// 16 above and below.
+struct DaySeparator: View {
+    let date: Date
+    var body: some View {
+        Text(ThreadTime.day(date)).font(.system(size: Theme.Typo.bubbleMeta.size, weight: .semibold))
+            .foregroundStyle(Theme.ink3)
+            .frame(maxWidth: .infinity)
+            .padding(.top, Theme.Space.l).padding(.bottom, Theme.Space.xs)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A notice inline in the chat (DESIGN.md §7.15): centred, max 280, 13/18 ink-3 with a
+/// 14 glyph. For encryption, waiting and membership changes.
+struct ChatNotice: View {
+    let symbol: String
+    let text: String
+    var body: some View {
+        (Text(Image(systemName: symbol)).font(.system(size: 11)) + Text("  " + text))
+            .font(.system(size: pd(13, 12))).lineSpacing(3)
+            .foregroundStyle(Theme.ink3).multilineTextAlignment(.center)
+            .frame(maxWidth: 280)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, Theme.Space.s)
+            .accessibilityElement(children: .combine)
+    }
+}
+
+/// The note at the very start of a chat.
+struct OriginNote: View {
+    let chat: Chat
+    var body: some View {
+        ChatNotice(symbol: "lock", text: chat.direct
+                   ? "End-to-end encrypted. Messages go from device to device."
+                   : "End-to-end encrypted. Messages go between the members’ devices.")
+            .padding(.top, Theme.Space.s)
+    }
+}
+
+/// "Sam is typing" with three rising dots, under the thread (host .mx-typing).
+struct TypingLine: View {
+    let who: String?
+    var body: some View {
+        HStack(spacing: Theme.Space.s) {
+            if let who {
+                TypingDots()
+                Text(who + " is typing").mycelType(Theme.Typo.meta).foregroundStyle(Theme.ink3)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(height: 22)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Paper 4VU-0, inside the chat: a missed call with a way to call back.
+struct MissedCallRow: View {
+    let call: PhoneCall
+    let callBack: (() -> Void)?
+    let dismiss: () -> Void
+    var body: some View {
+        HStack(spacing: Theme.Space.m) {
+            Image(systemName: "phone.arrow.down.left")
+                .font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.danger)
+                .frame(width: 32, height: 32).background(Theme.dangerSoft, in: Circle())
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Missed call").font(Theme.bodyStrong).foregroundStyle(Theme.ink)
+                Text("From " + call.name).font(Theme.meta).foregroundStyle(Theme.ink2)
+            }
+            Spacer(minLength: Theme.Space.s)
+            if let callBack { Button("Call back", action: callBack).buttonStyle(PillButtonStyle(kind: .primary)) }
+            Button(action: dismiss) { Label("Dismiss", systemImage: "xmark") }.buttonStyle(HeaderIconButtonStyle())
+        }
+        .padding(Theme.Space.m)
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous).strokeBorder(Theme.lineSoft))
+        .frame(maxWidth: 420)
+        .frame(maxWidth: .infinity)
+        .padding(.top, Theme.Space.m)
+    }
+}
+
+// MARK: - Message request (host RequestBar)
+
+/// The message-request banner (DESIGN.md §7.14): replaces the composer until answered.
+/// Raised, radius 20, padding 16, 12 from the edges; avatar 40, the title in name type
+/// and one line of body 14/20 ink-2; "Block" quiet danger on the left, "Delete"
+/// secondary and "Accept" primary on the right. No tinted card, no ochre.
+struct RequestPanel: View {
+    let chat: Chat
+    let busy: Bool
+    let accept: () -> Void
+    let decline: () -> Void
+    let allowReplies: () -> Void
+    let block: () -> Void
+    @State private var confirmBlock = false
+
+    private var first: String { chat.title.split(separator: " ").first.map(String.init) ?? chat.title }
+    private var sender: Chat.Member? { chat.members.first { !$0.isMe && $0.role != "keeper" } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.l) {
+            HStack(alignment: .top, spacing: Theme.Space.m) {
+                GroupAvatar(chat: chat, size: 40, ring: Theme.fill)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(chat.direct ? "\(chat.title) wants to message you" : "You were added to \(chat.title)")
+                        .mycelType(Theme.Typo.name).foregroundStyle(Theme.ink)
+                    Text(confirmBlock
+                         ? "Block \(first)? You won’t get requests from them again."
+                         : chat.direct
+                            ? "\(first) isn’t in your contacts. Accept to reply and add them."
+                            : "Someone outside your contacts added you. Accept to reply.")
+                        .font(.system(size: pd(14, 13))).lineSpacing(3).foregroundStyle(Theme.ink2)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: Theme.Space.s) {
+                if confirmBlock {
+                    Spacer(minLength: 0)
+                    Button("Cancel") { confirmBlock = false }.buttonStyle(SecondaryButtonStyle())
+                    Button("Block") { confirmBlock = false; block() }
+                        .buttonStyle(SecondaryButtonStyle(destructive: true)).keyboardShortcut(.defaultAction)
+                } else {
+                    if chat.direct {
+                        Button("Block") { confirmBlock = true }
+                            .buttonStyle(MycelButtonStyle(kind: .quietDanger))
+                    }
+                    Spacer(minLength: Theme.Space.s)
+                    Button("Delete", action: decline).buttonStyle(SecondaryButtonStyle())
+                    Button("Accept", action: accept).buttonStyle(PrimaryButtonStyle())
+                }
+            }
+        }
+        .disabled(busy)
+        .padding(Theme.Space.l)
+        .environment(\.onFill, true)
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous))
+        .frame(maxWidth: Theme.threadWidth - 24)
+        .padding(.horizontal, Theme.Space.m).padding(.top, Theme.Space.xs).padding(.bottom, Theme.Space.m)
+        .frame(maxWidth: .infinity)
+        .contextMenu { Button("Reply without adding \(first)", action: allowReplies) }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Message request")
+    }
+}
+
+struct BlockSenderPanel: View {
+    let name: String
+    let block: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        PanelSheet(title: "Block \(name)?") {
+            VStack(alignment: .leading, spacing: Theme.Space.xl) {
+                Text("Future requests from this device will be refused. \(name) won’t be notified.")
+                    .font(Theme.body).foregroundStyle(Theme.ink2).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: Theme.Space.s) {
+                    Button("Block \(name)") { dismiss(); block() }
+                        .buttonStyle(DangerButtonStyle(fullWidth: true)).keyboardShortcut(.defaultAction)
+                    Button("Cancel") { dismiss() }.buttonStyle(SecondaryButtonStyle(fullWidth: true))
+                }
+            }
+        }
+    }
+}

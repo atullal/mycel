@@ -147,6 +147,8 @@ pub struct ChatView {
     pub names: HashMap<SignPk, String>,
     /// member → index (in `messages`) of the last message they've read.
     pub read_upto: HashMap<SignPk, usize>,
+    /// Only a signed receipt confirms reading to another user. Writing a reply advances local unread state.
+    pub explicit_receipts: HashMap<SignPk, usize>,
     pub title: Option<String>,
     pub direct: bool,
     /// An admin once marked this conversation as a group or named it. Later
@@ -235,6 +237,7 @@ enum Undo {
     Receipt {
         who: SignPk,
         read: Option<usize>,
+        explicit: Option<usize>,
     },
     Profile {
         who: SignPk,
@@ -388,7 +391,9 @@ fn fold(view: &mut ChatView, item: &FeedItem) -> Undo {
             let Some(i) = view.index_of(&up_to) else { return Undo::Nothing };
             let read = view.read_upto.get(&item.author).copied();
             view.read_upto.insert(item.author, read.map_or(i, |r| r.max(i)));
-            Undo::Receipt { who: item.author, read }
+            let explicit = view.explicit_receipts.get(&item.author).copied();
+            view.explicit_receipts.insert(item.author, explicit.map_or(i, |r| r.max(i)));
+            Undo::Receipt { who: item.author, read, explicit }
         }
         ChatOp::Profile { name } => {
             let name = clamp(name.trim(), MAX_NAME);
@@ -444,8 +449,9 @@ fn unfold(view: &mut ChatView, undo: Undo) {
             restore(&mut view.read_upto, author, read);
         }
         Undo::Message { at, before } => view.messages[at] = *before,
-        Undo::Receipt { who, read } => {
+        Undo::Receipt { who, read, explicit } => {
             restore(&mut view.read_upto, who, read);
+            restore(&mut view.explicit_receipts, who, explicit);
         }
         Undo::Profile { who, name, history } => {
             match name {

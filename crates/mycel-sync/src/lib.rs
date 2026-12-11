@@ -80,6 +80,8 @@ pub enum SyncError {
     WrongSpace,
     #[error("envelope too large")]
     TooLarge,
+    #[error("storage: {0}")]
+    Storage(String),
     #[error("encoding error")]
     Encoding,
     #[error("not allowed: {0}")]
@@ -209,6 +211,33 @@ pub trait FeedValidator: Send + Sync {
 pub trait Store: Send + Sync {
     fn put_op(&self, space: &SpaceId, op: &SignedOp);
     fn put_envelope(&self, space: &SpaceId, env: &Envelope);
+    /// Commit all buffered ops and envelopes before reporting a local send or advertising possession.
+    fn flush(&self) -> std::result::Result<(), String> {
+        Ok(())
+    }
+
+    /// Recover any records that could not fit in a failing store's pending buffer
+    /// and commit this replica's inputs before asserting possession to a peer.
+    fn flush_replica(&self, _replica: &Replica) -> std::result::Result<(), String> {
+        self.flush()
+    }
+
+    /// Save an outgoing feed append before installing it in the replica. A failed save
+    /// must leave no locally visible or syncable envelope.
+    fn put_local_envelope(&self, space: &SpaceId, env: &Envelope) -> std::result::Result<(), String> {
+        self.put_envelope(space, env);
+        self.flush()
+    }
+
+    /// Durably record an authenticated peer's possession of locally authored envelopes.
+    fn put_holders(&self, _space: &SpaceId, _peer: SignPk, _ids: &[EnvelopeId]) -> std::result::Result<(), String> {
+        Ok(())
+    }
+
+    fn load_holders(&self, _space: &SpaceId) -> std::result::Result<Vec<(EnvelopeId, SignPk)>, String> {
+        Ok(Vec::new())
+    }
+
     /// Keep the replica's own secrets for `space` (its reader keys and the
     /// epoch keys it has opened), replacing what was kept before. `sealed`
     /// is already encrypted under a key derived from the device's seed
@@ -566,6 +595,13 @@ impl Replica {
         r.ingest_batch(ops, envelopes);
         r.unlock();
         r.full_refresh();
+        if let Some(store) = &store {
+            for (id, peer) in store.load_holders(&r.space_id()).map_err(SyncError::Storage)? {
+                if r.envelopes.get(&id).is_some_and(|e| e.header.author == r.me.sign_pk()) {
+                    r.holders.entry(id).or_default().insert(peer);
+                }
+            }
+        }
         r.store = store;
         if r.ring.len() != kept {
             // Opened from the ops again (what was stored was behind, or
@@ -701,13 +737,41 @@ impl Replica {
         self.envelopes.get(id)
     }
 
-    /// Record that `peer` holds these envelopes (from its sync inventory).
-    pub fn note_holder(&mut self, peer: SignPk, ids: &[EnvelopeId]) {
-        for id in ids {
-            if self.envelopes.contains_key(id) {
-                self.holders.entry(*id).or_default().insert(peer);
+    /// Record possession reported by the authenticated peer. Commit evidence for our own
+    /// envelopes before exposing a higher delivery state. A failed commit can be retried
+    /// from the next inventory without an in-memory receipt getting ahead of disk.
+    pub fn note_holder(&mut self, peer: SignPk, ids: &[EnvelopeId]) -> Result<bool> {
+        if let Some(store) = &self.store {
+            let me = self.me.sign_pk();
+            let new: Vec<_> = ids
+                .iter()
+                .copied()
+                .filter(|id| {
+                    self.envelopes.get(id).is_some_and(|env| env.header.author == me)
+                        && !self.holders.get(id).is_some_and(|holders| holders.contains(&peer))
+                })
+                .collect();
+            if !new.is_empty() {
+                store.put_holders(&self.space_id(), peer, &new).map_err(SyncError::Storage)?;
             }
         }
+        let mut changed = false;
+        for id in ids {
+            if self.envelopes.contains_key(id) {
+                changed |= self.holders.entry(*id).or_default().insert(peer);
+            }
+        }
+        Ok(changed)
+    }
+
+    /// Readers when the author signed this envelope. Later membership edits cannot
+    /// raise or lower an earlier message's aggregate delivery status.
+    pub fn original_readers(&self, id: &EnvelopeId) -> BTreeSet<SignPk> {
+        self.envelopes
+            .get(id)
+            .filter(|env| self.graph.knows_all(&env.header.auth_heads))
+            .map(|env| self.graph.state_at(&env.header.auth_heads).readers())
+            .unwrap_or_default()
     }
 
     pub fn holders(&self, id: &EnvelopeId) -> BTreeSet<SignPk> {
@@ -734,14 +798,18 @@ impl Replica {
     /// Ingest an envelope from anyone. Signature, space and size are checked
     /// here; validity is decided by [`Replica::status`].
     pub fn ingest_envelope(&mut self, env: Envelope) -> Result<bool> {
-        let Some(id) = self.stage_envelope(env)? else {
+        let Some(id) = self.stage_envelope(env, None)? else {
             return Ok(false);
         };
         self.incremental(&[id]);
         Ok(true)
     }
 
-    fn stage_envelope(&mut self, env: Envelope) -> Result<Option<EnvelopeId>> {
+    fn stage_envelope(
+        &mut self,
+        env: Envelope,
+        commit: Option<&dyn Fn(&SpaceId, &Envelope) -> std::result::Result<(), String>>,
+    ) -> Result<Option<EnvelopeId>> {
         if env.header.space != self.space_id() {
             return Err(SyncError::WrongSpace);
         }
@@ -761,7 +829,14 @@ impl Replica {
             return Err(SyncError::NotAllowed("author was never added to this space"));
         }
         env.verify_sig()?;
-        self.persist_envelope(&env);
+        if let Some(commit) = commit {
+            if let Some(store) = &self.store {
+                store.flush_replica(self).map_err(SyncError::Storage)?;
+            }
+            commit(&self.space_id(), &env).map_err(SyncError::Storage)?;
+        } else {
+            self.persist_envelope(&env);
+        }
         self.chains.entry(env.header.author).or_default().entry(env.header.author_seq).or_default().push(id);
         self.envelopes.insert(id, env);
         Ok(Some(id))
@@ -784,7 +859,7 @@ impl Replica {
         }
         let mut new_envs = Vec::new();
         for env in envelopes {
-            match self.stage_envelope(env) {
+            match self.stage_envelope(env, None) {
                 Ok(Some(id)) => new_envs.push(id),
                 Ok(None) => {}
                 Err(_) => out.rejected += 1,
@@ -1298,6 +1373,16 @@ impl Replica {
         }
     }
 
+    /// Read-only marker for small application projections, including rebuilds after a revocation.
+    pub fn feed_revision(&self, feed: &StreamId) -> Option<(u64, u64)> {
+        self.feeds.get(feed).map(|f| (f.instance, f.version))
+    }
+
+    /// Valid decrypted items without cloning their bodies or imposing chronological order.
+    pub fn feed_unordered(&self, feed: &StreamId) -> impl Iterator<Item = &FeedItem> {
+        self.feeds.get(feed).into_iter().flat_map(|f| f.items.values())
+    }
+
     pub fn feed_len(&self, feed: &StreamId) -> usize {
         self.feeds.get(feed).map_or(0, |f| f.items.len())
     }
@@ -1405,7 +1490,7 @@ impl Replica {
         let mut staged = Vec::new();
         let mut error = None;
         for env in &envelopes {
-            match self.stage_envelope(env.clone()) {
+            match self.stage_envelope(env.clone(), None) {
                 Ok(Some(id)) => staged.push(id),
                 Ok(None) => {}
                 Err(err) => {
@@ -1487,12 +1572,30 @@ impl Replica {
 
     /// Append an entry to a feed. Returns any ops and the envelope to broadcast.
     pub fn append(&mut self, feed: StreamId, body: Vec<u8>) -> Result<(Vec<SignedOp>, Envelope)> {
+        let store = self.store.clone();
+        self.append_with_commit(feed, body, move |space, env| {
+            if let Some(store) = &store {
+                store.put_local_envelope(space, env)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Commit a new authorized envelope and an application receipt together before publishing either.
+    pub fn append_with_commit(
+        &mut self,
+        feed: StreamId,
+        body: Vec<u8>,
+        commit: impl Fn(&SpaceId, &Envelope) -> std::result::Result<(), String>,
+    ) -> Result<(Vec<SignedOp>, Envelope)> {
         debug_assert_eq!(feed.kind, StreamKind::Feed);
         let (ops, epoch) = self.write_epoch()?;
         let deps = self.feeds.get(&feed).map(|f| f.heads()).unwrap_or_default();
         let entry = FeedEntry { deps, ts_ms: now_ms(), body };
         let env = self.seal(feed, epoch, &encode(&entry))?;
-        self.ingest_envelope(env.clone())?;
+        if let Some(id) = self.stage_envelope(env.clone(), Some(&commit))? {
+            self.incremental(&[id]);
+        }
         Ok((ops, env))
     }
 

@@ -1,0 +1,1168 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0474C545B05BCC3BE8E0C078 /* portrait4.png in Resources */ = {isa = PBXBuildFile; fileRef = A890DB53F18267F47EE4C67C /* portrait4.png */; };
+		0502889D8C6EB59D26539BE6 /* NetworkViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0701B5623D435ABA63BCE9A7 /* NetworkViews.swift */; };
+		07DC82950BA02E8109D23483 /* DesignSystem+Privacy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900F290FEFF8CF9EEF07B2D4 /* DesignSystem+Privacy.swift */; };
+		097C6D0949B631ECCA380D2A /* RecoveryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0A0591071E11FCDCDE23AF3 /* RecoveryView.swift */; };
+		098B12938FDD084A87002A4A /* portrait0.png in Resources */ = {isa = PBXBuildFile; fileRef = 39BEC62B8154405B4224DBF0 /* portrait0.png */; };
+		0ACB2C3AB34640048FB50F82 /* ConversationTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CAC681C3F985EE33E738A0D /* ConversationTools.swift */; };
+		0B5F536C356087D14ED671D0 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A3C8D1B48C67596733F5621 /* Models.swift */; };
+		0B9C58D62C98CDD1F2E2A659 /* ChatPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E0DEDEACF175D6A7E1FD266 /* ChatPreferences.swift */; };
+		0FC5C2ABA222EFF8A8AA6DB5 /* DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08E865779BB76DAF0C789D80 /* DesignSystem.swift */; };
+		10FB55030B8D2E23AB6EB492 /* portrait3.png in Resources */ = {isa = PBXBuildFile; fileRef = 3695039D87FF65BC2A55AC4B /* portrait3.png */; };
+		124F4412851ACE6AB5A72577 /* MycelTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C170A112550E325C4EAFBF2 /* MycelTokens.swift */; };
+		14E7CD46ACA555B0CF5CFBBD /* InviteCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 128EE962F409C69C00B39C42 /* InviteCamera.swift */; };
+		161852243532DC398F54FAA2 /* NearbyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE51CFD2901F19256165274D /* NearbyView.swift */; };
+		17192A02F4FD683735168569 /* AttachmentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C21BB4A3604E5DFD7913DE9F /* AttachmentView.swift */; };
+		17BE0C42D5979428BAB2F286 /* DesignSystem+Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BBE3975345D50AB72F4B231 /* DesignSystem+Settings.swift */; };
+		1A15A44337680D9772759E4E /* ConversationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9256F9E92A5B8F6D8BA63416 /* ConversationView.swift */; };
+		1AFF0C8943432F44A3C22C50 /* DesignSystem+Calls.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2E1B34EFAB66A6E229458F3 /* DesignSystem+Calls.swift */; };
+		1E5776AD2803317B711E2B31 /* portrait3.png in Resources */ = {isa = PBXBuildFile; fileRef = 3695039D87FF65BC2A55AC4B /* portrait3.png */; };
+		24D6BF372964845FAC0F4F1E /* portrait5.png in Resources */ = {isa = PBXBuildFile; fileRef = DACE084DEDE20EF69AA0ADA5 /* portrait5.png */; };
+		2527D42912A64A5B22D7FFDA /* portrait4.png in Resources */ = {isa = PBXBuildFile; fileRef = A890DB53F18267F47EE4C67C /* portrait4.png */; };
+		2B29FAEB980C245AF16153E2 /* VoIPDelivery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A808A7F1809E50A115A51A0 /* VoIPDelivery.swift */; };
+		2CF70A17F0EBBF4CD64CDE22 /* CallControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AFA4691DF0F831F28E48A46 /* CallControls.swift */; };
+		2D5E2F136818BE8DA29327AE /* MycelTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C170A112550E325C4EAFBF2 /* MycelTokens.swift */; };
+		2E96937C0BE2F97858B4DB06 /* DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08E865779BB76DAF0C789D80 /* DesignSystem.swift */; };
+		2F6C8CE259AB4128E67BB990 /* InviteCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 128EE962F409C69C00B39C42 /* InviteCamera.swift */; };
+		37ABE569EDF74E203FC6D419 /* Portrait.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9E4C75E9CA339CE8936624F /* Portrait.swift */; };
+		3AC335024A21848A9118CF58 /* portrait2.png in Resources */ = {isa = PBXBuildFile; fileRef = 4DCDD5847E290CAB8D2A93D9 /* portrait2.png */; };
+		3ECF2051BDBCFEAC3AA21240 /* LinkedDevicesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED3DFEE2A06AC98A48164B7B /* LinkedDevicesView.swift */; };
+		45ED0478BB9491C8DF08F569 /* Engine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 540BD85EB3C9F1877E0E73E1 /* Engine.swift */; };
+		45FD9601717470168615ABC9 /* ChatsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60D8EA439D9E8BDF4BDDBCCA /* ChatsView.swift */; };
+		499BD37759443245D876420D /* FriendInviteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FD0725722CB4DA6284FC445 /* FriendInviteView.swift */; };
+		4B64C6FB9A6E1F270BE45A9B /* DesignSystem+Details.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A8DC1439A8374F46986054 /* DesignSystem+Details.swift */; };
+		4FE630A0E165E17BEC608B76 /* NoticeBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F49E5A4D0946562FD57776D4 /* NoticeBanner.swift */; };
+		50E0B4335E372239AF08822A /* ConversationParts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ABACD3C7F8711B23AE7027C /* ConversationParts.swift */; };
+		51E3B3393CED4F6B7EFD6935 /* ChatsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 066544ED2A901CC12F163D1D /* ChatsModel.swift */; };
+		5309E5E8784487F4114FABBC /* AppleLive.swift in Sources */ = {isa = PBXBuildFile; fileRef = C64E77B6D24E8E064B6540B0 /* AppleLive.swift */; };
+		5426CBF7239FC478ABF9B17A /* NetworkViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0701B5623D435ABA63BCE9A7 /* NetworkViews.swift */; };
+		55EE4D557E9158AC4C5A86FE /* CallVideo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FECD77A5E8129343E0AC84D /* CallVideo.swift */; };
+		587620066A22050A75CA880C /* ComposerMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EB997759288A23DB576EB0A /* ComposerMedia.swift */; };
+		59D241E8F54269640CAD389B /* BackgroundDelivery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 733FD41A3F9EEFBD10A8F2D8 /* BackgroundDelivery.swift */; };
+		5B80598DB32A6BD322865BED /* WatchPayload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B02C60EB2A1C8D0ED71C2FE /* WatchPayload.swift */; };
+		5CA2C97A4BEDD562BBBA42DE /* VoIPDelivery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A808A7F1809E50A115A51A0 /* VoIPDelivery.swift */; };
+		5CC7B364D068F346A3E5FDBE /* portrait4.png in Resources */ = {isa = PBXBuildFile; fileRef = A890DB53F18267F47EE4C67C /* portrait4.png */; };
+		5DF76265C181945BB5E2E8E0 /* DesignSystem+Details.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A8DC1439A8374F46986054 /* DesignSystem+Details.swift */; };
+		5E2A954106D68E48EE459389 /* DesignSystem+Conversation.swift in Sources */ = {isa = PBXBuildFile; fileRef = D151C1B85301DBEBC30532F4 /* DesignSystem+Conversation.swift */; };
+		5FE7B841B453F6AEBBE0DB17 /* DebugHooks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CCE95C23A6E2276534530B5 /* DebugHooks.swift */; };
+		61BA40C8CF52A7F47124F6BF /* DesignSystem+Conversation.swift in Sources */ = {isa = PBXBuildFile; fileRef = D151C1B85301DBEBC30532F4 /* DesignSystem+Conversation.swift */; };
+		62F11AD72A681815297F92EB /* ConversationDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC3FBB8DFF94A2723168C5DB /* ConversationDetails.swift */; };
+		634671E94B528554BDA3916C /* portrait6.png in Resources */ = {isa = PBXBuildFile; fileRef = 2C1179E26C4065068D10A5B8 /* portrait6.png */; };
+		638FB002593839190BADE936 /* ChatPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E0DEDEACF175D6A7E1FD266 /* ChatPreferences.swift */; };
+		66F561642AF594C3EA462E1A /* ContactsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9C799BF820F56ED0E19B891 /* ContactsView.swift */; };
+		691ECE141240E8D92474FB2B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = EE9B30838B0447D9925DF512 /* Assets.xcassets */; };
+		693544CFAA7B9E6636FCCA40 /* SystemCalls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FAE333013E20B6EFA988906 /* SystemCalls.swift */; };
+		69C70C5314CD1501256E0B70 /* LocalDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F1D9EB6BBE7826534E83879 /* LocalDiagnostics.swift */; };
+		6CDF184AC3487DEE9CF556C8 /* ConversationComposer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48BEE14A1C0C287F81323CC8 /* ConversationComposer.swift */; };
+		6CE02550CF71C3BA9DC754FF /* MycelWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 926936C883F0C9E4401AF189 /* MycelWatch.swift */; };
+		712E2D6E72B3D23CAA59B6D8 /* MycelApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A59809FDA1B451B48C9DF725 /* MycelApp.swift */; };
+		768DDC10C037C2AF79BB0C0D /* ContactsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9C799BF820F56ED0E19B891 /* ContactsView.swift */; };
+		79A74FEEE1430D06D286B862 /* Loader.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 05C68EEA336577FEA759BC45 /* Loader.xcassets */; };
+		7DD928DB9870084A81D1A711 /* portrait2.png in Resources */ = {isa = PBXBuildFile; fileRef = 4DCDD5847E290CAB8D2A93D9 /* portrait2.png */; };
+		813BC108BFBD85E1974DBD31 /* PhoneCompanion.swift in Sources */ = {isa = PBXBuildFile; fileRef = C70D37941A1DFE553BEF641B /* PhoneCompanion.swift */; };
+		83FF809B9B7384EB2F8F2F9E /* CallScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B84BB802A471C63481FA673F /* CallScreen.swift */; };
+		864CCC1E7D95E84F0D0690A9 /* SharedPrivateChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BCF4F3C3D96FB46D22DDC56 /* SharedPrivateChat.swift */; };
+		86DA99141074BC6BB9C5BB2B /* ContactPrivacy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88A0FC1011FA1BFF1BFE616D /* ContactPrivacy.swift */; };
+		87C91ED30CC8F5432B9A34D8 /* AppRoutes.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBCC5BD5AE83CF9103C9A9D2 /* AppRoutes.swift */; };
+		8914CA778B5E2826053B1AF8 /* ConversationParts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ABACD3C7F8711B23AE7027C /* ConversationParts.swift */; };
+		8B6644A2F084A0C6BF85AE3A /* portrait5.png in Resources */ = {isa = PBXBuildFile; fileRef = DACE084DEDE20EF69AA0ADA5 /* portrait5.png */; };
+		8B7EEC32945EE939011DF778 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A3C8D1B48C67596733F5621 /* Models.swift */; };
+		8BC877B404F6216AFE8D25AC /* AppleLive.swift in Sources */ = {isa = PBXBuildFile; fileRef = C64E77B6D24E8E064B6540B0 /* AppleLive.swift */; };
+		92A52B21A1629B9535289C3A /* WatchPayload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B02C60EB2A1C8D0ED71C2FE /* WatchPayload.swift */; };
+		96D8443870BC66C7551724BC /* RecoveryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0A0591071E11FCDCDE23AF3 /* RecoveryView.swift */; };
+		972161BBC95E5851460D396E /* portrait1.png in Resources */ = {isa = PBXBuildFile; fileRef = 393BAF614FC839C736A0D798 /* portrait1.png */; };
+		98D6F4190E2DAFEEA1587E93 /* LocalDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F1D9EB6BBE7826534E83879 /* LocalDiagnostics.swift */; };
+		99B346979D758F94FBB9CBA5 /* portrait5.png in Resources */ = {isa = PBXBuildFile; fileRef = DACE084DEDE20EF69AA0ADA5 /* portrait5.png */; };
+		99D9C069AA723C655643790B /* portrait1.png in Resources */ = {isa = PBXBuildFile; fileRef = 393BAF614FC839C736A0D798 /* portrait1.png */; };
+		9B45BE9DEA8D8AD19E74E889 /* AppShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6B153574C6A59EEECE7A691 /* AppShell.swift */; };
+		9BC57D26077D4D66FF1B04FC /* ChatsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60D8EA439D9E8BDF4BDDBCCA /* ChatsView.swift */; };
+		9E82C0079E3D8C492C916CBC /* PhoneCompanion.swift in Sources */ = {isa = PBXBuildFile; fileRef = C70D37941A1DFE553BEF641B /* PhoneCompanion.swift */; };
+		A01474917E695D22ED32EE2A /* CallVideo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FECD77A5E8129343E0AC84D /* CallVideo.swift */; };
+		A4704A499DD2B94A95EF65D3 /* BackgroundDelivery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 733FD41A3F9EEFBD10A8F2D8 /* BackgroundDelivery.swift */; };
+		AA69CC722A6EF631F5BB9CEC /* CallScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B84BB802A471C63481FA673F /* CallScreen.swift */; };
+		AABB6CFB9C558DA60640DCD5 /* SharedPrivateChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BCF4F3C3D96FB46D22DDC56 /* SharedPrivateChat.swift */; };
+		AADBA64CDDC54F294C32D385 /* ChatsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 066544ED2A901CC12F163D1D /* ChatsModel.swift */; };
+		AB36367DCCD9F55062E8467A /* InvitationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C950D4024D5DD924C366489 /* InvitationTests.swift */; };
+		AB8CE3064C2D9C41215CBAEB /* invite.txt in Resources */ = {isa = PBXBuildFile; fileRef = E520C08D77076286D83E814E /* invite.txt */; };
+		AC716A07AB5F9FFB13FA68F5 /* ConversationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9256F9E92A5B8F6D8BA63416 /* ConversationView.swift */; };
+		AF254D1294E8373FCC1B78ED /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = EE9B30838B0447D9925DF512 /* Assets.xcassets */; };
+		AF94EB76CD24A30936F3A5AF /* LinkedDevicesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED3DFEE2A06AC98A48164B7B /* LinkedDevicesView.swift */; };
+		B10EFA4A9343DBE28B28FC55 /* WatchPayload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B02C60EB2A1C8D0ED71C2FE /* WatchPayload.swift */; };
+		B275B5014FE47844C9822D94 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = EE9B30838B0447D9925DF512 /* Assets.xcassets */; };
+		B2BCB1A72E7B71565686DFAB /* Engine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 540BD85EB3C9F1877E0E73E1 /* Engine.swift */; };
+		B437D756A11F60FCC7091FA5 /* portrait2.png in Resources */ = {isa = PBXBuildFile; fileRef = 4DCDD5847E290CAB8D2A93D9 /* portrait2.png */; };
+		B704FFA11ACB46A2B24D81B8 /* AppShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6B153574C6A59EEECE7A691 /* AppShell.swift */; };
+		B8190A296B7CDF1C8727632A /* portrait6.png in Resources */ = {isa = PBXBuildFile; fileRef = 2C1179E26C4065068D10A5B8 /* portrait6.png */; };
+		BB22D699E57A754BFB5D8992 /* Portrait.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9E4C75E9CA339CE8936624F /* Portrait.swift */; };
+		BD57049AF090752EA54030E7 /* portrait6.png in Resources */ = {isa = PBXBuildFile; fileRef = 2C1179E26C4065068D10A5B8 /* portrait6.png */; };
+		BD8C3E91B0EA9E351FCBCA43 /* portrait1.png in Resources */ = {isa = PBXBuildFile; fileRef = 393BAF614FC839C736A0D798 /* portrait1.png */; };
+		C12C915DD6EAFE2A9ACFB710 /* portrait0.png in Resources */ = {isa = PBXBuildFile; fileRef = 39BEC62B8154405B4224DBF0 /* portrait0.png */; };
+		C13D47D72E3FFB70E6993A24 /* DebugHooks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CCE95C23A6E2276534530B5 /* DebugHooks.swift */; };
+		C39DA6C127C119EEA022CA41 /* ConversationDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC3FBB8DFF94A2723168C5DB /* ConversationDetails.swift */; };
+		C404EB22AD952AC52FD33842 /* AttachmentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C21BB4A3604E5DFD7913DE9F /* AttachmentView.swift */; };
+		CDA150E9D51AD070BE8FBE1E /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8015AD6539CAD8B5F302596 /* SettingsView.swift */; };
+		D253C2F0E75CFA670FE5F80C /* SharedMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C94C1E997DABAE6DF56D01D /* SharedMedia.swift */; };
+		D4A879046F2070A343C37E44 /* Loader.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 05C68EEA336577FEA759BC45 /* Loader.xcassets */; };
+		D6502255A9B36C477A2459B1 /* AppRoutes.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBCC5BD5AE83CF9103C9A9D2 /* AppRoutes.swift */; };
+		D815F6E5E3D12CB321ABF75A /* ConversationTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CAC681C3F985EE33E738A0D /* ConversationTools.swift */; };
+		D909BB1BF37D0FBCB85451EC /* invite.txt in Resources */ = {isa = PBXBuildFile; fileRef = E520C08D77076286D83E814E /* invite.txt */; };
+		D956A4C35118C98D6DEB7D64 /* SystemCalls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FAE333013E20B6EFA988906 /* SystemCalls.swift */; };
+		DA3C8A1A6809D69B9C96C7E0 /* CallControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AFA4691DF0F831F28E48A46 /* CallControls.swift */; };
+		DABD97E2625522F76F3B6E50 /* Inbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD4D927D6732E8A3B13FDE4B /* Inbox.swift */; };
+		DABF0A07129A443817F11D18 /* Portrait.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9E4C75E9CA339CE8936624F /* Portrait.swift */; };
+		DB77496A1325F7621899C685 /* DesignSystem+Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BBE3975345D50AB72F4B231 /* DesignSystem+Settings.swift */; };
+		E0BC206582732F0160E9F0EA /* MycelTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C170A112550E325C4EAFBF2 /* MycelTokens.swift */; };
+		E1956A959443A30DDA875A43 /* DesignSystem+Calls.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2E1B34EFAB66A6E229458F3 /* DesignSystem+Calls.swift */; };
+		E30A1C4757CA72AD4473C48D /* ContactPrivacy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88A0FC1011FA1BFF1BFE616D /* ContactPrivacy.swift */; };
+		E335B900DF8C6C41854535C3 /* FriendInviteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FD0725722CB4DA6284FC445 /* FriendInviteView.swift */; };
+		E352A873AF7BF59571D72DCC /* InvitationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C950D4024D5DD924C366489 /* InvitationTests.swift */; };
+		E5F3B8994A26F26E28F954FA /* ConversationComposer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48BEE14A1C0C287F81323CC8 /* ConversationComposer.swift */; };
+		E80C1D6023D8C97E3C565B01 /* portrait3.png in Resources */ = {isa = PBXBuildFile; fileRef = 3695039D87FF65BC2A55AC4B /* portrait3.png */; };
+		E87C0D1D869B612410FDCA6A /* portrait0.png in Resources */ = {isa = PBXBuildFile; fileRef = 39BEC62B8154405B4224DBF0 /* portrait0.png */; };
+		E97D5212E89E52D99967F47E /* Inbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD4D927D6732E8A3B13FDE4B /* Inbox.swift */; };
+		EAA63B5F73B446664C12E5AA /* NoticeBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F49E5A4D0946562FD57776D4 /* NoticeBanner.swift */; };
+		ECE3F3E5A9697D2FB5AD9EE7 /* NearbyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE51CFD2901F19256165274D /* NearbyView.swift */; };
+		ED0B3F0BDCB51A94ED60D711 /* SharedMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C94C1E997DABAE6DF56D01D /* SharedMedia.swift */; };
+		EDD9C100AAA5D84153B84088 /* ComposerMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EB997759288A23DB576EB0A /* ComposerMedia.swift */; };
+		F2120CA517BC85BF5BBA46A9 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8015AD6539CAD8B5F302596 /* SettingsView.swift */; };
+		F4744C87E0A58CE20782D05F /* MycelApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A59809FDA1B451B48C9DF725 /* MycelApp.swift */; };
+		F5F866176CBC4E5CA6266FBC /* DesignSystem+Privacy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900F290FEFF8CF9EEF07B2D4 /* DesignSystem+Privacy.swift */; };
+		FA519C7BB8086B6E449353BA /* MycelWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 686F81DDEA86B79AEACC2DEC /* MycelWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		FD3C97C1B03A1E44783B3ABB /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A3C8D1B48C67596733F5621 /* Models.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		054840086E130DAD674DCBF5 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 49044F476D5EEB424EAC6016 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 00A6B6C0F12E816DA8C4D2E7;
+			remoteInfo = MycelMac;
+		};
+		76227F5BF59686EE19A67CD5 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 49044F476D5EEB424EAC6016 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = BF80F4D4C4613A0D85B5A778;
+			remoteInfo = MycelMobile;
+		};
+		9108A4EC9710E227BC72B75D /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 49044F476D5EEB424EAC6016 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D0869C22CF65B0422419ECAB;
+			remoteInfo = MycelWatch;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		6B2A13AC223798165FDE944C /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+			files = (
+				FA519C7BB8086B6E449353BA /* MycelWatch.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		05C68EEA336577FEA759BC45 /* Loader.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Loader.xcassets; sourceTree = "<group>"; };
+		066544ED2A901CC12F163D1D /* ChatsModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatsModel.swift; sourceTree = "<group>"; };
+		0701B5623D435ABA63BCE9A7 /* NetworkViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkViews.swift; sourceTree = "<group>"; };
+		08E865779BB76DAF0C789D80 /* DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem.swift; sourceTree = "<group>"; };
+		0BCF4F3C3D96FB46D22DDC56 /* SharedPrivateChat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedPrivateChat.swift; sourceTree = "<group>"; };
+		0CCE95C23A6E2276534530B5 /* DebugHooks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugHooks.swift; sourceTree = "<group>"; };
+		128EE962F409C69C00B39C42 /* InviteCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InviteCamera.swift; sourceTree = "<group>"; };
+		1AFA4691DF0F831F28E48A46 /* CallControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallControls.swift; sourceTree = "<group>"; };
+		218A5435AB5A4A5BD9407389 /* MycelMobile.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = MycelMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		2C1179E26C4065068D10A5B8 /* portrait6.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = portrait6.png; sourceTree = "<group>"; };
+		3695039D87FF65BC2A55AC4B /* portrait3.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = portrait3.png; sourceTree = "<group>"; };
+		393BAF614FC839C736A0D798 /* portrait1.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = portrait1.png; sourceTree = "<group>"; };
+		39BEC62B8154405B4224DBF0 /* portrait0.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = portrait0.png; sourceTree = "<group>"; };
+		3A808A7F1809E50A115A51A0 /* VoIPDelivery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoIPDelivery.swift; sourceTree = "<group>"; };
+		3C94C1E997DABAE6DF56D01D /* SharedMedia.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedMedia.swift; sourceTree = "<group>"; };
+		3F1D9EB6BBE7826534E83879 /* LocalDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalDiagnostics.swift; sourceTree = "<group>"; };
+		48BEE14A1C0C287F81323CC8 /* ConversationComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationComposer.swift; sourceTree = "<group>"; };
+		4DCDD5847E290CAB8D2A93D9 /* portrait2.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = portrait2.png; sourceTree = "<group>"; };
+		540BD85EB3C9F1877E0E73E1 /* Engine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Engine.swift; sourceTree = "<group>"; };
+		5C170A112550E325C4EAFBF2 /* MycelTokens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MycelTokens.swift; sourceTree = "<group>"; };
+		60D8EA439D9E8BDF4BDDBCCA /* ChatsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatsView.swift; sourceTree = "<group>"; };
+		686F81DDEA86B79AEACC2DEC /* MycelWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MycelWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		6A3C8D1B48C67596733F5621 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		6B02C60EB2A1C8D0ED71C2FE /* WatchPayload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchPayload.swift; sourceTree = "<group>"; };
+		6CAC681C3F985EE33E738A0D /* ConversationTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationTools.swift; sourceTree = "<group>"; };
+		7133881A43AD2E63582AFE51 /* MycelMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MycelMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		733FD41A3F9EEFBD10A8F2D8 /* BackgroundDelivery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundDelivery.swift; sourceTree = "<group>"; };
+		770C199406A82E7BECA9CE0F /* MycelMacTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MycelMacTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		7BBE3975345D50AB72F4B231 /* DesignSystem+Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DesignSystem+Settings.swift"; sourceTree = "<group>"; };
+		7FD0725722CB4DA6284FC445 /* FriendInviteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendInviteView.swift; sourceTree = "<group>"; };
+		7FECD77A5E8129343E0AC84D /* CallVideo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallVideo.swift; sourceTree = "<group>"; };
+		88A0FC1011FA1BFF1BFE616D /* ContactPrivacy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactPrivacy.swift; sourceTree = "<group>"; };
+		8ABACD3C7F8711B23AE7027C /* ConversationParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationParts.swift; sourceTree = "<group>"; };
+		8E0DEDEACF175D6A7E1FD266 /* ChatPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatPreferences.swift; sourceTree = "<group>"; };
+		8EB997759288A23DB576EB0A /* ComposerMedia.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerMedia.swift; sourceTree = "<group>"; };
+		8FAE333013E20B6EFA988906 /* SystemCalls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemCalls.swift; sourceTree = "<group>"; };
+		900F290FEFF8CF9EEF07B2D4 /* DesignSystem+Privacy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DesignSystem+Privacy.swift"; sourceTree = "<group>"; };
+		9256F9E92A5B8F6D8BA63416 /* ConversationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationView.swift; sourceTree = "<group>"; };
+		926936C883F0C9E4401AF189 /* MycelWatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MycelWatch.swift; sourceTree = "<group>"; };
+		9C950D4024D5DD924C366489 /* InvitationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvitationTests.swift; sourceTree = "<group>"; };
+		A158C04D9D66E3A475C923FE /* MycelMobileTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MycelMobileTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A59809FDA1B451B48C9DF725 /* MycelApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MycelApp.swift; sourceTree = "<group>"; };
+		A8015AD6539CAD8B5F302596 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		A890DB53F18267F47EE4C67C /* portrait4.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = portrait4.png; sourceTree = "<group>"; };
+		B84BB802A471C63481FA673F /* CallScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallScreen.swift; sourceTree = "<group>"; };
+		B9C799BF820F56ED0E19B891 /* ContactsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactsView.swift; sourceTree = "<group>"; };
+		C21BB4A3604E5DFD7913DE9F /* AttachmentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentView.swift; sourceTree = "<group>"; };
+		C64E77B6D24E8E064B6540B0 /* AppleLive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleLive.swift; sourceTree = "<group>"; };
+		C6B153574C6A59EEECE7A691 /* AppShell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShell.swift; sourceTree = "<group>"; };
+		C70D37941A1DFE553BEF641B /* PhoneCompanion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneCompanion.swift; sourceTree = "<group>"; };
+		CC3FBB8DFF94A2723168C5DB /* ConversationDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationDetails.swift; sourceTree = "<group>"; };
+		D151C1B85301DBEBC30532F4 /* DesignSystem+Conversation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DesignSystem+Conversation.swift"; sourceTree = "<group>"; };
+		DACE084DEDE20EF69AA0ADA5 /* portrait5.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = portrait5.png; sourceTree = "<group>"; };
+		DD4D927D6732E8A3B13FDE4B /* Inbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Inbox.swift; sourceTree = "<group>"; };
+		E1A8DC1439A8374F46986054 /* DesignSystem+Details.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DesignSystem+Details.swift"; sourceTree = "<group>"; };
+		E2E1B34EFAB66A6E229458F3 /* DesignSystem+Calls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DesignSystem+Calls.swift"; sourceTree = "<group>"; };
+		E520C08D77076286D83E814E /* invite.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = invite.txt; sourceTree = "<group>"; };
+		EBCC5BD5AE83CF9103C9A9D2 /* AppRoutes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRoutes.swift; sourceTree = "<group>"; };
+		ED3DFEE2A06AC98A48164B7B /* LinkedDevicesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkedDevicesView.swift; sourceTree = "<group>"; };
+		EE51CFD2901F19256165274D /* NearbyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyView.swift; sourceTree = "<group>"; };
+		EE9B30838B0447D9925DF512 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		F0A0591071E11FCDCDE23AF3 /* RecoveryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecoveryView.swift; sourceTree = "<group>"; };
+		F49E5A4D0946562FD57776D4 /* NoticeBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoticeBanner.swift; sourceTree = "<group>"; };
+		F9E4C75E9CA339CE8936624F /* Portrait.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Portrait.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		731528638830C84B13D1F9A8 /* drawable-nodpi */ = {
+			isa = PBXGroup;
+			children = (
+				39BEC62B8154405B4224DBF0 /* portrait0.png */,
+				393BAF614FC839C736A0D798 /* portrait1.png */,
+				4DCDD5847E290CAB8D2A93D9 /* portrait2.png */,
+				3695039D87FF65BC2A55AC4B /* portrait3.png */,
+				A890DB53F18267F47EE4C67C /* portrait4.png */,
+				DACE084DEDE20EF69AA0ADA5 /* portrait5.png */,
+				2C1179E26C4065068D10A5B8 /* portrait6.png */,
+			);
+			name = "drawable-nodpi";
+			path = "../artwork/drawable-nodpi";
+			sourceTree = "<group>";
+		};
+		9620DBEDEE30618BFDE10212 /* Tests */ = {
+			isa = PBXGroup;
+			children = (
+				9C950D4024D5DD924C366489 /* InvitationTests.swift */,
+				E520C08D77076286D83E814E /* invite.txt */,
+			);
+			path = Tests;
+			sourceTree = "<group>";
+		};
+		AB41BAD9FA01D94D754B0323 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				6A3C8D1B48C67596733F5621 /* Models.swift */,
+				5C170A112550E325C4EAFBF2 /* MycelTokens.swift */,
+				F9E4C75E9CA339CE8936624F /* Portrait.swift */,
+				6B02C60EB2A1C8D0ED71C2FE /* WatchPayload.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		C486038458D20732CC2A0AC8 = {
+			isa = PBXGroup;
+			children = (
+				EE9B30838B0447D9925DF512 /* Assets.xcassets */,
+				05C68EEA336577FEA759BC45 /* Loader.xcassets */,
+				731528638830C84B13D1F9A8 /* drawable-nodpi */,
+				C8114569DB11E1533635B6D4 /* PhoneMac */,
+				AB41BAD9FA01D94D754B0323 /* Shared */,
+				9620DBEDEE30618BFDE10212 /* Tests */,
+				CE78C7E19AF7E71A56D47B84 /* Watch */,
+				DA10DEC11BBF2031FF4F7360 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		C8114569DB11E1533635B6D4 /* PhoneMac */ = {
+			isa = PBXGroup;
+			children = (
+				C64E77B6D24E8E064B6540B0 /* AppleLive.swift */,
+				EBCC5BD5AE83CF9103C9A9D2 /* AppRoutes.swift */,
+				C6B153574C6A59EEECE7A691 /* AppShell.swift */,
+				C21BB4A3604E5DFD7913DE9F /* AttachmentView.swift */,
+				733FD41A3F9EEFBD10A8F2D8 /* BackgroundDelivery.swift */,
+				1AFA4691DF0F831F28E48A46 /* CallControls.swift */,
+				B84BB802A471C63481FA673F /* CallScreen.swift */,
+				7FECD77A5E8129343E0AC84D /* CallVideo.swift */,
+				8E0DEDEACF175D6A7E1FD266 /* ChatPreferences.swift */,
+				066544ED2A901CC12F163D1D /* ChatsModel.swift */,
+				60D8EA439D9E8BDF4BDDBCCA /* ChatsView.swift */,
+				8EB997759288A23DB576EB0A /* ComposerMedia.swift */,
+				88A0FC1011FA1BFF1BFE616D /* ContactPrivacy.swift */,
+				B9C799BF820F56ED0E19B891 /* ContactsView.swift */,
+				48BEE14A1C0C287F81323CC8 /* ConversationComposer.swift */,
+				CC3FBB8DFF94A2723168C5DB /* ConversationDetails.swift */,
+				8ABACD3C7F8711B23AE7027C /* ConversationParts.swift */,
+				6CAC681C3F985EE33E738A0D /* ConversationTools.swift */,
+				9256F9E92A5B8F6D8BA63416 /* ConversationView.swift */,
+				0CCE95C23A6E2276534530B5 /* DebugHooks.swift */,
+				08E865779BB76DAF0C789D80 /* DesignSystem.swift */,
+				E2E1B34EFAB66A6E229458F3 /* DesignSystem+Calls.swift */,
+				D151C1B85301DBEBC30532F4 /* DesignSystem+Conversation.swift */,
+				E1A8DC1439A8374F46986054 /* DesignSystem+Details.swift */,
+				900F290FEFF8CF9EEF07B2D4 /* DesignSystem+Privacy.swift */,
+				7BBE3975345D50AB72F4B231 /* DesignSystem+Settings.swift */,
+				540BD85EB3C9F1877E0E73E1 /* Engine.swift */,
+				7FD0725722CB4DA6284FC445 /* FriendInviteView.swift */,
+				DD4D927D6732E8A3B13FDE4B /* Inbox.swift */,
+				128EE962F409C69C00B39C42 /* InviteCamera.swift */,
+				ED3DFEE2A06AC98A48164B7B /* LinkedDevicesView.swift */,
+				3F1D9EB6BBE7826534E83879 /* LocalDiagnostics.swift */,
+				A59809FDA1B451B48C9DF725 /* MycelApp.swift */,
+				EE51CFD2901F19256165274D /* NearbyView.swift */,
+				0701B5623D435ABA63BCE9A7 /* NetworkViews.swift */,
+				F49E5A4D0946562FD57776D4 /* NoticeBanner.swift */,
+				C70D37941A1DFE553BEF641B /* PhoneCompanion.swift */,
+				F0A0591071E11FCDCDE23AF3 /* RecoveryView.swift */,
+				A8015AD6539CAD8B5F302596 /* SettingsView.swift */,
+				3C94C1E997DABAE6DF56D01D /* SharedMedia.swift */,
+				0BCF4F3C3D96FB46D22DDC56 /* SharedPrivateChat.swift */,
+				8FAE333013E20B6EFA988906 /* SystemCalls.swift */,
+				3A808A7F1809E50A115A51A0 /* VoIPDelivery.swift */,
+			);
+			path = PhoneMac;
+			sourceTree = "<group>";
+		};
+		CE78C7E19AF7E71A56D47B84 /* Watch */ = {
+			isa = PBXGroup;
+			children = (
+				926936C883F0C9E4401AF189 /* MycelWatch.swift */,
+			);
+			path = Watch;
+			sourceTree = "<group>";
+		};
+		DA10DEC11BBF2031FF4F7360 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				7133881A43AD2E63582AFE51 /* MycelMac.app */,
+				770C199406A82E7BECA9CE0F /* MycelMacTests.xctest */,
+				218A5435AB5A4A5BD9407389 /* MycelMobile.app */,
+				A158C04D9D66E3A475C923FE /* MycelMobileTests.xctest */,
+				686F81DDEA86B79AEACC2DEC /* MycelWatch.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		00A6B6C0F12E816DA8C4D2E7 /* MycelMac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3240825A07F0C06B04FBC6F6 /* Build configuration list for PBXNativeTarget "MycelMac" */;
+			buildPhases = (
+				B97C8F751D9DA2CD64DFA59A /* Build Mycel messaging core */,
+				A0B2118C3C051C2CAA78E8A0 /* Sources */,
+				BC34AAC7E44B72B9DFCCCCF6 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MycelMac;
+			packageProductDependencies = (
+			);
+			productName = MycelMac;
+			productReference = 7133881A43AD2E63582AFE51 /* MycelMac.app */;
+			productType = "com.apple.product-type.application";
+		};
+		98A136344EA68BDF0C8B299B /* MycelMacTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5032075D9F07E31388903738 /* Build configuration list for PBXNativeTarget "MycelMacTests" */;
+			buildPhases = (
+				7FE041883AC5A3D2D12363DF /* Sources */,
+				DD2D157B2EC471927E93CC50 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				DFD52C746B6B3139155006F4 /* PBXTargetDependency */,
+			);
+			name = MycelMacTests;
+			packageProductDependencies = (
+			);
+			productName = MycelMacTests;
+			productReference = 770C199406A82E7BECA9CE0F /* MycelMacTests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		BF80F4D4C4613A0D85B5A778 /* MycelMobile */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 882283D2BF1A5024B0807413 /* Build configuration list for PBXNativeTarget "MycelMobile" */;
+			buildPhases = (
+				39EDBABCB7EE6D8779AB35D2 /* Build Mycel messaging core */,
+				DF5EC87A754827E437165650 /* Sources */,
+				5ACAA679430AF8362F45D142 /* Resources */,
+				6B2A13AC223798165FDE944C /* Embed Watch Content */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				9A39E60CF71EAA8AAFAB01CB /* PBXTargetDependency */,
+			);
+			name = MycelMobile;
+			packageProductDependencies = (
+			);
+			productName = MycelMobile;
+			productReference = 218A5435AB5A4A5BD9407389 /* MycelMobile.app */;
+			productType = "com.apple.product-type.application";
+		};
+		C9EF71AD78F27E933418CD16 /* MycelMobileTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B6BFFEB65FBD52F9CD93F44E /* Build configuration list for PBXNativeTarget "MycelMobileTests" */;
+			buildPhases = (
+				57768A5C8AF53F75F8421444 /* Sources */,
+				2433D43EBEA5DAD6DDB05A04 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				83980AC06C6936ACC30E9935 /* PBXTargetDependency */,
+			);
+			name = MycelMobileTests;
+			packageProductDependencies = (
+			);
+			productName = MycelMobileTests;
+			productReference = A158C04D9D66E3A475C923FE /* MycelMobileTests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		D0869C22CF65B0422419ECAB /* MycelWatch */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E40B8BBEE21FB12ADC37C977 /* Build configuration list for PBXNativeTarget "MycelWatch" */;
+			buildPhases = (
+				FEA4773A5505F5428EF937FD /* Sources */,
+				7707FEFD0817B7BE777B4F56 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MycelWatch;
+			packageProductDependencies = (
+			);
+			productName = MycelWatch;
+			productReference = 686F81DDEA86B79AEACC2DEC /* MycelWatch.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		49044F476D5EEB424EAC6016 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					00A6B6C0F12E816DA8C4D2E7 = {
+						DevelopmentTeam = G2RU5ZQR8P;
+						ProvisioningStyle = Automatic;
+					};
+					98A136344EA68BDF0C8B299B = {
+						DevelopmentTeam = G2RU5ZQR8P;
+						ProvisioningStyle = Automatic;
+						TestTargetID = 00A6B6C0F12E816DA8C4D2E7;
+					};
+					BF80F4D4C4613A0D85B5A778 = {
+						DevelopmentTeam = G2RU5ZQR8P;
+						ProvisioningStyle = Automatic;
+					};
+					C9EF71AD78F27E933418CD16 = {
+						DevelopmentTeam = G2RU5ZQR8P;
+						ProvisioningStyle = Automatic;
+						TestTargetID = BF80F4D4C4613A0D85B5A778;
+					};
+					D0869C22CF65B0422419ECAB = {
+						DevelopmentTeam = G2RU5ZQR8P;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 768ED2129FC3896D23A484D1 /* Build configuration list for PBXProject "Mycel" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = C486038458D20732CC2A0AC8;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				00A6B6C0F12E816DA8C4D2E7 /* MycelMac */,
+				98A136344EA68BDF0C8B299B /* MycelMacTests */,
+				BF80F4D4C4613A0D85B5A778 /* MycelMobile */,
+				C9EF71AD78F27E933418CD16 /* MycelMobileTests */,
+				D0869C22CF65B0422419ECAB /* MycelWatch */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		2433D43EBEA5DAD6DDB05A04 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AB8CE3064C2D9C41215CBAEB /* invite.txt in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5ACAA679430AF8362F45D142 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				691ECE141240E8D92474FB2B /* Assets.xcassets in Resources */,
+				D4A879046F2070A343C37E44 /* Loader.xcassets in Resources */,
+				E87C0D1D869B612410FDCA6A /* portrait0.png in Resources */,
+				BD8C3E91B0EA9E351FCBCA43 /* portrait1.png in Resources */,
+				3AC335024A21848A9118CF58 /* portrait2.png in Resources */,
+				E80C1D6023D8C97E3C565B01 /* portrait3.png in Resources */,
+				5CC7B364D068F346A3E5FDBE /* portrait4.png in Resources */,
+				24D6BF372964845FAC0F4F1E /* portrait5.png in Resources */,
+				B8190A296B7CDF1C8727632A /* portrait6.png in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7707FEFD0817B7BE777B4F56 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B275B5014FE47844C9822D94 /* Assets.xcassets in Resources */,
+				C12C915DD6EAFE2A9ACFB710 /* portrait0.png in Resources */,
+				972161BBC95E5851460D396E /* portrait1.png in Resources */,
+				B437D756A11F60FCC7091FA5 /* portrait2.png in Resources */,
+				10FB55030B8D2E23AB6EB492 /* portrait3.png in Resources */,
+				2527D42912A64A5B22D7FFDA /* portrait4.png in Resources */,
+				8B6644A2F084A0C6BF85AE3A /* portrait5.png in Resources */,
+				BD57049AF090752EA54030E7 /* portrait6.png in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BC34AAC7E44B72B9DFCCCCF6 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AF254D1294E8373FCC1B78ED /* Assets.xcassets in Resources */,
+				79A74FEEE1430D06D286B862 /* Loader.xcassets in Resources */,
+				098B12938FDD084A87002A4A /* portrait0.png in Resources */,
+				99D9C069AA723C655643790B /* portrait1.png in Resources */,
+				7DD928DB9870084A81D1A711 /* portrait2.png in Resources */,
+				1E5776AD2803317B711E2B31 /* portrait3.png in Resources */,
+				0474C545B05BCC3BE8E0C078 /* portrait4.png in Resources */,
+				99B346979D758F94FBB9CBA5 /* portrait5.png in Resources */,
+				634671E94B528554BDA3916C /* portrait6.png in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DD2D157B2EC471927E93CC50 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D909BB1BF37D0FBCB85451EC /* invite.txt in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		39EDBABCB7EE6D8779AB35D2 /* Build Mycel messaging core */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build Mycel messaging core";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/libmycel_native.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$SRCROOT/Bridge/build.sh\"";
+		};
+		B97C8F751D9DA2CD64DFA59A /* Build Mycel messaging core */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build Mycel messaging core";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/libmycel_native.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$SRCROOT/Bridge/build.sh\"";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		57768A5C8AF53F75F8421444 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E352A873AF7BF59571D72DCC /* InvitationTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7FE041883AC5A3D2D12363DF /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AB36367DCCD9F55062E8467A /* InvitationTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A0B2118C3C051C2CAA78E8A0 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D6502255A9B36C477A2459B1 /* AppRoutes.swift in Sources */,
+				9B45BE9DEA8D8AD19E74E889 /* AppShell.swift in Sources */,
+				8BC877B404F6216AFE8D25AC /* AppleLive.swift in Sources */,
+				C404EB22AD952AC52FD33842 /* AttachmentView.swift in Sources */,
+				59D241E8F54269640CAD389B /* BackgroundDelivery.swift in Sources */,
+				2CF70A17F0EBBF4CD64CDE22 /* CallControls.swift in Sources */,
+				83FF809B9B7384EB2F8F2F9E /* CallScreen.swift in Sources */,
+				A01474917E695D22ED32EE2A /* CallVideo.swift in Sources */,
+				638FB002593839190BADE936 /* ChatPreferences.swift in Sources */,
+				51E3B3393CED4F6B7EFD6935 /* ChatsModel.swift in Sources */,
+				9BC57D26077D4D66FF1B04FC /* ChatsView.swift in Sources */,
+				587620066A22050A75CA880C /* ComposerMedia.swift in Sources */,
+				E30A1C4757CA72AD4473C48D /* ContactPrivacy.swift in Sources */,
+				66F561642AF594C3EA462E1A /* ContactsView.swift in Sources */,
+				E5F3B8994A26F26E28F954FA /* ConversationComposer.swift in Sources */,
+				C39DA6C127C119EEA022CA41 /* ConversationDetails.swift in Sources */,
+				50E0B4335E372239AF08822A /* ConversationParts.swift in Sources */,
+				D815F6E5E3D12CB321ABF75A /* ConversationTools.swift in Sources */,
+				AC716A07AB5F9FFB13FA68F5 /* ConversationView.swift in Sources */,
+				C13D47D72E3FFB70E6993A24 /* DebugHooks.swift in Sources */,
+				E1956A959443A30DDA875A43 /* DesignSystem+Calls.swift in Sources */,
+				5E2A954106D68E48EE459389 /* DesignSystem+Conversation.swift in Sources */,
+				4B64C6FB9A6E1F270BE45A9B /* DesignSystem+Details.swift in Sources */,
+				07DC82950BA02E8109D23483 /* DesignSystem+Privacy.swift in Sources */,
+				DB77496A1325F7621899C685 /* DesignSystem+Settings.swift in Sources */,
+				2E96937C0BE2F97858B4DB06 /* DesignSystem.swift in Sources */,
+				45ED0478BB9491C8DF08F569 /* Engine.swift in Sources */,
+				E335B900DF8C6C41854535C3 /* FriendInviteView.swift in Sources */,
+				E97D5212E89E52D99967F47E /* Inbox.swift in Sources */,
+				2F6C8CE259AB4128E67BB990 /* InviteCamera.swift in Sources */,
+				3ECF2051BDBCFEAC3AA21240 /* LinkedDevicesView.swift in Sources */,
+				69C70C5314CD1501256E0B70 /* LocalDiagnostics.swift in Sources */,
+				8B7EEC32945EE939011DF778 /* Models.swift in Sources */,
+				712E2D6E72B3D23CAA59B6D8 /* MycelApp.swift in Sources */,
+				2D5E2F136818BE8DA29327AE /* MycelTokens.swift in Sources */,
+				161852243532DC398F54FAA2 /* NearbyView.swift in Sources */,
+				5426CBF7239FC478ABF9B17A /* NetworkViews.swift in Sources */,
+				EAA63B5F73B446664C12E5AA /* NoticeBanner.swift in Sources */,
+				9E82C0079E3D8C492C916CBC /* PhoneCompanion.swift in Sources */,
+				BB22D699E57A754BFB5D8992 /* Portrait.swift in Sources */,
+				96D8443870BC66C7551724BC /* RecoveryView.swift in Sources */,
+				CDA150E9D51AD070BE8FBE1E /* SettingsView.swift in Sources */,
+				D253C2F0E75CFA670FE5F80C /* SharedMedia.swift in Sources */,
+				AABB6CFB9C558DA60640DCD5 /* SharedPrivateChat.swift in Sources */,
+				D956A4C35118C98D6DEB7D64 /* SystemCalls.swift in Sources */,
+				2B29FAEB980C245AF16153E2 /* VoIPDelivery.swift in Sources */,
+				5B80598DB32A6BD322865BED /* WatchPayload.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DF5EC87A754827E437165650 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				87C91ED30CC8F5432B9A34D8 /* AppRoutes.swift in Sources */,
+				B704FFA11ACB46A2B24D81B8 /* AppShell.swift in Sources */,
+				5309E5E8784487F4114FABBC /* AppleLive.swift in Sources */,
+				17192A02F4FD683735168569 /* AttachmentView.swift in Sources */,
+				A4704A499DD2B94A95EF65D3 /* BackgroundDelivery.swift in Sources */,
+				DA3C8A1A6809D69B9C96C7E0 /* CallControls.swift in Sources */,
+				AA69CC722A6EF631F5BB9CEC /* CallScreen.swift in Sources */,
+				55EE4D557E9158AC4C5A86FE /* CallVideo.swift in Sources */,
+				0B9C58D62C98CDD1F2E2A659 /* ChatPreferences.swift in Sources */,
+				AADBA64CDDC54F294C32D385 /* ChatsModel.swift in Sources */,
+				45FD9601717470168615ABC9 /* ChatsView.swift in Sources */,
+				EDD9C100AAA5D84153B84088 /* ComposerMedia.swift in Sources */,
+				86DA99141074BC6BB9C5BB2B /* ContactPrivacy.swift in Sources */,
+				768DDC10C037C2AF79BB0C0D /* ContactsView.swift in Sources */,
+				6CDF184AC3487DEE9CF556C8 /* ConversationComposer.swift in Sources */,
+				62F11AD72A681815297F92EB /* ConversationDetails.swift in Sources */,
+				8914CA778B5E2826053B1AF8 /* ConversationParts.swift in Sources */,
+				0ACB2C3AB34640048FB50F82 /* ConversationTools.swift in Sources */,
+				1A15A44337680D9772759E4E /* ConversationView.swift in Sources */,
+				5FE7B841B453F6AEBBE0DB17 /* DebugHooks.swift in Sources */,
+				1AFF0C8943432F44A3C22C50 /* DesignSystem+Calls.swift in Sources */,
+				61BA40C8CF52A7F47124F6BF /* DesignSystem+Conversation.swift in Sources */,
+				5DF76265C181945BB5E2E8E0 /* DesignSystem+Details.swift in Sources */,
+				F5F866176CBC4E5CA6266FBC /* DesignSystem+Privacy.swift in Sources */,
+				17BE0C42D5979428BAB2F286 /* DesignSystem+Settings.swift in Sources */,
+				0FC5C2ABA222EFF8A8AA6DB5 /* DesignSystem.swift in Sources */,
+				B2BCB1A72E7B71565686DFAB /* Engine.swift in Sources */,
+				499BD37759443245D876420D /* FriendInviteView.swift in Sources */,
+				DABD97E2625522F76F3B6E50 /* Inbox.swift in Sources */,
+				14E7CD46ACA555B0CF5CFBBD /* InviteCamera.swift in Sources */,
+				AF94EB76CD24A30936F3A5AF /* LinkedDevicesView.swift in Sources */,
+				98D6F4190E2DAFEEA1587E93 /* LocalDiagnostics.swift in Sources */,
+				FD3C97C1B03A1E44783B3ABB /* Models.swift in Sources */,
+				F4744C87E0A58CE20782D05F /* MycelApp.swift in Sources */,
+				124F4412851ACE6AB5A72577 /* MycelTokens.swift in Sources */,
+				ECE3F3E5A9697D2FB5AD9EE7 /* NearbyView.swift in Sources */,
+				0502889D8C6EB59D26539BE6 /* NetworkViews.swift in Sources */,
+				4FE630A0E165E17BEC608B76 /* NoticeBanner.swift in Sources */,
+				813BC108BFBD85E1974DBD31 /* PhoneCompanion.swift in Sources */,
+				DABF0A07129A443817F11D18 /* Portrait.swift in Sources */,
+				097C6D0949B631ECCA380D2A /* RecoveryView.swift in Sources */,
+				F2120CA517BC85BF5BBA46A9 /* SettingsView.swift in Sources */,
+				ED0B3F0BDCB51A94ED60D711 /* SharedMedia.swift in Sources */,
+				864CCC1E7D95E84F0D0690A9 /* SharedPrivateChat.swift in Sources */,
+				693544CFAA7B9E6636FCCA40 /* SystemCalls.swift in Sources */,
+				5CA2C97A4BEDD562BBBA42DE /* VoIPDelivery.swift in Sources */,
+				B10EFA4A9343DBE28B28FC55 /* WatchPayload.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FEA4773A5505F5428EF937FD /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0B5F536C356087D14ED671D0 /* Models.swift in Sources */,
+				E0BC206582732F0160E9F0EA /* MycelTokens.swift in Sources */,
+				6CE02550CF71C3BA9DC754FF /* MycelWatch.swift in Sources */,
+				37ABE569EDF74E203FC6D419 /* Portrait.swift in Sources */,
+				92A52B21A1629B9535289C3A /* WatchPayload.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		83980AC06C6936ACC30E9935 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = BF80F4D4C4613A0D85B5A778 /* MycelMobile */;
+			targetProxy = 76227F5BF59686EE19A67CD5 /* PBXContainerItemProxy */;
+		};
+		9A39E60CF71EAA8AAFAB01CB /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = D0869C22CF65B0422419ECAB /* MycelWatch */;
+			targetProxy = 9108A4EC9710E227BC72B75D /* PBXContainerItemProxy */;
+		};
+		DFD52C746B6B3139155006F4 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 00A6B6C0F12E816DA8C4D2E7 /* MycelMac */;
+			targetProxy = 054840086E130DAD674DCBF5 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		0222D25BD2C25C22A018B2D5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.atullal.mycel.native.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = MycelMobile;
+			};
+			name = Debug;
+		};
+		2B0B0DD6BB89FB7343F72846 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 2;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = G2RU5ZQR8P;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Debug;
+		};
+		3B57220429C4CA312AF497BA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "$(MYCEL_APPLE_PUSH_ENTITLEMENTS)";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = "$(MYCEL_MOBILE_PLIST)";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				LIBRARY_SEARCH_PATHS = "$(inherited) $(DERIVED_FILE_DIR)";
+				MYCEL_MOBILE_PLIST = Info/MycelMobile.plist;
+				OTHER_LDFLAGS = "$(inherited) -lmycel_native -lc++ -lz -framework Security -framework Network -framework SystemConfiguration -framework CoreBluetooth -framework AVFoundation -framework AudioToolbox -framework CoreAudio -framework VideoToolbox -framework CoreMedia -framework CoreVideo";
+				PRODUCT_BUNDLE_IDENTIFIER = com.atullal.mycel.native;
+				PRODUCT_NAME = Mycel;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_OBJC_BRIDGING_HEADER = Bridge/MycelBridge.h;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		44B7CECA2D35666ADCEB196A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "$(MYCEL_MAC_ENTITLEMENTS)";
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 3;
+				INFOPLIST_FILE = Info/MycelMac.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				LIBRARY_SEARCH_PATHS = "$(inherited) $(DERIVED_FILE_DIR)";
+				OTHER_LDFLAGS = "$(inherited) -lmycel_native -lc++ -lz -framework Security -framework Network -framework SystemConfiguration -framework CoreBluetooth -framework AVFoundation -framework AudioToolbox -framework CoreAudio -framework VideoToolbox -framework CoreMedia -framework CoreVideo";
+				PRODUCT_BUNDLE_IDENTIFIER = com.atullal.mycel.native;
+				PRODUCT_NAME = Mycel;
+				SDKROOT = macosx;
+				SWIFT_OBJC_BRIDGING_HEADER = Bridge/MycelBridge.h;
+			};
+			name = Debug;
+		};
+		4B104416469533BA44778438 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				INFOPLIST_FILE = Info/MycelWatch.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = com.atullal.mycel.native.watchkitapp;
+				PRODUCT_NAME = MycelWatch;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+			};
+			name = Release;
+		};
+		5B3BA2468EE1BF7B58A7DB19 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 2;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = G2RU5ZQR8P;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Release;
+		};
+		8D68C6DE1FD727C700AB3F40 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.atullal.mycel.native.mactests;
+				SDKROOT = macosx;
+				TEST_TARGET_NAME = MycelMac;
+			};
+			name = Debug;
+		};
+		9525B8302DFC8BF07DA68EA9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "$(MYCEL_APPLE_PUSH_ENTITLEMENTS)";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = "$(MYCEL_MOBILE_PLIST)";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				LIBRARY_SEARCH_PATHS = "$(inherited) $(DERIVED_FILE_DIR)";
+				MYCEL_MOBILE_PLIST = Info/MycelMobile.plist;
+				OTHER_LDFLAGS = "$(inherited) -lmycel_native -lc++ -lz -framework Security -framework Network -framework SystemConfiguration -framework CoreBluetooth -framework AVFoundation -framework AudioToolbox -framework CoreAudio -framework VideoToolbox -framework CoreMedia -framework CoreVideo";
+				PRODUCT_BUNDLE_IDENTIFIER = com.atullal.mycel.native;
+				PRODUCT_NAME = Mycel;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_OBJC_BRIDGING_HEADER = Bridge/MycelBridge.h;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		9BB9CD39B041A5CC3671D33A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.atullal.mycel.native.mactests;
+				SDKROOT = macosx;
+				TEST_TARGET_NAME = MycelMac;
+			};
+			name = Release;
+		};
+		B425E2EE1E9659C4080032AD /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "$(MYCEL_MAC_ENTITLEMENTS)";
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 3;
+				INFOPLIST_FILE = Info/MycelMac.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				LIBRARY_SEARCH_PATHS = "$(inherited) $(DERIVED_FILE_DIR)";
+				OTHER_LDFLAGS = "$(inherited) -lmycel_native -lc++ -lz -framework Security -framework Network -framework SystemConfiguration -framework CoreBluetooth -framework AVFoundation -framework AudioToolbox -framework CoreAudio -framework VideoToolbox -framework CoreMedia -framework CoreVideo";
+				PRODUCT_BUNDLE_IDENTIFIER = com.atullal.mycel.native;
+				PRODUCT_NAME = Mycel;
+				SDKROOT = macosx;
+				SWIFT_OBJC_BRIDGING_HEADER = Bridge/MycelBridge.h;
+			};
+			name = Release;
+		};
+		C53DD9620C59077B5BF9B58C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.atullal.mycel.native.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = MycelMobile;
+			};
+			name = Release;
+		};
+		E380B341E174713AD60BC06D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				INFOPLIST_FILE = Info/MycelWatch.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = com.atullal.mycel.native.watchkitapp;
+				PRODUCT_NAME = MycelWatch;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		3240825A07F0C06B04FBC6F6 /* Build configuration list for PBXNativeTarget "MycelMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				44B7CECA2D35666ADCEB196A /* Debug */,
+				B425E2EE1E9659C4080032AD /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		5032075D9F07E31388903738 /* Build configuration list for PBXNativeTarget "MycelMacTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8D68C6DE1FD727C700AB3F40 /* Debug */,
+				9BB9CD39B041A5CC3671D33A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		768ED2129FC3896D23A484D1 /* Build configuration list for PBXProject "Mycel" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2B0B0DD6BB89FB7343F72846 /* Debug */,
+				5B3BA2468EE1BF7B58A7DB19 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		882283D2BF1A5024B0807413 /* Build configuration list for PBXNativeTarget "MycelMobile" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				9525B8302DFC8BF07DA68EA9 /* Debug */,
+				3B57220429C4CA312AF497BA /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		B6BFFEB65FBD52F9CD93F44E /* Build configuration list for PBXNativeTarget "MycelMobileTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0222D25BD2C25C22A018B2D5 /* Debug */,
+				C53DD9620C59077B5BF9B58C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		E40B8BBEE21FB12ADC37C977 /* Build configuration list for PBXNativeTarget "MycelWatch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E380B341E174713AD60BC06D /* Debug */,
+				4B104416469533BA44778438 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 49044F476D5EEB424EAC6016 /* Project object */;
+}

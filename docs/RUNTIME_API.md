@@ -373,8 +373,8 @@ Field names are as they appear in JSON. The Rust definitions are in
 |---|---|
 | `local` | Written on this device; no other member or keeper has it yet. |
 | `sent` | At least one other device, member or keeper, holds it. |
-| `delivered` | Every other member has it. |
-| `read` | Every other member has read up to it. |
+| `delivered` | Each original recipient has confirmed possession on an eligible device. |
+| `read` | Each original recipient has acknowledged reading up to this message. |
 
 A `Reaction` is `{ emoji: string, by: PeerId[] }`.
 
@@ -499,6 +499,10 @@ A notice is tagged by `kind`. [Notices](#notices) says when each appears.
 as peers sync, and each step emits `conversationUpdated`. Keepers do not count
 towards `delivered` or `read`. They only make `sent` possible while everyone
 else is offline.
+
+The native `message_delivery_details { id, message }` command shows the author a recipient list containing display names and delivery states. Pass the message’s source conversation ID. A keeper holding the envelope can advance the overall state to `sent`, while each recipient still awaits confirmation. The audience is frozen at the message’s signed membership state. In a private continuation with matching statements from both original participants, any approved device belonging to a recipient can establish delivery for that person. An ordinary group continues to use its recorded members. Explicit read receipts follow the recipient’s privacy preference.
+
+A returning carrier can bring the recipient’s sealed, signed acknowledgement back to the author without revealing the private chat to the carrier. Delivery evidence persists after either device restarts.
 
 A message needs a body or at least one attachment. A reply is written to the
 space that holds the message it replies to.
@@ -1250,3 +1254,41 @@ A native shell does four things with them:
   what the app shows to a thread.
 - On a tap it resolves `target` again through `Runtime::alert_route(target)`,
   which returns the conversation to open now, or nothing if it is gone.
+
+## Native profile, carrier and keeper commands
+
+| Command | Arguments | Result |
+|---|---|---|
+| `native_profile_path` | none | Absolute active profile path as a string |
+| `export_backup` | `path` | `{key}` containing a new portable recovery key |
+| `restore_backup` | `path, key` | `{restartRequired:true}` after the encrypted archive and restored identity have been verified |
+| `import_legacy_profile` | `path` to a closed legacy profile folder | `{restartRequired:true}` after a read-only copy and verification |
+| `carrier_status` | none | `{available,enabled,capacityBytes,maxRetentionSeconds,heldBytes,heldBundles,evicted,expired}` |
+| `set_carrier` | `enabled` boolean | Updated carrier status |
+| `keeper_preferences` | none | `{enabled,keeperId,keeperName,managedConversations,pendingRemovals}` |
+| `set_default_keeper` | `enabled` boolean and optional `code` | Updated keeper preferences |
+
+Profile commands are local to the native application. Restoration and import select a separately verified profile for next launch and retain the previous profile. Identity, contact data, conversation history and locally available attachments travel together. A legacy identity held in the iOS Keychain requires access to the original item. Native backup keys are generated per export. A newly created backup cannot be recovered from its file alone.
+
+Carriage starts disabled on a personal device. Enabling it allows incoming transit bundles up to 64 MiB total, 4 MiB per original sender and seven days per bundle. Turning it off clears transit custody. The sender’s own encrypted message stays in its conversation history and can retry. A route expiring is insufficient evidence to label that message expired. The status counters for eviction and expiry start over with the process. An unavailable custody store prevents accepting custody and the app can still send and receive personal messages.
+
+A default keeper requires its full signed contact card. Once selected, this device invites it into chats it administers. Disabling or replacing a keeper revokes only grants made by this preference and leaves manually managed memberships in place. If the device has lost admin rights, `pendingRemovals` counts grants awaiting cleanup. The service can accept a durable inventory and help a sender reach Sent. Delivered requires evidence from the original readers. [Private keeper setup](../services/keeper/README.md)
+
+### Durable companion replies
+
+`send_text_once` takes `{id,body,requestId,expectedProfile}`. The request ID is a UUID and the profile is the iPhone’s full device ID. The text can contain up to 4096 UTF-8 bytes. The result is `{messageId,created}`. Retrying the same request after a lost acknowledgement returns the same message ID with `created:false`. A different account, conversation or body cannot reuse that request. The phone stores the signed message and its receipt in the same redb transaction. The initial send uses the conversation’s normal write permission.
+
+The Watch stores waiting replies in its private, backup-excluded application directory before attempting a transfer. Reachable requests and deferred WatchConnectivity transfers use the same ID. “Waiting for iPhone” means the Watch has saved the reply. “On iPhone” means the phone committed it. Transport receipts from the friend still determine chat delivery. A change of the paired phone’s Mycel profile fails that profile’s queued replies.
+
+### Recipients reached by a carrier
+
+New senders request an end-recipient receipt for their signed carried messages. After the destination commits supported envelopes, it signs their IDs and the conversation, author and recipient binding, encrypts the receipt for the author, and saves it for return. The author verifies both signatures and checks the original reader set of each envelope before persisting delivery evidence. The return can travel through a different nearby device. A carrier’s custody acknowledgement does not advance the message to Delivered.
+
+The private return queue retains up to 1024 sealed packets, each at most 10 KiB and covering up to 256 envelope IDs. It retries for up to three days and resumes after a restart. The sender keeps its original message if a return expires. A later direct sync or another qualifying return can still confirm possession. Older clients can receive the original carried message and exchange ordinary inventories when a live path becomes available.
+
+
+### Signed device scope for shared private conversations
+
+Both original owners publish matching attestations inside the new room's encrypted metadata. The attestations bind the new room, each person's selected companion certificates and the original membership grants. They omit the original private chat's ID, history and keys. A recipient remains eligible under the grant in effect when the author signed the message. Removing and manually re-adding a device preserves historical receipts and gives the new grant its own identity for future receipt counts.
+
+Mixed-version continuations keep per-device counts until both owners have published matching approvals. On upgrade, an original owner with an active admin role can publish the scope of an existing completed approval. An additional companion requires new consent.

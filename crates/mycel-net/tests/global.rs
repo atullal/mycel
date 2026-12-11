@@ -270,7 +270,18 @@ async fn two_gateways_are_two_paths_and_fail_over() {
 
 /// A device with given keys (to name it in a space before it exists).
 async fn device_with_keys(keys: Arc<DeviceKeys>, name: &str, radios: &[&MemNet], dir: &MemDirectory) -> Node {
+    device_with_custody(keys, name, radios, dir, None).await
+}
+
+async fn device_with_custody(
+    keys: Arc<DeviceKeys>,
+    name: &str,
+    radios: &[&MemNet],
+    dir: &MemDirectory,
+    custody: Option<std::path::PathBuf>,
+) -> Node {
     let mut opts = NodeOptions::new(NetMode::Local, name);
+    opts.custody_path = custody;
     opts.ip = false;
     opts.links = radios.iter().map(|n| n.link(keys.sign_pk()) as Arc<dyn Link>).collect();
     opts.mesh = Some(MeshOptions {
@@ -333,6 +344,49 @@ async fn a_data_mule_carries_a_message_across_partitions() {
     eprintln!("mule: delivered {:?} after meeting C; mule stats {:?}", t.elapsed(), mule.mesh().unwrap().dtn_stats());
     // C's receipt clears the mule's copy
     eventually("the mule drops its delivered copy", 10, || mule.mesh().unwrap().dtn_stats().handed_on >= 1).await;
+}
+
+/// The recipient has never seen the space. The carrier is restarted with
+/// only its identity and its custody DB after the sender disappears.
+#[tokio::test(flavor = "multi_thread")]
+async fn first_message_survives_a_carrier_restart_with_no_sending_peer() {
+    let _radios = RADIOS.lock().await;
+    let dir = MemDirectory::new();
+    let (here, there) = (ble(11), ble(12));
+    let path = std::env::temp_dir().join(format!("mycel-custody-{}.redb", mycel_crypto::random_u64()));
+    let sender = device("sender", &[&here], false, &dir).await;
+    let carrier_keys = Arc::new(DeviceKeys::generate());
+    let carrier = device_with_custody(carrier_keys.clone(), "passerby", &[&here], &dir, Some(path.clone())).await;
+    let reader_keys = Arc::new(DeviceKeys::generate());
+    let (space, _) = sender.create_space().unwrap();
+    let doc = Replica::new_doc_id();
+    sender
+        .with_space(&space, |r| {
+            r.add_member(reader_keys.public(), Role::Writer)?;
+            r.change(doc, |d| d.put(ROOT, "msg", "first-ever message"))
+        })
+        .unwrap()
+        .unwrap();
+    sender.changed(space);
+    eventually("carrier has accepted custody", 40, || carrier.mesh().unwrap().dtn_stats().accepted > 0).await;
+    assert!(carrier.space_ids().is_empty());
+    here.cut();
+    sender.shutdown().await.unwrap();
+    carrier.shutdown().await.unwrap();
+    drop(sender);
+    drop(carrier);
+
+    let carrier = device_with_custody(carrier_keys, "passerby", &[&there], &dir, Some(path.clone())).await;
+    let reader = device_with_keys(reader_keys, "reader", &[&there], &dir).await;
+    eventually("signed invitation and message arrive solely from the restarted carrier", 40, || {
+        reader.with_space(&space, |r| r.doc_json(&doc)).ok() == Some(json!({"msg": "first-ever message"}))
+    })
+    .await;
+    assert!(carrier.space_ids().is_empty());
+    eventually("recipient confirms custody", 15, || carrier.mesh().unwrap().dtn_stats().handed_on > 0).await;
+    reader.shutdown().await.unwrap();
+    carrier.shutdown().await.unwrap();
+    std::fs::remove_file(path).unwrap();
 }
 
 /// A contact with many bundles to pass on: all of them go over, a few at

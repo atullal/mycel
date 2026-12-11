@@ -25,7 +25,16 @@ use tokio::sync::broadcast;
 use crate::api::*;
 use crate::store::DbStore;
 
+mod call_wake;
 mod contacts;
+mod device_link;
+mod downloads;
+mod keeper;
+mod mentions;
+pub mod privacy;
+pub mod recovery;
+#[cfg(test)]
+mod return_tests;
 mod space_keys;
 pub use contacts::{
     ContactCode, ContactStub, decode_contact_code, decode_contact_code_with_hints, encode_contact_code,
@@ -160,6 +169,9 @@ pub struct Runtime {
     /// The mode the next launch will use (`set_network_mode`).
     next_mode: Mutex<NetworkMode>,
     keeper: bool,
+    carrier_settings: Mutex<()>,
+    text_send_lock: Mutex<()>,
+    default_keeper: Mutex<keeper::KeeperPlan>,
     /// Reduced chat views, invalidated whenever a space changes.
     views: Mutex<HashMap<SpaceId, Arc<CachedView>>>,
     /// One chat per person: cached per-space facts and the direct-chat index
@@ -179,6 +191,9 @@ pub struct Runtime {
     /// Keep local Start chat calls idempotent, including double taps and
     /// concurrent callers. Transport discovery never defines chat identity.
     direct_chat_creation: Mutex<()>,
+    device_link_lock: Mutex<()>,
+    continuation_people_cache: Mutex<device_link::PeopleCache>,
+    call_wake_receipts: Mutex<()>,
     /// Names people announced (Profile ops), across all conversations.
     announced: Mutex<HashMap<SignPk, String>>,
     /// Prevent an older conversation's Profile from reverting a newer rename.
@@ -194,6 +209,8 @@ pub struct Runtime {
     hidden: Arc<Mutex<BTreeSet<SpaceId>>>,
     /// Per-device message visibility; never published to conversation peers.
     hidden_messages: Mutex<BTreeSet<(SpaceId, Hash32)>>,
+    private_reads: Mutex<privacy::PrivateReads>,
+    downloads: downloads::Downloads,
     /// Keys whose invites we refuse at the network layer.
     blocked: Arc<Mutex<BTreeSet<SignPk>>>,
     /// Direct-address hints from contact codes (for networks without mDNS).
@@ -540,6 +557,13 @@ impl Runtime {
     }
 
     pub async fn open_with(opts: RuntimeOptions) -> Result<Arc<Runtime>> {
+        Self::open_configured(opts, |_, _| {}).await
+    }
+
+    async fn open_configured(
+        opts: RuntimeOptions,
+        configure: impl FnOnce(SignPk, &mut NodeOptions),
+    ) -> Result<Arc<Runtime>> {
         let dir = opts.data_dir;
         let profile_lock = crate::identity::ProfileLock::acquire(&dir)?;
         let identity = crate::identity::load(&dir, &profile_lock)?;
@@ -600,10 +624,14 @@ impl Runtime {
         let mut nopts = NodeOptions::new(net_mode(opts.mode), name.clone());
         nopts.store = Some(store.clone());
         nopts.blob_dir = Some(dir.join("blobs"));
+        nopts.custody_path = Some(dir.join("custody.redb"));
         nopts.port = opts.port;
         if opts.mode != NetworkMode::Local {
             nopts.links = crate::links::device_links(keys.sign_pk(), &name);
             nopts.mesh = crate::links::mesh_options();
+            if let Some(cfg) = nopts.mesh.as_mut().and_then(|m| m.store_and_forward.as_mut()) {
+                cfg.carry = matches!(crate::identity::read_optional(&dir.join("carrier-consent"), 3), Ok(Some(value)) if value == b"yes");
+            }
         }
         // Which outside services the internet mode uses, and the DHT nodes
         // known when this device last ran (see `upkeep`).
@@ -620,6 +648,7 @@ impl Runtime {
             store.kv_decode::<Vec<(SpaceId, SignPk)>>("requests")?.unwrap_or_default().into_iter().collect(),
         ));
         let hidden: Arc<Mutex<BTreeSet<SpaceId>>> = Arc::new(Mutex::new(load_set(&store, "hidden")?));
+        let private_reads = Mutex::new(privacy::PrivateReads::load(&store)?);
         let hidden_messages = Mutex::new(load_set(&store, "hidden_messages")?);
         let arriving: Arc<Mutex<HashSet<SpaceId>>> = Arc::default();
         let (blocked_for_policy, hidden_for_policy) = (blocked.clone(), hidden.clone());
@@ -696,6 +725,9 @@ impl Runtime {
         let hints: BTreeMap<SignPk, Vec<String>> =
             store.kv_decode::<Vec<(SignPk, Vec<String>)>>("hints")?.unwrap_or_default().into_iter().collect();
         nopts.accept_relay_invites = opts.keeper;
+        if opts.keeper {
+            nopts.keeper_budget = Some(keeper::service_budget(&stored_spaces)?);
+        }
         // Live calls share the endpoint (and so every path). Keepers relay
         // ciphertext only: no calls.
         let (call_tx, call_rx) = tokio::sync::mpsc::unbounded_channel();
@@ -705,6 +737,7 @@ impl Runtime {
         let engine =
             mycel_rules::RulesEngine::load(CHAT_RULES_WASM).map_err(|e| anyhow!("chat rules failed to load: {e:?}"))?;
         nopts.feed_validator = Some(Arc::new(WasmRules(engine)));
+        configure(keys.sign_pk(), &mut nopts);
         let node = Node::spawn(keys.clone(), nopts).await?;
         // Files held for others (docs/TRUST.md §7c): contacts before
         // strangers, nothing from blocked devices; and contacts are who we
@@ -765,6 +798,7 @@ impl Runtime {
             let _ = health_events.send(Event::NoticesChanged);
         }));
         let me = keys.sign_pk();
+        let default_keeper = keeper::KeeperPlan::load(&store)?;
         let rt = Arc::new_cyclic(|weak| Runtime {
             data_dir: dir,
             _profile_lock: profile_lock,
@@ -780,12 +814,18 @@ impl Runtime {
             mode: opts.mode,
             next_mode: Mutex::new(next_mode),
             keeper: opts.keeper,
+            carrier_settings: Mutex::new(()),
+            text_send_lock: Mutex::new(()),
+            default_keeper: Mutex::new(default_keeper),
             views: Mutex::default(),
             threads: Mutex::default(),
             threads_settle: Mutex::new(()),
             first_seen: Mutex::new(first_seen),
             alerts: Mutex::default(),
             direct_chat_creation: Mutex::new(()),
+            device_link_lock: Mutex::new(()),
+            continuation_people_cache: Mutex::default(),
+            call_wake_receipts: Mutex::new(()),
             announced: Mutex::default(),
             announced_versions: Mutex::default(),
             announced_current: Mutex::default(),
@@ -793,6 +833,8 @@ impl Runtime {
             arriving,
             hidden,
             hidden_messages,
+            private_reads,
+            downloads: Default::default(),
             blocked,
             hints: Mutex::new(hints),
             calls: CallManager::new(Arc::new(RuntimeCallHost { me, rt: weak.clone() })),
@@ -803,6 +845,10 @@ impl Runtime {
         });
         if !rt.keeper {
             rt.calls.serve(call_rx);
+            if let Err(error) = rt.publish_previous_continuations() {
+                eprintln!("mycel: private chat receipt upgrade will retry on next launch: {error}");
+            }
+            rt.admit_pending_device_requests();
         }
         for (pk, addrs) in rt.hints.lock().iter() {
             let addrs: Vec<std::net::SocketAddr> = addrs.iter().filter_map(|a| a.parse().ok()).collect();
@@ -814,6 +860,7 @@ impl Runtime {
         }
         rt.threads.lock().dirty.extend(rt.node.space_ids());
         if !rt.keeper {
+            rt.retain_legacy_read_evidence()?;
             rt.seed_alerts();
         }
         tokio::spawn(bridge(Arc::downgrade(&rt), rt.node.subscribe()));
@@ -954,6 +1001,28 @@ impl Runtime {
         out
     }
 
+    pub fn carrier_status(&self) -> mycel_net::mesh::dtn::CarrierStatus {
+        self.node.mesh().map(|mesh| mesh.carrier_status()).unwrap_or_default()
+    }
+
+    /// This is a device preference; backups and account migrations do not transfer consent.
+    pub fn set_carrier(&self, enabled: bool) -> Result<mycel_net::mesh::dtn::CarrierStatus> {
+        let _settings = self.carrier_settings.lock();
+        let mesh = self.node.mesh().context("nearby carriage is unavailable")?;
+        anyhow::ensure!(!enabled || mesh.carrier_status().available, "carrier storage is unavailable");
+        crate::identity::atomic_write(
+            &self.data_dir.join("carrier-consent"),
+            if enabled { b"yes" } else { b"no" },
+            true,
+        )?;
+        mesh.set_carrier(enabled)?;
+        Ok(mesh.carrier_status())
+    }
+
+    pub fn internet_allowed(&self) -> bool {
+        self.mode == NetworkMode::Internet && *self.next_mode.lock() == NetworkMode::Internet
+    }
+
     pub fn network_status(&self) -> NetworkStatus {
         let peers = self.node.peers();
         let me = self.keys.sign_pk();
@@ -1051,6 +1120,10 @@ impl Runtime {
     /// Signed Profile names supersede the imported card name. Unsigned radio
     /// discovery is only a fallback when no authenticated name is known.
     fn name_of(&self, pk: &SignPk) -> String {
+        self.name_with_fallback(pk, None)
+    }
+
+    fn name_with_fallback(&self, pk: &SignPk, signed_name: Option<&String>) -> String {
         if *pk == self.keys.sign_pk() {
             return self.name.lock().clone();
         }
@@ -1062,6 +1135,9 @@ impl Runtime {
         let contact_name = contact_name.or_else(|| self.awaiting.lock().get(pk).cloned());
         if let Some(n) = contact_name.filter(|n| !n.is_empty()) {
             return n;
+        }
+        if let Some(n) = signed_name.filter(|s| !s.is_empty()) {
+            return n.clone();
         }
         if let Some(n) = self.node.peers().get(pk).and_then(|p| p.name.clone()) {
             return n;
@@ -1183,6 +1259,9 @@ impl Runtime {
     }
 
     fn require_member(&self, space: &SpaceId) -> Result<Role> {
+        if self.blocked_direct(space) {
+            bail!("Unblock this person to send messages");
+        }
         if self.requests.lock().contains_key(space) {
             bail!("accept this message request before replying");
         }
@@ -1261,7 +1340,10 @@ impl Runtime {
         let me = self.keys.sign_pk();
         let is_mine = m.author == me;
         let delivery = if is_mine { self.delivery(space, view, m) } else { Delivery::Delivered };
+        let (display_body, mentions) = mentions::display(&m.body);
         MessageView {
+            display_body,
+            mentions,
             id: m.id.to_string(),
             conversation: space.to_string(),
             author: hex_id(&m.author),
@@ -1293,37 +1375,90 @@ impl Runtime {
         }
     }
 
-    fn delivery(&self, space: &SpaceId, view: &ChatView, m: &mycel_kit_chat::Message) -> Delivery {
+    fn delivery_evidence(
+        &self,
+        space: &SpaceId,
+        view: &ChatView,
+        m: &mycel_kit_chat::Message,
+    ) -> Result<(BTreeMap<SignPk, Delivery>, bool)> {
         let me = self.keys.sign_pk();
-        let Ok((members, holders)) = self.node.with_space(space, |r| (r.members(), r.holders(&m.id))) else {
-            return Delivery::Local;
-        };
-        let others: Vec<SignPk> = members
-            .iter()
-            .filter(|(k, role)| k.sign_pk != me && *role != Role::Relay)
-            .map(|(k, _)| k.sign_pk)
+        let (audience, holders) = self.node.with_space(space, |r| {
+            let readers = r.original_readers(&m.id);
+            let audience = match self.continuation_people(r) {
+                Some(scope) => scope.audience(r, &m.id, me, readers),
+                None => readers.into_iter().filter(|pk| *pk != me).map(|pk| (pk, vec![pk])).collect(),
+            };
+            (audience, r.holders(&m.id))
+        })?;
+        let idx = view.index_of(&m.id).context("unknown message")?;
+        let privacy = self.private_reads.lock();
+        let by_person = audience
+            .into_iter()
+            .map(|(owner, devices)| {
+                let evidence = if devices.iter().any(|pk| privacy.read_by(space, pk, idx, view)) {
+                    Delivery::Read
+                } else if devices.iter().any(|pk| holders.contains(pk)) {
+                    Delivery::Delivered
+                } else {
+                    Delivery::Local
+                };
+                (owner, evidence)
+            })
             .collect();
-        let idx = view.index_of(&m.id).unwrap_or(usize::MAX);
-        if !others.is_empty() && others.iter().all(|o| view.has_read(o, idx)) {
-            Delivery::Read
-        } else if !others.is_empty() && others.iter().all(|o| holders.contains(o) || view.has_read(o, idx)) {
-            Delivery::Delivered
-        } else if !holders.is_empty() {
-            Delivery::Sent
-        } else {
-            Delivery::Local
+        Ok((by_person, !holders.is_empty()))
+    }
+
+    fn delivery(&self, space: &SpaceId, view: &ChatView, m: &mycel_kit_chat::Message) -> Delivery {
+        let Ok((people, sent)) = self.delivery_evidence(space, view, m) else { return Delivery::Local };
+        match people.values().min() {
+            Some(Delivery::Read) => Delivery::Read,
+            Some(Delivery::Delivered) => Delivery::Delivered,
+            _ if sent => Delivery::Sent,
+            _ => Delivery::Local,
         }
     }
 
+    pub fn message_delivery_details(&self, id: ConversationId, message: MessageId) -> Result<MessageDeliveryDetails> {
+        let hash = parse_hash(&message)?;
+        let (spaces, views) = self.timeline(&parse_space(&id)?)?;
+        let (s, i) = locate(&views, &hash).context("unknown message")?;
+        let space = spaces[s];
+        let view = &views[s];
+        let m = &view.messages[i];
+        anyhow::ensure!(
+            m.author == self.keys.sign_pk() && !self.hidden_messages.lock().contains(&(space, hash)),
+            "Delivery details are available for your own visible messages"
+        );
+        let (people, _) = self.delivery_evidence(&space, view, m)?;
+        let scope = self.node.with_space(&space, |r| self.continuation_people(r))?;
+        let mut recipients = people
+            .into_iter()
+            .map(|(pk, delivery)| RecipientDelivery {
+                name: self.name_with_fallback(&pk, scope.as_ref().and_then(|s| s.names.get(&pk))),
+                delivery,
+            })
+            .collect::<Vec<_>>();
+        recipients.sort_by_key(|r| r.name.to_lowercase());
+        Ok(MessageDeliveryDetails { recipients })
+    }
+
     pub fn conversations(&self) -> Vec<ConversationSummary> {
-        let mut out: Vec<ConversationSummary> =
-            self.logical_threads().iter().filter_map(|spaces| self.logical_summary(spaces).ok()).collect();
+        let mut out: Vec<ConversationSummary> = self
+            .logical_threads()
+            .iter()
+            .filter(|spaces| !spaces.first().is_some_and(|s| self.blocked_direct(s)))
+            .filter_map(|spaces| self.logical_summary(spaces).ok())
+            .collect();
         out.sort_by_key(|c| std::cmp::Reverse(c.last_message.as_ref().map_or(0, |m| m.sent_at)));
         out
     }
 
     pub fn conversation(&self, id: ConversationId) -> Result<ConversationSummary> {
-        self.logical_summary(&self.conversation_spaces(&parse_space(&id)?))
+        let space = parse_space(&id)?;
+        if self.blocked_direct(&space) {
+            bail!("This person is blocked");
+        }
+        self.logical_summary(&self.conversation_spaces(&space))
     }
 
     /// Every conversation this device lists (not spaces it only keeps for
@@ -1462,7 +1597,8 @@ impl Runtime {
     /// neither deleted nor hidden on this device.
     fn unread_in(&self, space: &SpaceId, view: &ChatView) -> u32 {
         let me = self.keys.sign_pk();
-        let start = view.read_upto.get(&me).map_or(0, |i| i + 1).min(view.messages.len());
+        let latest = view.read_upto.get(&me).copied().max(self.private_reads.lock().marker(space, view));
+        let start = latest.map_or(0, |i| i + 1).min(view.messages.len());
         let hidden = self.hidden_messages.lock();
         view.messages[start..]
             .iter()
@@ -1573,6 +1709,9 @@ impl Runtime {
     fn create_with(&self, title: Option<String>, keys: Vec<MemberKeys>) -> Result<ConversationSummary> {
         let title = title.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
         let direct = title.is_none() && keys.len() == 1;
+        if direct && self.blocked.lock().contains(&keys[0].sign_pk) {
+            bail!("Unblock this person to start a chat");
+        }
         let _creation_guard = direct.then(|| self.direct_chat_creation.lock());
         if direct && let Some(existing) = self.existing_direct_conversation(keys[0].sign_pk) {
             return Ok(existing);
@@ -1590,6 +1729,9 @@ impl Runtime {
             Ok(())
         })??;
         self.touch(space);
+        if let Err(error) = self.reconcile_keeper(space) {
+            eprintln!("mycel: automatic keeper invitation pending: {error:#}");
+        }
         self.emit(Event::ConversationAdded { conversation: space.to_string() });
         self.logical_summary(&self.conversation_spaces(&space))
     }
@@ -1660,6 +1802,9 @@ impl Runtime {
 
     /// A logical conversation's spaces and their current views.
     fn timeline(&self, space: &SpaceId) -> Result<(Vec<SpaceId>, Vec<Arc<ChatView>>)> {
+        if self.blocked_direct(space) {
+            bail!("This person is blocked");
+        }
         let spaces = self.conversation_spaces(space);
         let views = spaces.iter().map(|s| self.view(s)).collect::<Result<Vec<_>>>()?;
         Ok((spaces, views))
@@ -1704,6 +1849,52 @@ impl Runtime {
             .into_iter()
             .map(|(s, i)| self.message_view(&spaces[s], &views[s], &views[s].messages[i], &HashSet::new()))
             .collect())
+    }
+
+    /// Idempotent text handoff from a companion that may lose the phone's reply.
+    /// The account and exact request content are checked on every attempt.
+    pub fn send_text_once(
+        &self,
+        id: String,
+        body: String,
+        request_id: String,
+        expected_profile: String,
+    ) -> Result<(Hash32, bool)> {
+        anyhow::ensure!(
+            parse_pk(&expected_profile)? == self.keys.sign_pk(),
+            "This reply belongs to a different Mycel profile."
+        );
+        anyhow::ensure!(
+            request_id.len() == 36
+                && request_id
+                    .bytes()
+                    .enumerate()
+                    .all(|(i, b)| { if matches!(i, 8 | 13 | 18 | 23) { b == b'-' } else { b.is_ascii_hexdigit() } }),
+            "Invalid send request ID."
+        );
+        anyhow::ensure!(!body.trim().is_empty() && body.len() <= 4096, "Reply must be between 1 and 4096 bytes.");
+        let requested = parse_space(&id)?;
+        let fingerprint = Hash32::digest(
+            "mycel/v1/text-send-request",
+            &postcard::to_allocvec(&(self.keys.sign_pk(), requested, &body))?,
+        );
+        let slot = format!("text-send-v1/{}", request_id.to_ascii_lowercase());
+        let _serial = self.text_send_lock.lock();
+        if let Some((recorded, envelope)) = self.store.kv_decode::<(Hash32, Hash32)>(&slot)? {
+            anyhow::ensure!(fingerprint == recorded, "This send request already belongs to another reply.");
+            return Ok((envelope, false));
+        }
+        let space = self.posting_space(&requested);
+        self.require_member(&space)?;
+        self.store.check_writable()?;
+        let op = ChatOp::Text { body, reply_to: None, attachments: Vec::new() };
+        let (_, envelope) = self.node.with_space(&space, |r| {
+            r.append_with_commit(messages_feed(), op.encode(), |space, env| {
+                self.store.record_text_send(space, env, &slot, fingerprint).map_err(|e| format!("{e:#}"))
+            })
+        })??;
+        self.touch(space);
+        Ok((envelope.id(), true))
     }
 
     pub async fn send_message(
@@ -1917,8 +2108,12 @@ impl Runtime {
         path.starts_with(&root).then_some(path)
     }
 
-    pub async fn fetch_attachment(&self, blob: String) -> Result<String> {
-        let hash = parse_hash(&blob)?;
+    async fn download_attachment(
+        &self,
+        blob: String,
+        hash: Hash32,
+        mut paused: tokio::sync::watch::Receiver<bool>,
+    ) -> Result<String> {
         // find the attachment (and its key) in our conversations
         let mut found = None;
         for space in self.node.space_ids() {
@@ -1932,11 +2127,12 @@ impl Runtime {
         let (space, a) = found.context("unknown attachment")?;
         // Consent applies even to already-cached files. Do not require current
         // membership: accepted history remains available after leaving a chat.
-        if self.requests.lock().contains_key(&space)
+        if self.blocked_direct(&space)
+            || self.requests.lock().contains_key(&space)
             || self.arriving.lock().contains(&space)
             || self.hidden.lock().contains(&space)
         {
-            bail!("accept this message request before downloading attachments");
+            bail!("This conversation is unavailable for downloads");
         }
         let out = self.file_path(&a).context("no file path")?;
         if out.exists() {
@@ -1950,7 +2146,11 @@ impl Runtime {
         let job = if let Some(public) = a.chunked_mode() {
             // every node into the chunk store (from members, then from
             // whoever else holds it), then decrypt from there
-            self.node.fetch_file(space, hash, a.size, Some(SymKey(a.key)), progress.clone()).await?;
+            tokio::select! {
+                biased;
+                _ = paused.wait_for(|v| *v) => bail!("Download paused"),
+                result = self.node.fetch_file(space, hash, a.size, Some(SymKey(a.key)), progress.clone()) => result?,
+            };
             mycel_net::ensure_free_space(&self.data_dir, a.size)?;
             tokio::fs::create_dir_all(&dir).await?;
             if public {
@@ -1961,7 +2161,11 @@ impl Runtime {
             tokio::task::spawn_blocking(move || crate::files::open_chunked(&store, &hash, &key, size, &tmp))
         } else {
             // the older format: one blob, held by the conversation's members
-            let blob_path = self.node.fetch_blob_with_progress(space, hash, progress.clone()).await?;
+            let blob_path = tokio::select! {
+                biased;
+                _ = paused.wait_for(|v| *v) => bail!("Download paused"),
+                result = self.node.fetch_blob_with_progress(space, hash, progress.clone()) => result?,
+            };
             let sealed = tokio::fs::metadata(&blob_path).await?.len();
             mycel_net::ensure_free_space(&self.data_dir, sealed)?;
             tokio::fs::create_dir_all(&dir).await?;
@@ -1977,7 +2181,14 @@ impl Runtime {
             let _ = tokio::fs::remove_file(&tmp).await;
             return Err(e);
         }
-        tokio::fs::rename(&tmp, &out).await?;
+        if *paused.borrow() {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            bail!("Download paused");
+        }
+        if let Err(e) = tokio::fs::rename(&tmp, &out).await {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            return Err(e.into());
+        }
         quarantine(&out);
         self.emit(Event::BlobReady { blob });
         self.emit(Event::ConversationUpdated { conversation: space.to_string() });
@@ -2063,6 +2274,9 @@ impl Runtime {
     }
 
     fn mark_space_read(&self, space: &SpaceId) -> Result<()> {
+        if self.blocked_direct(space) {
+            return Ok(());
+        }
         // No read receipts for message requests: the sender learns nothing
         // until we accept.
         if self.requests.lock().contains_key(space) || self.arriving.lock().contains(space) {
@@ -2073,14 +2287,27 @@ impl Runtime {
         let Some((idx, last)) = view.messages.iter().enumerate().rev().find(|(_, m)| m.author != me) else {
             return Ok(());
         };
-        if view.has_read(&me, idx) || !self.my_role(space).is_some_and(Role::can_write) {
+        let mut privacy = self.private_reads.lock();
+        if view.explicit_receipts.get(&me).is_some_and(|index| *index >= idx)
+            || privacy.marker(space, &view).is_some_and(|i| i >= idx)
+        {
             return Ok(());
         }
+        if !privacy.prefs.read_receipts || !self.my_role(space).is_some_and(Role::can_write) {
+            privacy.advance(&self.store, space, last.id)?;
+            drop(privacy);
+            self.emit(Event::ConversationUpdated { conversation: space.to_string() });
+            return Ok(());
+        }
+        drop(privacy);
         self.post(*space, ChatOp::Receipt { up_to: last.id })?;
         Ok(())
     }
 
     pub fn set_typing(&self, id: ConversationId) -> Result<()> {
+        if !self.private_reads.lock().prefs.typing {
+            return Ok(());
+        }
         let space = self.posting_space(&parse_space(&id)?);
         self.require_member(&space)?;
         self.node.send_ephemeral(space, ChatSignal::Typing.encode())
@@ -2140,9 +2367,7 @@ impl Runtime {
             bail!("only admins can do that");
         }
         for space in spaces {
-            self.node
-                .with_space(&space, |r| (!r.is_member(&k.sign_pk)).then(|| r.add_member(k.clone(), Role::Relay)))?
-                .transpose()?;
+            self.manual_keeper(space, k.clone())?;
             self.touch(space);
         }
         Ok(())
@@ -2208,10 +2433,20 @@ impl Runtime {
     /// Accept a message request: the inviter becomes a contact (with the name
     /// they announced) and we introduce ourselves.
     pub fn accept_request(&self, id: ConversationId) -> Result<ConversationSummary> {
+        self.allow_request(id, true)
+    }
+
+    /// Allow replies without saving the sender. Link-only clients add a
+    /// contact separately, when the user opens and confirms a signed invite.
+    pub fn allow_request(&self, id: ConversationId, save_contact: bool) -> Result<ConversationSummary> {
+        self.allow_request_if_present(id, save_contact)?.context("not a message request")
+    }
+
+    fn allow_request_if_present(&self, id: ConversationId, save_contact: bool) -> Result<Option<ConversationSummary>> {
         let space = parse_space(&id)?;
         let inviter = {
             let mut requests = self.requests.lock();
-            let inviter = *requests.get(&space).context("not a message request")?;
+            let Some(inviter) = requests.get(&space).copied() else { return Ok(None) };
             let list: Vec<_> = requests.iter().filter(|(s, _)| **s != space).map(|(s, p)| (*s, *p)).collect();
             self.store.kv_batch_durable(vec![("requests".into(), Some(postcard::to_allocvec(&list)?))])?;
             requests.remove(&space);
@@ -2220,7 +2455,8 @@ impl Runtime {
         let keys = self
             .node
             .with_space(&space, |r| r.members().into_iter().find(|(k, _)| k.sign_pk == inviter).map(|(k, _)| k))?;
-        if let Some(keys) = keys
+        if save_contact
+            && let Some(keys) = keys
             && !self.contacts.lock().contains_key(&inviter)
         {
             self.remember(keys, String::new())?;
@@ -2232,7 +2468,7 @@ impl Runtime {
             self.post(space, ChatOp::Profile { name })?;
         }
         self.emit(Event::ConversationUpdated { conversation: id.clone() });
-        self.logical_summary(&self.conversation_spaces(&space))
+        self.logical_summary(&self.conversation_spaces(&space)).map(Some)
     }
 
     /// Decline a message request (leave it), optionally blocking the inviter.
@@ -2303,6 +2539,7 @@ impl Runtime {
             // removed one by the time this event is handled.
         }
         self.arriving.lock().remove(&space);
+        let _ = self.admit_linked_request(space);
         self.emit(Event::ConversationAdded { conversation: space.to_string() });
     }
 
@@ -2340,6 +2577,9 @@ impl Runtime {
 
     /// Whom a call in this conversation rings: everyone else in it.
     fn call_members(&self, space: &SpaceId) -> Result<Vec<SignPk>> {
+        if self.blocked_direct(space) {
+            bail!("Unblock this person before calling");
+        }
         if self.keeper {
             bail!("keepers don't make calls");
         }
@@ -2474,6 +2714,9 @@ impl Runtime {
     /// id, or `None` once it's declined, gone or no longer active.
     pub fn alert_route(&self, target: &str) -> Option<ConversationId> {
         let space = parse_space(target).ok()?;
+        if self.blocked_direct(&space) {
+            return None;
+        }
         if self.hidden.lock().contains(&space) || self.arriving.lock().contains(&space) {
             return None;
         }
@@ -2543,6 +2786,9 @@ impl Runtime {
     /// unread) over cached views, no names or members. `None` once declined
     /// or while still arriving.
     fn alert_snapshot(&self, spaces: &[SpaceId]) -> Option<AlertSnapshot> {
+        if spaces.first().is_some_and(|s| self.blocked_direct(s)) {
+            return None;
+        }
         let canonical = &spaces[0];
         if self.hidden.lock().contains(canonical) || self.arriving.lock().contains(canonical) {
             return None;
@@ -2648,6 +2894,11 @@ async fn upkeep(rt: Weak<Runtime>) {
     loop {
         {
             let Some(rt) = rt.upgrade() else { return };
+            for space in rt.node.space_ids() {
+                if let Err(error) = rt.reconcile_keeper(space) {
+                    eprintln!("mycel: automatic keeper update pending: {error:#}");
+                }
+            }
             rt.offer_relay_candidates();
             let mut nodes = rt.node.dht_nodes().await;
             nodes.truncate(DHT_NODES_KEPT);
@@ -2674,6 +2925,7 @@ async fn bridge(rt: Weak<Runtime>, mut rx: broadcast::Receiver<NetEvent>) {
         match ev {
             NetEvent::SpaceChanged { space } => {
                 rt.invalidate(&space);
+                let _ = rt.admit_linked_request(space);
                 let _ = rt.view(&space);
                 rt.emit(Event::ConversationUpdated { conversation: space.to_string() });
             }

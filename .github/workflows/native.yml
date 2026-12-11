@@ -1,0 +1,75 @@
+name: Native messenger
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "apps/apple/**"
+      - "apps/android/**"
+      - "apps/linux/**"
+      - "apps/artwork/**"
+      - "crates/**"
+      - "Cargo*"
+      - "scripts/package-native-*.sh"
+      - "services/**"
+      - ".github/workflows/native.yml"
+permissions:
+  contents: read
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false}
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev libssl-dev dpkg-dev python3-venv
+      - run: python3 -m py_compile apps/linux/mycel-gtk apps/linux/mycel_media.py
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/wake-env"
+          "$RUNNER_TEMP/wake-env/bin/pip" install --require-hashes -r services/wake/requirements.lock
+          "$RUNNER_TEMP/wake-env/bin/python" -m unittest discover -s services/wake
+      - run: cargo test --locked -p mycel-native --lib
+      - run: cargo test --locked -p mycel-node --test delivery_durability --test device_link --test keeper_preferences --test recovery --test send_text_once
+      - run: cargo test --locked -p mycel-node --lib return_tests
+      - run: scripts/package-native-linux.sh
+      - run: cd dist-release/native && sha256sum *.deb > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: native-linux
+          path: dist-release/native/
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false}
+      - run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36"
+          rustup target add aarch64-linux-android
+          cargo install --locked cargo-ndk --version 4.1.2
+          echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+      - run: apps/host/src-tauri/gen/android/gradlew -p apps/android assembleDebug bundleRelease
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: native-android-candidates
+          path: |
+            apps/android/app/build/outputs/apk/debug/*.apk
+            apps/android/app/build/outputs/bundle/release/*.aab
+  apple:
+    runs-on: macos-26
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix: {platform: [mac, ios]}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false}
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin aarch64-apple-ios
+      - run: scripts/package-native-apple.sh "${{ matrix.platform }}"
+      - run: ditto -c -k --keepParent "dist-release/native/Mycel-${{ matrix.platform }}.xcarchive" "dist-release/native/archive.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: native-${{ matrix.platform }}-unsigned-archive
+          path: dist-release/native/archive.zip

@@ -49,7 +49,7 @@ function routeDemo(figure) {
   const mesh = node('path',{class:'world-grid'},scene);
   const land = node('path',{class:'world-coast'},scene);
   const route = node('path',{class:'world-route'},scene);
-  const pins = Array.from({length:3}, () => node('circle',{class:'world-pin',r:3.3},scene));
+  const pins = Array.from({length:3}, (_, i) => node('circle',{class:i === 1 ? 'world-pin relay' : 'world-pin',r:3.3},scene));
   const halo = node('circle',{class:'world-halo'},scene);
   const cargo = node('g',{class:'world-cargo'},scene);
   node('path',{class:'cargo-chat',d:'M-6-5H6Q8-5 8-3V3Q8 5 6 5H0L-4 8V5H-6Q-8 5-8 3V-3Q-8-5-6-5Z'},cargo);

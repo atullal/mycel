@@ -98,14 +98,22 @@ static WEB: LazyLock<Web> = LazyLock::new(Web::default);
 /// camera, so there's nothing to push to.)
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
 pub fn push(frame: EncodedFrame, number: Option<u64>) -> Option<Targets> {
-    let sink = WEB.sink.lock().clone()?;
+    submit_frame(frame, number).then(targets)
+}
+
+/// Submit a platform-encoded picture without consuming pending encoder feedback.
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+pub fn submit_frame(frame: EncodedFrame, number: Option<u64>) -> bool {
+    let Some(sink) = WEB.sink.lock().clone() else {
+        return false;
+    };
     // The web view's own count, so a frame it encoded but never delivered
     // shows as a gap; else in order of arrival.
     let number = number.unwrap_or_else(|| WEB.next_frame.fetch_add(1, Ordering::Relaxed));
     let (width, height) = (frame.width as u32, frame.height as u32);
     let capture_us = if frame.capture_us == 0 { wall_us() } else { frame.capture_us };
     sink(Picture { width, height, capture_us, buf: PixelBuffer { frame: Arc::new(frame), number } });
-    Some(targets())
+    true
 }
 
 /// The camera is on (a call wants our video): the web view should capture.

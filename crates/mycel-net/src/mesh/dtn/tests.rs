@@ -654,10 +654,8 @@ fn room_aware_gradient_prefers_room() {
 
 /// Summaries say what changed, when it changed: everything at first
 /// contact, then only bundles taken since, nothing while nothing changes,
-/// everything held every `SUMMARY_FULL`. With the internet gradient,
-/// destination predictabilities travel only in full summaries (for
-/// PRoPHET's transitivity); deltas carry the internet's (at 2,000 devices,
-/// 64 predictabilities to every neighbour every 10 s were 8 kB/s per device).
+/// everything held every `SUMMARY_FULL`. Under `Gradient::Internet`, neither
+/// full nor delta summaries broadcast encountered peer keys.
 #[test]
 fn summaries_say_what_changed_and_only_what_the_gradient_uses() {
     let mut c = Carrier::new(key(0), DtnConfig::default());
@@ -668,10 +666,13 @@ fn summaries_say_what_changed_and_only_what_the_gradient_uses() {
     let s = c.summaries(0, &nb);
     assert_eq!(s.len(), 1);
     assert!(s[0].1.full);
-    assert_eq!(s[0].1.preds.len(), 5, "a full summary: destinations too");
+    assert!(s[0].1.preds.is_empty(), "Gradient::Internet must not broadcast encountered keys: {:?}", s[0].1.preds);
     assert!(c.summaries(5_000, &nb).is_empty(), "nothing changed, nothing to say");
     c.encounter(key(6), 5_000);
-    assert!(c.summaries(5_000, &nb).is_empty(), "a destination's predictability waits for the next full summary");
+    assert!(
+        c.summaries(5_000, &nb).is_empty(),
+        "encountering another peer triggers no summary under Gradient::Internet"
+    );
     let (x, y) = (bundle(key(0), key(5), 1, 3_600_000), bundle(key(0), key(6), 2, 3_600_000));
     c.originate(x.clone(), 5_000).unwrap();
     let s = c.summaries(5_000, &nb);
@@ -692,6 +693,29 @@ fn summaries_say_what_changed_and_only_what_the_gradient_uses() {
     assert_eq!(d.nb_has[&key(0)].len(), 2);
     d.on_summary(key(0), Summary { full: true, ids: vec![y.id], ..Summary::default() }, 2, |_| true);
     assert_eq!(d.nb_has[&key(0)].len(), 1);
+}
+
+#[test]
+fn internet_gradient_full_summary_does_not_broadcast_encounters() {
+    let nb = key(9);
+    let mut c = Carrier::new(key(0), DtnConfig::default());
+    c.set_internet(true);
+    for p in 1..=5 {
+        c.encounter(key(p), 0);
+    }
+    c.on_summary(nb, Summary { full: true, wants: vec![key(2)], ..Summary::default() }, 0, |_| true);
+    let s = c.summaries(0, &[nb]);
+    assert_eq!(s.len(), 1);
+    assert!(s[0].1.full);
+    let keys: Vec<SignPk> = s[0].1.preds.iter().map(|(k, _)| *k).collect();
+    assert_eq!(keys, vec![INTERNET, key(2)]);
+
+    let mut dest = Carrier::new(key(0), DtnConfig { gradient: Gradient::Destination, ..DtnConfig::default() });
+    for p in 1..=5 {
+        dest.encounter(key(p), 0);
+    }
+    let s_dest = dest.summaries(0, &[nb]);
+    assert_eq!(s_dest[0].1.preds.len(), 5);
 }
 
 /// With the internet gradient, a carrier holding a bundle the internet
@@ -754,4 +778,89 @@ fn a_doubted_route_gets_one_share_of_our_bundle() {
             assert!(!w.nodes[s].holds(&x.id), "custody moved whole");
         }
     }
+}
+
+#[test]
+fn recipient_refuses_expired_and_oversize_both_before_and_after_transfer() {
+    let (src, dst) = (key(1), key(2));
+    let mut receiver = Carrier::new(dst, DtnConfig { carry: false, max_bundle: 1000, ..Default::default() });
+    let expired = bundle(src, dst, 1, 500);
+    assert_eq!(receiver.offered(src, &Offer::of(&expired, 1), 500, |_| true), Answer::Refuse("expired"));
+    assert!(matches!(receiver.accept(src, expired, 1, 500, |_| true), Accepted::Refused("expired")));
+    let mut big = bundle(src, dst, 2, 5000);
+    big.payload = Bytes::from(vec![0; 1001]);
+    assert_eq!(receiver.offered(src, &Offer::of(&big, 1), 10, |_| true), Answer::Refuse("too big"));
+    assert!(matches!(receiver.accept(src, big, 1, 10, |_| true), Accepted::Refused("too big")));
+}
+
+#[test]
+fn opting_out_clears_transit_from_disk_and_keeps_own_messages() {
+    let dir = std::env::temp_dir().join(format!("mycel-carrier-consent-{}", mycel_crypto::random_u64()));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("custody.redb");
+    let (src, me, dst) = (key(1), key(2), key(3));
+    let mut c = Carrier::new(me, DtnConfig { carry: false, ..Default::default() });
+    c.open_custody(&path, 0, 0).unwrap();
+    assert!(!c.participation().enabled);
+    assert!(c.participation().available);
+    let transit = bundle(src, dst, 1, 30000);
+    assert_eq!(c.offered(src, &Offer::of(&transit, 1), 1, |_| true), Answer::Refuse("not carrying"));
+    c.set_participation(true).unwrap();
+    let transit_id = transit.id;
+    assert!(matches!(c.accept(src, transit, 1, 1, |_| true), Accepted::Stored));
+    let own = bundle(me, dst, 2, 30000);
+    let own_id = own.id;
+    c.originate(own, 1).unwrap();
+    assert_eq!(c.participation().held_bytes, 1000);
+    assert_eq!(c.participation().held_bundles, 1);
+    c.set_participation(false).unwrap();
+    assert!(!c.holds(&transit_id));
+    assert!(c.holds(&own_id));
+    assert_eq!(c.participation().held_bytes, 0);
+    drop(c);
+    let mut c = Carrier::new(me, DtnConfig::default());
+    c.open_custody(&path, 0, 5).unwrap();
+    assert!(!c.holds(&transit_id));
+    drop(c);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn reboot_after_expiry_discards_only_the_expired_signed_custody() {
+    let keys = mycel_crypto::DeviceKeys::generate();
+    let (src, me, dst) = (keys.sign_pk(), key(5), key(6));
+    let before = crate::mesh::wall_ms().saturating_sub(1000);
+    let dir = std::env::temp_dir().join(format!("mycel-expired-custody-{}", mycel_crypto::random_u64()));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("custody.redb");
+    let mut carrier = Carrier::new(me, Default::default());
+    carrier.open_custody(&path, 0, before).unwrap();
+    let make = |lt: u64| {
+        let payload = Bytes::from(format!("sealed-{lt}"));
+        let id = crate::mesh::bundle_id(&src, &dst, &payload);
+        Bundle {
+            id,
+            src,
+            dst,
+            created: before,
+            lifetime: lt,
+            payload,
+            sig: keys.sign(crate::mesh::BUNDLE_CTX, &[&id.0, &before.to_be_bytes(), &lt.to_be_bytes()]),
+        }
+    };
+    let expired = make(100);
+    let valid = make(90000);
+    let (expired_id, valid_id) = (expired.id, valid.id);
+    assert!(matches!(carrier.accept(src, expired, 1, 1, crate::mesh::verify_bundle_signature), Accepted::Stored));
+    assert!(matches!(carrier.accept(src, valid, 1, 1, crate::mesh::verify_bundle_signature), Accepted::Stored));
+    carrier.add_receipt(Receipt { id: valid_id, dst: src, sig: Sig([0; 64]) });
+    assert!(carrier.holds(&valid_id), "a source cannot acknowledge its destination's handoff");
+    drop(carrier);
+    let mut restored = Carrier::new(me, Default::default());
+    restored.open_custody(&path, 0, crate::mesh::wall_ms()).unwrap();
+    assert!(!restored.holds(&expired_id));
+    assert!(restored.holds(&valid_id));
+    assert!(restored.participation().available);
+    drop(restored);
+    std::fs::remove_dir_all(&dir).unwrap();
 }

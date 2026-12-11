@@ -1392,7 +1392,7 @@ fn security_verified_cache_binds_every_signed_field() {
         let neighbour = key(2);
         router.set_direct(neighbour, true, 0);
         router.hop_up(neighbour, 0);
-        let mut ann = sign_announce(&owner, Origination { seq: WALL, flags: 0, scope: 8, uplink: 0 }, "original");
+        let mut ann = sign_announce(&owner, Origination { seq: WALL, flags: 0, scope: 8, uplink: 0 });
         ann.cost = INFINITY;
         router.on_announce(neighbour, ann.clone(), 0, WALL, verify_announce);
         // relayed: one hop (hops and cost aren't signed)
@@ -1410,7 +1410,7 @@ fn security_verified_cache_binds_every_signed_field() {
         assert!(!verify_announce(&ann));
         let origin = ann.origin;
         router.on_announce(neighbour, ann, 1, WALL, verify_announce);
-        assert!(router.origin_name(&origin).is_none(), "field {field} bypassed verification");
+        assert!(!router.origins.contains_key(&origin), "field {field} bypassed verification");
         assert_eq!(router.stats().announcements_forged, 1);
     }
 }
@@ -1423,14 +1423,14 @@ fn security_verified_cache_allows_forwarded_hops_and_cost() {
     let neighbour = key(2);
     router.set_direct(neighbour, true, 0);
     router.hop_up(neighbour, 0);
-    let mut ann = sign_announce(&owner, Origination { seq: WALL, flags: 0, scope: 8, uplink: 0 }, "original");
+    let mut ann = sign_announce(&owner, Origination { seq: WALL, flags: 0, scope: 8, uplink: 0 });
     ann.cost = INFINITY;
     router.on_announce(neighbour, ann.clone(), 0, WALL, verify_announce);
     ann.cost = 123;
     ann.hops = 2;
     assert!(verify_announce(&ann));
     router.on_announce(neighbour, ann, 1, WALL, |_| panic!("same signed announcement reverified"));
-    assert_eq!(router.origin_name(&owner.sign_pk()).as_deref(), Some("original"));
+    assert!(router.origins.contains_key(&owner.sign_pk()));
 }
 
 #[test]
@@ -1443,12 +1443,90 @@ fn security_verified_cache_stays_bounded_and_can_be_disabled() {
         router.set_direct(neighbour, true, 0);
         router.hop_up(neighbour, 0);
         for i in 0..5 {
-            let mut ann =
-                sign_announce(&owner, Origination { seq: WALL + i, flags: 0, scope: 8, uplink: 0 }, "original");
+            let mut ann = sign_announce(&owner, Origination { seq: WALL + i, flags: 0, scope: 8, uplink: 0 });
             ann.hops = 1;
             ann.cost = 100;
             router.on_announce(neighbour, ann, i, WALL, verify_announce);
             assert!(router.verified.len() <= limit);
         }
     }
+}
+
+#[test]
+fn coarse_seq_hides_subminute_clock_and_stays_monotonic() {
+    let cfg = Config { seed: 42, ..Config::default() };
+    let mut a = Router::new(key(1), cfg.clone());
+    let mut b = Router::new(key(1), cfg);
+    let base = WALL - (WALL % SEQ_BUCKET_MS);
+    let s_a = a.next_announce(base + 1_234).seq;
+    let s_b = b.next_announce(base + 19_999).seq;
+    // With the same phase and walls inside the same shifted bucket, seqs are equal.
+    assert_eq!(s_a, s_b);
+    assert_eq!(s_a % SEQ_BUCKET_MS, 0);
+
+    // Strictly monotonic within the same bucket and across bucket rollovers.
+    let mut prev = s_a;
+    for step in [1, 2, 100, SEQ_BUCKET_MS / 2, SEQ_BUCKET_MS, SEQ_BUCKET_MS * 2 + 17] {
+        let next = a.next_announce(base + 1_234 + step).seq;
+        assert!(next > prev, "seq did not increase monotonically: {prev} -> {next}");
+        prev = next;
+    }
+}
+
+#[test]
+fn restart_mid_bucket_recovers_routes_via_self_seqreq_and_clamps_hostile_seqreq() {
+    // 0 -- 1 -- 2 line: restart node 0 mid-bucket with a fresh boot seed whose
+    // random phase could land one bucket below its prior boot's newest seq.
+    let mut net = Net::new(3, |i| Config {
+        announce_every: 16_000,
+        seed: if i == 0 { 101 } else { i as u64 + 1 },
+        ..Config::default()
+    });
+    net.link(0, 1);
+    net.link(1, 2);
+    assert!(net.until(2_000, |n| n.has_route(2, 0)).is_some());
+    net.run(500);
+    let old_newest = net.nodes[1].origins[&key(1)].newest;
+
+    // Hostile neighbour asks node 0 to jump to u64::MAX: must stay clamped within
+    // coarse + SEQ_CATCHUP_SLACK_MS and never exceed receiver skew bounds.
+    let mut victim = Router::new(key(1), Config { seed: 202, ..Config::default() });
+    victim.set_direct(key(2), true, 0);
+    victim.hop_up(key(2), 0);
+    victim.on_seqreq(key(2), SeqReq { origin: key(1), seq: u64::MAX, hops: 1 }, 0);
+    let clamped = victim.next_announce(WALL + net.now).seq;
+    assert!(clamped <= WALL + net.now + SEQ_UPPER_SKEW_MS);
+
+    // Simulate Boot 1 having had a higher per-boot phase (one bucket higher than
+    // wall's floor) plus forced increments, then restarting with `seq = 0`.
+    let target_newest = ((WALL + net.now) / SEQ_BUCKET_MS + 1) * SEQ_BUCKET_MS + 5;
+    let target_newest = target_newest.max(old_newest + 5);
+    let mut rebooted = Router::new(key(1), Config { announce_every: 16_000, seed: 9_999, ..Config::default() });
+    rebooted.set_direct(key(2), true, net.now);
+    rebooted.hop_up(key(2), net.now);
+    net.nodes[0] = rebooted;
+    net.nodes[1].origins.get_mut(&key(1)).unwrap().newest = target_newest;
+    net.nodes[2].origins.get_mut(&key(1)).unwrap().newest = target_newest;
+
+    // Trigger node 0's first announcement; neighbour 1 sends self-SeqReq and
+    // node 0 recovers a fresh seq > target_newest within FORCED_GAP.
+    net.nodes[0].next_announce = net.now;
+    net.run(1_000);
+    assert!(net.nodes[1].origins[&key(1)].newest > target_newest);
+    assert!(net.nodes[2].origins[&key(1)].newest > target_newest);
+    assert!(net.has_route(2, 0));
+}
+
+#[test]
+fn multi_hop_route_up_and_wire_announcements_emit_no_names() {
+    use crate::mesh::wire::sign_announce;
+    let owner = mycel_crypto::DeviceKeys::generate();
+    let mut net = Net::new(3, |i| Config { announce_every: 500, seed: i as u64 + 1, ..Config::default() });
+    net.link(0, 1);
+    net.link(1, 2);
+    assert!(net.until(2_000, |n| n.has_route(2, 0)).is_some());
+    assert!(net.nodes[2].origins[&key(1)].latest.name.is_empty());
+    let o = net.nodes[0].next_announce(WALL);
+    let signed = sign_announce(&owner, o);
+    assert!(signed.name.is_empty());
 }

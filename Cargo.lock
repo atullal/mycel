@@ -3345,9 +3345,9 @@ dependencies = [
 
 [[package]]
 name = "libc"
-version = "0.2.190"
+version = "0.2.189"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ce5d3ddc6d3fa000eb1536d85e147bfe31aacaba692ed6a876f95cb7c855be78"
+checksum = "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2"
 
 [[package]]
 name = "libdbus-sys"
@@ -3701,8 +3701,10 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "tauri-plugin-fs",
  "tauri-plugin-notification",
  "tauri-plugin-opener",
+ "tempfile",
  "tokio",
  "webkit2gtk",
  "windows-sys 0.61.2",
@@ -3784,6 +3786,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "mycel-native"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "hex",
+ "jni 0.21.1",
+ "mycel-crypto",
+ "mycel-link-ble",
+ "mycel-node",
+ "ndk-context",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "webpki-roots",
+]
+
+[[package]]
 name = "mycel-net"
 version = "0.1.0"
 dependencies = [
@@ -3805,6 +3827,7 @@ dependencies = [
  "noq-udp",
  "parking_lot",
  "postcard",
+ "redb",
  "serde",
  "serde_json",
  "tokio",
@@ -3840,8 +3863,10 @@ dependencies = [
  "security-framework-sys",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "xattr",
+ "zeroize",
  "zip",
 ]
 

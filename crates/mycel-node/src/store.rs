@@ -5,20 +5,23 @@
 //! so syncing thousands of envelopes doesn't fsync thousands of times.
 //! Everything else (documents, feeds, keys) is derived from these inputs.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
-use mycel_crypto::Hash32;
-use mycel_sync::{Envelope, Store};
+use mycel_crypto::{Hash32, SignPk};
+use mycel_sync::{Envelope, Replica, Store};
 use mycel_trust::{SignedOp, SpaceId};
 use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
 
 const OPS: TableDefinition<&[u8], &[u8]> = TableDefinition::new("ops");
 const ENVS: TableDefinition<&[u8], &[u8]> = TableDefinition::new("envelopes");
+// Keys are fixed-width space | envelope | peer. Old databases acquire this
+// empty table on first open and learn evidence as their peers sync again.
+const HOLDERS: TableDefinition<&[u8], u8> = TableDefinition::new("delivery_holders");
 const KV: TableDefinition<&str, &[u8]> = TableDefinition::new("kv");
 /// Stored records that couldn't be decoded, kept byte for byte under
 /// `<table>/<key>` so one bad row neither blocks startup nor is deleted.
@@ -34,13 +37,17 @@ const RETRY_MAX: Duration = Duration::from_secs(30);
 enum Write {
     Op(Vec<u8>, Vec<u8>),
     Env(Vec<u8>, Vec<u8>),
+    Holders(SpaceId, SignPk, Vec<Hash32>),
     Kv(String, Option<Vec<u8>>),
+    Unique(String, Vec<u8>),
 }
 
 impl Write {
     fn size(&self) -> usize {
         match self {
             Write::Op(k, v) | Write::Env(k, v) => k.len() + v.len(),
+            Write::Unique(k, v) => k.len() + v.len(),
+            Write::Holders(_, _, ids) => 64 + ids.len() * 32,
             Write::Kv(k, v) => k.len() + v.as_ref().map_or(0, Vec::len),
         }
     }
@@ -61,6 +68,8 @@ struct Pending {
     /// Synced records not buffered because saving was failing and the buffer
     /// was full. Their replicas still hold them, and peers resend them.
     dropped: u64,
+    /// Replicas with in-memory records that could not be queued during disk failure.
+    incomplete: HashSet<SpaceId>,
 }
 
 type Listener = Arc<dyn Fn() + Send + Sync>;
@@ -134,6 +143,7 @@ fn commit(db: &Database, batch: &[Write]) -> Result<()> {
         let mut ops = txn.open_table(OPS)?;
         let mut envs = txn.open_table(ENVS)?;
         let mut kv = txn.open_table(KV)?;
+        let mut holders = txn.open_table(HOLDERS)?;
         for w in batch {
             match w {
                 Write::Op(k, v) => {
@@ -141,6 +151,18 @@ fn commit(db: &Database, batch: &[Write]) -> Result<()> {
                 }
                 Write::Env(k, v) => {
                     envs.insert(k.as_slice(), v.as_slice())?;
+                }
+                Write::Holders(space, peer, ids) => {
+                    let mut key = [0_u8; 96];
+                    key[..32].copy_from_slice(&space.0);
+                    key[64..].copy_from_slice(&peer.0);
+                    for id in ids {
+                        key[32..64].copy_from_slice(&id.0);
+                        holders.insert(&key[..], 1)?;
+                    }
+                }
+                Write::Unique(k, v) => {
+                    anyhow::ensure!(kv.insert(k.as_str(), v.as_slice())?.is_none(), "send request already recorded");
                 }
                 Write::Kv(k, Some(v)) => {
                     kv.insert(k.as_str(), v.as_slice())?;
@@ -336,6 +358,11 @@ impl DbStore {
             // its replica and peers send it again; local changes are refused
             // up front while failing (`check_writable`).
             if pending.error.is_some() && pending.bytes + w.size() > limit {
+                if let Write::Op(key, _) | Write::Env(key, _) = &w
+                    && let Some(space) = key.get(..32).and_then(|b| b.try_into().ok()).map(Hash32)
+                {
+                    pending.incomplete.insert(space);
+                }
                 pending.dropped += 1;
                 return;
             }
@@ -404,12 +431,52 @@ impl DbStore {
         })
     }
 
+    pub(crate) fn record_text_send(
+        &self,
+        space: &SpaceId,
+        env: &Envelope,
+        slot: &str,
+        fingerprint: Hash32,
+    ) -> Result<()> {
+        let id = env.id();
+        let writes = vec![
+            Write::Unique(slot.to_owned(), postcard::to_allocvec(&(fingerprint, id))?),
+            Write::Env(key(space, &id), postcard::to_allocvec(env)?),
+        ];
+        commit_pending(&self.shared, writes, false)
+    }
+
+    pub(crate) fn kv_put_durable(&self, k: &str, value: Vec<u8>) -> Result<()> {
+        commit_pending(&self.shared, vec![Write::Kv(k.to_owned(), Some(value))], false)
+    }
+
     pub fn kv_put(&self, k: &str, v: Vec<u8>) {
         self.enqueue(Write::Kv(k.to_string(), Some(v)));
     }
 
     pub fn kv_delete(&self, k: &str) {
         self.enqueue(Write::Kv(k.to_string(), None));
+    }
+
+    pub(crate) fn validate_snapshot(path: &Path) -> Result<()> {
+        let mut db = Database::open(path).context("open backup database")?;
+        anyhow::ensure!(db.check_integrity()?, "backup database did not pass integrity checks");
+        let read = db.begin_read()?;
+        read.open_table(OPS)?;
+        read.open_table(ENVS)?;
+        read.open_table(KV)?;
+        Ok(())
+    }
+
+    /// A byte-identical copy at a committed transaction boundary. All production
+    /// writers, quarantine and database reopen take the same commit gate.
+    pub(crate) fn snapshot_to(&self, destination: &mut std::fs::File) -> Result<()> {
+        self.flush()?;
+        let _gate = self.shared.commit_gate.lock().unwrap();
+        self.shared.with_db(|_| {
+            std::io::copy(&mut std::fs::File::open(&self.shared.path)?, destination)?;
+            Ok(())
+        })
     }
 
     /// Every stored space: (genesis + other ops, envelopes), and how many
@@ -479,6 +546,66 @@ impl Drop for DbStore {
 }
 
 impl Store for DbStore {
+    fn flush(&self) -> std::result::Result<(), String> {
+        DbStore::flush(self).map_err(|e| format!("{e:#}"))
+    }
+
+    fn flush_replica(&self, replica: &Replica) -> std::result::Result<(), String> {
+        let space = replica.space_id();
+        // Ordinary inventories need only the commit barrier. After disk pressure
+        // dropped records, repair this space under its replica lock before it can
+        // advertise or depend on those records. Rewriting by content ID is safe.
+        self.flush().map_err(|e| format!("{e:#}"))?;
+        if self.shared.pending.lock().unwrap().incomplete.contains(&space) {
+            for id in replica.op_ids() {
+                if let Some(op) = replica.op(&id) {
+                    self.put_op(&space, op);
+                    self.check_writable().map_err(|e| format!("{e:#}"))?;
+                }
+            }
+            for id in replica.envelope_ids() {
+                if let Some(env) = replica.envelope(&id) {
+                    self.put_envelope(&space, env);
+                    self.check_writable().map_err(|e| format!("{e:#}"))?;
+                }
+            }
+            self.flush().map_err(|e| format!("{e:#}"))?;
+            self.shared.pending.lock().unwrap().incomplete.remove(&space);
+        }
+        Ok(())
+    }
+
+    fn put_local_envelope(&self, space: &SpaceId, env: &Envelope) -> std::result::Result<(), String> {
+        let write = Write::Env(key(space, &env.id()), postcard::to_allocvec(env).expect("encodes"));
+        commit_pending(&self.shared, vec![write], false).map_err(|e| format!("{e:#}"))
+    }
+
+    fn put_holders(&self, space: &SpaceId, peer: SignPk, ids: &[Hash32]) -> std::result::Result<(), String> {
+        commit_pending(&self.shared, vec![Write::Holders(*space, peer, ids.to_vec())], false)
+            .map_err(|e| format!("{e:#}"))
+    }
+
+    fn load_holders(&self, space: &SpaceId) -> std::result::Result<Vec<(Hash32, SignPk)>, String> {
+        self.shared
+            .with_db(|db| {
+                let txn = db.begin_read()?;
+                let table = txn.open_table(HOLDERS)?;
+                let mut first = [0_u8; 96];
+                let mut last = [u8::MAX; 96];
+                first[..32].copy_from_slice(&space.0);
+                last[..32].copy_from_slice(&space.0);
+                let mut holders = Vec::new();
+                for row in table.range(&first[..]..=&last[..])? {
+                    let (key, _) = row?;
+                    if let Ok(key) = <&[u8; 96]>::try_from(key.value()) {
+                        holders.push((Hash32(key[32..64].try_into()?), SignPk(key[64..].try_into()?)));
+                    }
+                }
+                Ok(holders)
+            })
+            .map_err(|e| format!("{e:#}"))
+    }
+
     fn put_op(&self, space: &SpaceId, op: &SignedOp) {
         let v = postcard::to_allocvec(op).expect("encodes");
         self.enqueue(Write::Op(key(space, &op.id()), v));
@@ -547,6 +674,64 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         panic!("condition did not become true");
+    }
+
+    #[tokio::test]
+    async fn failed_local_append_and_receipt_never_publish_or_reappear_on_recovery() {
+        let (path, store) = test_store();
+        let author = Arc::new(mycel_crypto::DeviceKeys::generate());
+        let (mut r, _) = Replica::create(author, Some(store.clone())).unwrap();
+        let feed = mycel_sync::StreamId::new_feed();
+        let (_, first) = r.append(feed, b"anchor".to_vec()).unwrap();
+        store.flush().unwrap();
+
+        store.fail_commits(usize::MAX);
+        let failed = r.append(feed, b"retry once".to_vec());
+        assert!(failed.is_err());
+        assert_eq!(r.feed_len(&feed), 1);
+        let peer = mycel_crypto::DeviceKeys::generate().sign_pk();
+        assert!(r.note_holder(peer, &[first.id()]).is_err());
+        assert!(r.holders(&first.id()).is_empty());
+
+        store.fail_commits(0);
+        eventually(|| store.failure().is_none()).await;
+        r.append(feed, b"retry once".to_vec()).unwrap();
+        assert_eq!(r.feed_len(&feed), 2);
+        assert!(r.note_holder(peer, &[first.id()]).unwrap());
+        assert!(!r.note_holder(peer, &[first.id()]).unwrap());
+        let space = r.space_id();
+        let (rooms, _) = store.load_spaces().unwrap();
+        assert_eq!(rooms[&space].1.len(), 2);
+        assert_eq!(store.load_holders(&space).unwrap(), [(first.id(), peer)]);
+        store.close().unwrap();
+        drop(r);
+        drop(store);
+        fs_cleanup(path);
+    }
+
+    #[test]
+    fn failed_once_transaction_creates_neither_receipt_nor_envelope() {
+        let (path, store) = test_store();
+        let keys = Arc::new(mycel_crypto::DeviceKeys::generate());
+        let (mut r, _) = Replica::create(keys, Some(store.clone())).unwrap();
+        let feed = mycel_sync::StreamId::new_feed();
+        r.append(feed, b"anchor".to_vec()).unwrap();
+        let encode = |space: &SpaceId, env: &Envelope| {
+            // Fail the transaction after the previous replica flush succeeded.
+            store.fail_commits(1);
+            store.record_text_send(space, env, "watch-request", Hash32([3; 32])).map_err(|e| e.to_string())
+        };
+        assert!(r.append_with_commit(feed, b"watch".to_vec(), encode).is_err());
+        assert_eq!(r.envelope_ids().len(), 1);
+        store.close().unwrap();
+        drop(r);
+        drop(store);
+        let reopened = DbStore::open(&path).unwrap();
+        assert!(reopened.kv_get("watch-request").unwrap().is_none());
+        assert_eq!(reopened.load_spaces().unwrap().0.values().next().unwrap().1.len(), 1);
+        reopened.close().unwrap();
+        drop(reopened);
+        fs_cleanup(path);
     }
 
     #[tokio::test]

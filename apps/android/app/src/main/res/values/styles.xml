@@ -1,0 +1,33 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Pearl theme. Every colour comes from mycel_tokens.xml (values-night has the dark set). -->
+    <style name="Mycel.Base" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:colorPrimary">@color/mycel_accent</item>
+        <item name="android:colorPrimaryDark">@color/mycel_bg</item>
+        <item name="android:colorAccent">@color/mycel_accent</item>
+        <item name="android:colorControlActivated">@color/mycel_accent</item>
+        <item name="android:colorControlHighlight">@color/mycel_surface_3</item>
+        <item name="android:colorBackground">@color/mycel_surface</item>
+        <item name="android:colorBackgroundFloating">@color/mycel_raised</item>
+        <item name="android:textColorHighlight">@color/mycel_accent_soft</item>
+        <item name="android:windowBackground">@color/mycel_bg</item>
+        <item name="android:statusBarColor">@color/mycel_bg</item>
+        <item name="android:navigationBarColor">@color/mycel_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
+        <item name="android:alertDialogTheme">@style/Mycel.Dialog</item>
+    </style>
+
+    <!-- Dialogs that still use AlertDialog (devices, delivery, sharing, radios, diagnostics). -->
+    <style name="Mycel.Dialog" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:colorAccent">@color/mycel_accent</item>
+        <item name="android:colorBackground">@color/mycel_raised</item>
+        <item name="android:textColorPrimary">@color/mycel_ink</item>
+        <item name="android:textColorSecondary">@color/mycel_ink_2</item>
+        <item name="android:colorControlActivated">@color/mycel_accent</item>
+    </style>
+
+    <!-- The app theme. values-v31 adds the black splash. -->
+    <style name="MycelTheme" parent="Mycel.Base" />
+</resources>
