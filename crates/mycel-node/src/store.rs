@@ -15,7 +15,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use mycel_crypto::{Hash32, SignPk};
 use mycel_sync::{Envelope, Replica, Store};
 use mycel_trust::{SignedOp, SpaceId};
-use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
+use redb::{Database, MultimapTableHandle, ReadableDatabase, ReadableTable, TableDefinition, TableHandle};
 
 const OPS: TableDefinition<&[u8], &[u8]> = TableDefinition::new("ops");
 const ENVS: TableDefinition<&[u8], &[u8]> = TableDefinition::new("envelopes");
@@ -174,6 +174,26 @@ fn commit(db: &Database, batch: &[Write]) -> Result<()> {
         }
     }
     txn.commit()?;
+    Ok(())
+}
+
+/// Copy every row of one table into a snapshot. A table the source lacks is
+/// created empty there, as opening a store would.
+fn copy_table<K: redb::Key + 'static, V: redb::Value + 'static>(
+    from: &redb::ReadTransaction,
+    to: &redb::WriteTransaction,
+    table: TableDefinition<K, V>,
+) -> Result<()> {
+    let mut target = to.open_table(table)?;
+    let source = match from.open_table(table) {
+        Ok(source) => source,
+        Err(redb::TableError::TableDoesNotExist(_)) => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    for row in source.iter()? {
+        let (k, v) = row?;
+        target.insert(k.value(), v.value())?;
+    }
     Ok(())
 }
 
@@ -468,13 +488,35 @@ impl DbStore {
         Ok(())
     }
 
-    /// A byte-identical copy at a committed transaction boundary. All production
-    /// writers, quarantine and database reopen take the same commit gate.
-    pub(crate) fn snapshot_to(&self, destination: &mut std::fs::File) -> Result<()> {
+    /// Copy the database, as of its last commit, into a new database file at
+    /// `destination`, table by table through one read transaction.
+    ///
+    /// The live file is never read directly. redb locks the whole file while
+    /// it's open, and on Windows that lock is mandatory: reading the file
+    /// through any other handle fails with a lock violation (os error 33).
+    /// A read transaction is also a consistent snapshot on every platform
+    /// without holding up writers while the copy is made.
+    pub(crate) fn snapshot_to(&self, destination: &Path) -> Result<()> {
         self.flush()?;
-        let _gate = self.shared.commit_gate.lock().unwrap();
-        self.shared.with_db(|_| {
-            std::io::copy(&mut std::fs::File::open(&self.shared.path)?, destination)?;
+        self.shared.with_db(|db| {
+            let read = db.begin_read()?;
+            // Fail rather than leave out a table this copy doesn't know about.
+            let known = [OPS.name(), ENVS.name(), HOLDERS.name(), KV.name(), QUARANTINE.name()];
+            for table in read.list_tables()? {
+                anyhow::ensure!(known.contains(&table.name()), "can't back up unknown table {}", table.name());
+            }
+            if let Some(table) = read.list_multimap_tables()?.next() {
+                bail!("can't back up unknown table {}", table.name());
+            }
+            let file = std::fs::File::options().read(true).write(true).create_new(true).open(destination)?;
+            let copy = Database::builder().create_file(file).context("create backup database")?;
+            let write = copy.begin_write()?;
+            copy_table(&read, &write, OPS)?;
+            copy_table(&read, &write, ENVS)?;
+            copy_table(&read, &write, HOLDERS)?;
+            copy_table(&read, &write, KV)?;
+            copy_table(&read, &write, QUARANTINE)?;
+            write.commit()?;
             Ok(())
         })
     }
@@ -661,6 +703,28 @@ mod tests {
         assert!(store.kv_decode::<Vec<u64>>("blocked").is_err());
         store.kv_batch_durable(vec![("blocked".into(), Some(vec![0, 1]))]).unwrap();
         assert!(store.kv_decode::<Vec<u64>>("blocked").is_err(), "trailing bytes are corruption");
+        store.close().unwrap();
+        drop(store);
+        fs_cleanup(path);
+    }
+
+    #[test]
+    fn snapshot_of_an_open_store_is_a_complete_database() {
+        let (path, store) = test_store();
+        store.kv_batch_durable(vec![("contacts".into(), Some(vec![1, 2, 3]))]).unwrap();
+        store.kv_put("buffered", vec![4]);
+        let dir = tempfile::tempdir().unwrap();
+        let copy = dir.path().join("mycel.redb");
+        // The store stays open, holding redb's lock on its file, throughout.
+        store.snapshot_to(&copy).unwrap();
+        assert!(store.snapshot_to(&copy).is_err(), "never write into an existing file");
+        store.kv_put("after", vec![5]);
+        DbStore::validate_snapshot(&copy).unwrap();
+        let snapshot = DbStore::open(&copy).unwrap();
+        assert_eq!(snapshot.kv_get("contacts").unwrap(), Some(vec![1, 2, 3]));
+        assert_eq!(snapshot.kv_get("buffered").unwrap(), Some(vec![4]), "buffered writes are flushed first");
+        assert_eq!(snapshot.kv_get("after").unwrap(), None);
+        snapshot.close().unwrap();
         store.close().unwrap();
         drop(store);
         fs_cleanup(path);

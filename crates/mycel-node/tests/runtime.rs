@@ -243,10 +243,13 @@ async fn keeper_delivers_while_sender_is_offline() {
     // Bob goes offline. Alice writes, syncs to the keeper, then goes offline too.
     bob.shutdown().await.unwrap();
     drop(bob);
-    alice.send_message(conv.id.clone(), "sent while you were away".into(), None, vec![]).await.unwrap();
+    let sent = alice.send_message(conv.id.clone(), "sent while you were away".into(), None, vec![]).await.unwrap();
     let space = keeper.node().space_ids()[0];
+    // Wait for this envelope itself: how many others the keeper holds by now
+    // depends on how far the earlier syncs got before Bob went offline.
+    let id = hash_of(&sent.id);
     eventually("keeper holds it (but can't read it)", || {
-        keeper.node().with_space(&space, |r| r.opaque_count()).unwrap() >= 3
+        keeper.node().with_space(&space, |r| r.has_envelope(&id) && r.opaque_count() == r.envelope_ids().len()).unwrap()
     })
     .await;
     alice.shutdown().await.unwrap();

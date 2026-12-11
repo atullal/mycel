@@ -64,12 +64,13 @@ impl ActiveProfile {
 
         let mut archive = tempfile_in(runtime.data_dir())?;
         let mut zip = ZipWriter::new(&mut archive);
-        let mut database = tempfile_in(runtime.data_dir())?;
-        runtime.store.snapshot_to(&mut database)?;
-        database.rewind()?;
+        // The snapshot is a database of its own, closed before it is read back.
+        let snapshot = tempfile::tempdir_in(runtime.data_dir())?;
+        let database = snapshot.path().join("mycel.redb");
+        runtime.store.snapshot_to(&database)?;
         zip.start_file("mycel.redb", entry_options())?;
-        io::copy(&mut database, &mut zip)?;
-        drop(database);
+        io::copy(&mut File::open(&database)?, &mut zip)?;
+        drop(snapshot);
 
         if let Some(chunks) = runtime.node.chunk_store() {
             chunks.save()?;
