@@ -71,6 +71,20 @@ ignore = [
   # repository uses chrono (grep, 2026-11-17).
   # Review by 2027-01-31, or when wmi or netwatch has a release without it.
   { id = "RUSTSEC-2026-0543", reason = "chrono: a default feature of wmi 0.18, via netwatch (Iroh's network monitor) on Windows; no release of either without it" },
+  # Unsoundness advisories in heapless 0.7.17, pulled in via postcard 1.1.3
+  # (`heapless` / `heapless-cas` / `serde` features, also via iroh-relay 1.3).
+  # Neither Mycel nor postcard uses FindMutView, Spsc, IndexMap,
+  # SortedLinkedList, Deque, or Treiber stack (postcard uses only Vec/String).
+  # Review by 2027-01-31, or when postcard upgrades past heapless 0.7.
+  { id = "RUSTSEC-2026-0574", reason = "heapless 0.7.17 via postcard; FindMutView unused" },
+  { id = "RUSTSEC-2026-0575", reason = "heapless 0.7.17 via postcard; Spsc unused" },
+  { id = "RUSTSEC-2026-0576", reason = "heapless 0.7.17 via postcard; IndexMap unused" },
+  { id = "RUSTSEC-2026-0577", reason = "heapless 0.7.17 via postcard; panicking Drop types unused" },
+  { id = "RUSTSEC-2026-0578", reason = "heapless 0.7.17 via postcard; SortedLinkedList unused" },
+  { id = "RUSTSEC-2026-0579", reason = "heapless 0.7.17 via postcard; Deque unused" },
+  { id = "RUSTSEC-2026-0580", reason = "heapless 0.7.17 via postcard; Treiber stack unused" },
+  { id = "RUSTSEC-2026-0581", reason = "heapless 0.7.17 via postcard; Deque unused" },
+  { id = "RUSTSEC-2026-0582", reason = "heapless 0.7.17 via postcard; IndexMap unused" },
 ]
 
 [licenses]

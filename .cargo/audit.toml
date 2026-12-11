@@ -30,4 +30,15 @@ ignore = [
   # its `cas` feature, neither of which Mycel builds; cargo-deny, limited to
   # the shipping targets, doesn't see it at all.
   "RUSTSEC-2023-0089",
+  # heapless 0.7.17 (via postcard 1.1.3): none of FindMutView, Spsc, IndexMap,
+  # SortedLinkedList, Deque, or Treiber stack are used. Review by 2027-01-31.
+  "RUSTSEC-2026-0574",
+  "RUSTSEC-2026-0575",
+  "RUSTSEC-2026-0576",
+  "RUSTSEC-2026-0577",
+  "RUSTSEC-2026-0578",
+  "RUSTSEC-2026-0579",
+  "RUSTSEC-2026-0580",
+  "RUSTSEC-2026-0581",
+  "RUSTSEC-2026-0582",
 ]
