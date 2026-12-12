@@ -47,7 +47,17 @@ use bytes::{BufMut, Bytes, BytesMut};
 use mycel_crypto::Hash32;
 use mycel_crypto::{Sig, SignPk};
 use mycel_net::mesh::core::{self as mc, Announce, Config, Out, SeqReq};
-use mycel_net::mesh::dtn::{Accepted, Answer, Bundle, Carrier, DtnConfig, Offer, Receipt, Summary as DtnSummary};
+use mycel_net::mesh::dtn::{Accepted, Answer, Bundle, Carrier, DtnConfig, Offer, Summary as DtnSummary};
+
+const SIM_RECEIPT_COMMIT_CTX: &str = "mycel/v2/dtn-receipt-commit";
+
+fn sim_secret(id: &Hash32) -> [u8; 32] {
+    Hash32::digest("mycel/sim/dtn-receipt", &id.0).0
+}
+
+fn sim_commit(secret: &[u8; 32]) -> Hash32 {
+    Hash32::digest(SIM_RECEIPT_COMMIT_CTX, secret)
+}
 
 use super::engine::{Cx, MS, MsgId, NodeId, Over, Router, SEC, Techs, Time};
 use super::mycel::Role;
@@ -297,14 +307,17 @@ impl Global {
         let lifetime = self.bundle_lifetime_ms;
         let pk = self.pk;
         let Some(c) = self.dtn.as_mut() else { return };
+        let id = bundle_id(msg, node(&pk));
+        let receipt = Some(sim_commit(&sim_secret(&id)));
         let b = Bundle {
-            id: bundle_id(msg, node(&pk)),
+            id,
             src: pk,
             dst: key(dst),
             created: WALL_MS + now,
             lifetime,
             payload: Bytes::from(vec![0u8; size as usize]),
             sig: Sig([0; 64]),
+            receipt,
         };
         if c.originate(b, now).is_ok() {
             self.dtn_plan(cx);
@@ -560,13 +573,14 @@ impl Router for Global {
             Frame::Direct(p) => p.len() as u32 + 20,
             Frame::Dial | Frame::DialAck => HANDSHAKE,
             Frame::Hangup => 50,
-            Frame::Offer(_) => 200,
+            Frame::Offer(_) => 233,
             Frame::Answer { .. } => 60,
             Frame::Bundle(b, _) => b.payload.len() as u32 + 80,
             Frame::BundleAck { .. } => 80,
             Frame::Summary(s) => {
                 (16 + 32 * s.ids.len()
                     + 96 * s.receipts.len()
+                    + 32 * s.preimages.len()
                     + 36 * s.preds.len()
                     + 16 * s.evictable.len()
                     + 32 * s.wants.len()) as u32
@@ -685,7 +699,8 @@ impl Router for Global {
                     Some(Accepted::ForMe(b)) => {
                         cx.delivered(msg);
                         if let Some(c) = self.dtn.as_mut() {
-                            c.add_receipt(Receipt { id: b.id, dst: self.pk, sig: Sig([0; 64]) });
+                            let secret = sim_secret(&b.id);
+                            c.add_preimage(None, sim_commit(&secret), secret);
                         }
                         (true, false)
                     }
@@ -737,7 +752,7 @@ impl Router for Global {
             }
             Frame::Summary(s) => {
                 if let Some(c) = self.dtn.as_mut() {
-                    c.on_summary(fpk, (*s).clone(), now, |_| true);
+                    c.on_summary(fpk, (*s).clone(), now, |_| true, sim_commit);
                 }
                 self.dtn_plan(cx);
             }

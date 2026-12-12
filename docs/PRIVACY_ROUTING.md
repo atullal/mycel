@@ -49,28 +49,38 @@ from the size of the token-hash list, and still sees sender IP addresses on
 `POST` (unless routed through an OHTTP relay or two-hop tunnel) and wake
 timestamps per push token.
 
-### 2.2 Hash-preimage DTN delivery receipts (`crates/mycel-net/src/mesh/dtn.rs`)
+### 2.2 Hash-preimage DTN delivery receipts (`crates/mycel-net/src/mesh/dtn.rs`, `sealed_bundle.rs`, `receipts.rs`, `mesh/mod.rs`)
 
-Today, `dtn::Receipt { id, dst, sig }` is a public Ed25519 signature spread in
-summaries proving `dst` received bundle `id`.
+Status: implemented.
 
-Design:
+Instead of circulating a public Ed25519 signature `dtn::Receipt { id, dst, sig }`
+through mesh summaries:
 
-1. When originating a bundle, the sender generates a fresh 32-byte random
-   secret `r` (`receipt_secret`) and computes
-   `receipt_hash = BLAKE3("mycel/v2/dtn-receipt-commit", r)`.
-2. The outer signed `Bundle` header carries `receipt_hash: Hash32` (covered by
-   the sender's bundle signature) instead of relying on a recipient signature.
-3. The secret `r` travels inside the `MYCEL/DTN/2` HPKE lockbox (`Inner::Data`).
-4. When the recipient decrypts the bundle, it publishes `r`
-   (`PreimageReceipt { id, r }`) to neighbours. Every carrier checks
-   `BLAKE3("mycel/v2/dtn-receipt-commit", r) == bundle.receipt_hash` and drops
-   its copy.
+1. `MYCEL/DTN/3\0` (`sealed_bundle.rs`) places a 32-byte commitment
+   `commit = BLAKE3("mycel/v2/dtn-receipt-commit", receipt_secret)` after the
+   prefix (`"MYCEL/DTN/3\0" ‖ commit ‖ postcard(Lockbox)`), binds
+   `src ‖ dst ‖ commit` into HKDF `info` (`mycel/v2/dtn-bundle`), and seals
+   `receipt_secret` inside the padded lockbox (`Sealed { receipt_secret, inner }`)
+   for both `Inner::Data` and `Inner::Return` (bucket sizes `3,232..205,985` B).
+2. Outer `Offer` and `Bundle` carry `receipt: Option<Hash32>` (recomputed from
+   the payload on `Custody::decode` reload rather than persisted separately),
+   while `Summary` carries `preimages: Vec<[u8; 32]>` as a trailing wire field
+   alongside legacy `receipts` for transition compatibility.
+3. Upon accepting or terminally rejecting a `MYCEL/DTN/3\0` bundle, `dst` opens
+   the lockbox, verifies `commit`, and releases `receipt_secret` into carrier
+   summaries (never emitting a signed `dtn::Receipt`). Carriers verify
+   `receipt_commit(&secret) == commit`, drop held and matching partial copies,
+   and maintain a two-tier store (`matched_preimages` — entered only when
+   clearing a bundle this carrier held, originated, or delivered locally — vs
+   bounded per-neighbour FIFO `unmatched_preimages`) so bogus preimages or
+   untrusted offers cannot evict genuine matches.
+4. `crates/mycel-sim` `tier2/global.rs` models the same 32-byte `preimages` path
+   without destination signatures.
 
-No signature by the recipient `dst` circulates through the mesh, so carriers
-and observers cannot collect third-party cryptographic proof that `dst`
-received a specific bundle. This requires a bundle wire-format bump and
-updating `crates/mycel-sim` `tier2/global.rs`.
+Carriers and passive observers therefore gain no third-party signature proving
+`dst` received a specific bundle (only `src` and `dst` learn `receipt_secret`).
+Transition decoding of `MYCEL/DTN/2\0`, legacy `DtnPayload`, and signed
+`dtn::Receipt`s remains intact until legacy peers phase out.
 
 ### 2.3 Post-quantum transport handshake (`vendor/iroh`, `crates/mycel-net/`)
 

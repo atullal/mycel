@@ -208,10 +208,10 @@ stored, any direct neighbour that remembers it (rate-limited at 1 s) or any
 relayed node with no feasible route to it sends a Babel-style `SeqReq` asking
 for `o.newest + 1`. The origin's `seq_floor` advances to catch up (clamped to
 at most three buckets ahead of the current coarse bucket so a hostile request
-cannot push `seq` out of the skew window), while the receiver checks wait up
-to ~4 minutes past `wall + 10 min` for new builds. Older builds still enforce a
+cannot push `seq` out of the skew window), while receivers accept up to
+~4 minutes past `wall + 10 min` for new builds. Older builds still enforce a
 strict ±10 minute clock-skew window, so during the transition clocks need to
-agree within ~6–7 minutes.
+agree within 6 minutes.
 
 ### Feasibility condition
 
@@ -639,17 +639,19 @@ to end, and each pair of US and EU gateways is a separate path.
 
 Data that must arrive later (sync envelopes, message requests, returning
 delivery receipts) travels as **bundles**. The layer above (`sealed_bundle.rs`)
-seals the inner payload with X-Wing HPKE to the recipient's `kex_pk` (binding
-sender and recipient keys in `info`) and pads it with zeros to a fixed bucket
-(`{2, 8, 32, 128, 200} KiB` plaintext, `MYCEL/DTN/2`). Its id is the hash of
+seals the inner payload together with a random 32-byte `receipt_secret` under
+X-Wing HPKE to the recipient's `kex_pk` (binding sender, recipient and receipt
+commitment in `info`) and pads it with zeros to a fixed bucket
+(`{2, 8, 32, 128, 200} KiB` plaintext, `MYCEL/DTN/3`, preceded by the 32-byte
+`commit = BLAKE3("mycel/v2/dtn-receipt-commit", receipt_secret)`). Its id is the hash of
 its source, destination and sealed payload, and the source signs the id, the
 creation time and the lifetime. A device that holds a bundle for someone else
-is a **carrier**. Carriers learn the source and destination keys, the padded
-bucket size and the timing, never the space ID, membership ops, envelope
-headers or content. The inner variant is unlabelled on the wire, though a
-1-ID returning receipt fits the 2 KiB bucket (3,200 B) and travels from
-recipient back to sender shortly after delivery (identifying returns in
-practice), and the bucket coarsely reveals op-history size.
+is a **carrier**. Carriers learn the source and destination keys, the receipt
+commitment, the padded bucket size and the timing, never the space ID,
+membership ops, envelope headers or content. The inner variant is unlabelled on
+the wire, though a 1-ID returning receipt fits the 2 KiB bucket (3,232 B) and
+travels from recipient back to sender shortly after delivery (identifying returns
+in practice), and the bucket coarsely reveals op-history size.
 
 ### From live route to stored bundle
 
@@ -806,21 +808,25 @@ there, in the destination's **mailbox**, until the destination appears on
 that mesh, and is then delivered. Conversation keepers get their copy
 through normal sync, since they are members.
 
-The destination signs a **receipt** for the bundle id. Receipts spread
-among carriers like MaxProp's acknowledgements, and every carrier holding a
-copy deletes it.
+When the destination is done with a `MYCEL/DTN/3` bundle — whether it applied it
+or terminally rejected it (wrong format, non-member sender, declined invite) —
+it releases the sealed 32-byte `receipt_secret` **preimage** in summaries.
+Preimages spread among carriers like MaxProp's acknowledgements, and every
+carrier verifying `BLAKE3("mycel/v2/dtn-receipt-commit", preimage) == commit`
+deletes its copy (and any matching partial transfer) without collecting a
+signed third-party receipt from the destination. Only a transient failure such
+as the destination's own storage leaves the bundle unacknowledged, so carriers
+offer it again.
 
-The destination signs one once it is done with the bundle: when it has
-applied it, and also when it never will (the bundle doesn't open, or its
-sender isn't a member of the space). Only a failure that may pass, such as
-the destination's own storage, leaves the bundle unacknowledged, so
-carriers offer it again.
-
-Anyone can sign a receipt that names itself for any bundle id, so a carrier
-keeps the first receipt it learns for an id. A later one naming another
-destination replaces it only when the carrier holds the bundle and it is
-for that destination, or when the carrier is that destination. A receipt
-for a bundle held for someone else clears nothing.
+To stop an attacker from flooding bogus preimages and evicting legitimate
+acknowledgements, carriers separate known preimages into a matched tier
+(entered only when clearing a bundle this carrier held, originated, or
+delivered locally) and a bounded unmatched tier with per-neighbour FIFO
+eviction. Legacy `MYCEL/DTN/2` and unsealed bundles
+during transition still use signed `dtn::Receipt`s: anyone can sign a receipt
+naming themselves for a legacy bundle id, so a carrier keeps the first signed
+receipt it learns unless a later one matches a held bundle's destination (or
+the carrier itself is that destination).
 
 ## Defaults
 
@@ -1208,8 +1214,9 @@ gradient toward the internet, as in Spray-and-Focus (the same authors,
 #### MaxProp (Burgess et al., 2006)
 
 MaxProp ranks bundles by path likelihood, and floods acknowledgements that
-clear buffers. Mycel reuses the second idea: signed receipts flood among
-carriers and free their copies.
+clear buffers. Mycel reuses the second idea: hash-preimage acknowledgements
+(and signed receipts for transition compatibility) flood among carriers and
+free their copies.
 
 #### RAPID (Balasubramanian et al., 2007)
 

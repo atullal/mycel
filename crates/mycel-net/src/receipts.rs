@@ -94,8 +94,8 @@ fn open(keys: &DeviceKeys, source: SignPk, bytes: &[u8]) -> Result<Inventory> {
 
 #[cfg(feature = "courier-test")]
 pub(crate) fn covers_test_envelope(author: &DeviceKeys, reader: SignPk, payload: &[u8], id: Hash32) -> bool {
-    if payload.starts_with(crate::sealed_bundle::PREFIX) {
-        crate::sealed_bundle::open(author, reader, payload).is_ok_and(|inner| match inner {
+    if payload.starts_with(crate::sealed_bundle::PREFIX3) || payload.starts_with(crate::sealed_bundle::PREFIX) {
+        crate::sealed_bundle::open(author, reader, payload).is_ok_and(|opened| match opened.inner {
             crate::sealed_bundle::Inner::Return { body, sig } => {
                 open_inner(author, reader, &body, &sig).is_ok_and(|inventory| inventory.ids.contains(&id))
             }
@@ -112,6 +112,7 @@ pub(crate) fn covers_test_envelope(author: &DeviceKeys, reader: SignPk, payload:
 struct State {
     requests: HashMap<Hash32, Pending>,
     by_bundle: HashMap<Hash32, Hash32>,
+    by_receipt: HashMap<Hash32, Hash32>,
 }
 
 /// Only sealed responses are stored here. The original request hash makes a
@@ -156,11 +157,17 @@ impl Queue {
                     corrupt.push(request);
                     continue;
                 };
-                if !(pending.packet.starts_with(crate::sealed_bundle::PREFIX) || pending.packet.starts_with(PACKET)) {
+                if !(pending.packet.starts_with(crate::sealed_bundle::PREFIX3)
+                    || pending.packet.starts_with(crate::sealed_bundle::PREFIX)
+                    || pending.packet.starts_with(PACKET))
+                {
                     corrupt.push(request);
                     continue;
                 }
                 state.by_bundle.insert(mesh::bundle_id(&owner, &pending.to, &pending.packet), request);
+                if let Some(commit) = crate::sealed_bundle::receipt_commitment(&pending.packet) {
+                    state.by_receipt.insert(commit, request);
+                }
                 state.requests.insert(request, pending);
             }
         }
@@ -198,6 +205,9 @@ impl Queue {
         for request in requests {
             if let Some(p) = state.requests.remove(request) {
                 state.by_bundle.remove(&mesh::bundle_id(&self.owner, &p.to, &p.packet));
+                if let Some(commit) = crate::sealed_bundle::receipt_commitment(&p.packet) {
+                    state.by_receipt.remove(&commit);
+                }
             }
         }
         Ok(())
@@ -221,6 +231,13 @@ impl Queue {
             && state.requests.get(&request).is_some_and(|p| p.to == signer)
             && mesh::verify_receipt(&mesh::dtn::Receipt { id, dst: signer, sig })
         {
+            let _ = self.remove(&mut state, &[request]);
+        }
+    }
+
+    pub fn acknowledge_preimage(&self, commit: Hash32) {
+        let mut state = self.state.lock();
+        if let Some(request) = state.by_receipt.get(&commit).copied() {
             let _ = self.remove(&mut state, &[request]);
         }
     }
@@ -256,6 +273,9 @@ impl Queue {
         write.commit()?;
         let id = mesh::bundle_id(&self.owner, &p.to, &p.packet);
         state.by_bundle.insert(id, request);
+        if let Some(commit) = crate::sealed_bundle::receipt_commitment(&p.packet) {
+            state.by_receipt.insert(commit, request);
+        }
         state.requests.insert(request, p.clone());
         Self::submit(mesh, &p)
     }
@@ -361,11 +381,11 @@ mod tests {
         let space = Hash32([9; 32]);
         let id = Hash32([7; 32]);
         let packet = seal(&reader, &author.public(), space, vec![id]).unwrap();
-        assert!(packet.starts_with(crate::sealed_bundle::PREFIX));
+        assert!(packet.starts_with(crate::sealed_bundle::PREFIX3));
         assert!(!packet.windows(32).any(|p| p == id.0 || p == space.0));
 
         let open_new = |keys: &DeviceKeys, src: SignPk, pkt: &[u8]| -> Result<Inventory> {
-            match crate::sealed_bundle::open(keys, src, pkt)? {
+            match crate::sealed_bundle::open(keys, src, pkt)?.inner {
                 crate::sealed_bundle::Inner::Return { body, sig } => open_inner(keys, src, &body, &sig),
                 crate::sealed_bundle::Inner::Data { .. } => anyhow::bail!("expected return"),
             }
@@ -513,6 +533,35 @@ mod tests {
         let table = read.open_table(RETURNS).unwrap();
         assert!(table.get(&bad_req.0[..]).unwrap().is_none());
         assert!(table.get(&b"short-key"[..]).unwrap().is_none());
+    }
+
+    #[test]
+    fn acknowledge_preimage_retires_pending_dtn3_return_only_on_matching_commit() {
+        let reader = Arc::new(DeviceKeys::generate());
+        let author = DeviceKeys::generate();
+        let space = Hash32([9; 32]);
+        let req = Hash32([6; 32]);
+        let folder = TempDir::new("mycel-return-preimage");
+        let path = folder.0.join("returns.redb");
+
+        let mesh = Mesh::new(reader.clone(), "reader", Default::default());
+        let queue = Queue::open(&path, reader.sign_pk()).unwrap();
+        queue
+            .enqueue(&mesh, req, author.sign_pk(), || seal(&reader, &author.public(), space, vec![Hash32([7; 32])]))
+            .unwrap();
+        let packet = queue.state.lock().requests[&req].packet.clone();
+        let commit = crate::sealed_bundle::receipt_commitment(&packet).expect("DTN/3 commitment");
+
+        // Wrong commitment does nothing.
+        queue.acknowledge_preimage(Hash32([0xff; 32]));
+        assert_eq!(queue.state.lock().requests.len(), 1);
+
+        // Matching commitment clears in-memory and durable state; remains cleared across reopen.
+        queue.acknowledge_preimage(commit);
+        assert!(queue.state.lock().requests.is_empty());
+        drop(queue);
+        let reopened = Queue::open(&path, reader.sign_pk()).unwrap();
+        assert!(reopened.state.lock().requests.is_empty());
     }
 
     #[test]

@@ -563,10 +563,10 @@ impl Inner {
             let start = ids.first().copied();
             let mut ops = r.all_ops();
             ops.sort_unstable_by_key(|o| o.id());
-            // Reserve enum discriminant, space ID, want_return and vector length prefixes.
+            // Reserve enum discriminant, receipt_secret, space ID, want_return and vector length prefixes.
             // Size each envelope once before cloning; an oversized item waits for live sync.
             let max = sealed_bundle::MAX_PLAINTEXT
-                .checked_sub(64 + wire::encoded_size(&ops, sealed_bundle::MAX_PLAINTEXT).ok()?)?;
+                .checked_sub(96 + wire::encoded_size(&ops, sealed_bundle::MAX_PLAINTEXT).ok()?)?;
             let mut remaining = max;
             let mut envelopes = Vec::new();
             let mut next = None;
@@ -639,16 +639,36 @@ impl Inner {
         Ok(())
     }
 
-    /// A carried bundle for us arrived: whether we are done with it. Applied,
-    /// or refused for good (it doesn't open, its sender isn't a member, the
-    /// invitation is declined, its contents don't validate), it is done: the
-    /// carrier gets its acknowledgement and every copy a receipt. Only a
-    /// failure that may pass ([`Retry`]: our own storage) leaves it with
-    /// carriers to offer again.
+    /// A carried bundle for us arrived: whether we are done with it (and how
+    /// the carrier should acknowledge it). Applied or refused for good, every
+    /// copy clears without delay; only a failure that may pass ([`Retry`]: our
+    /// own storage) leaves it with carriers to offer again.
+    #[cfg(test)]
     fn deliver_bundle(&self, src: SignPk, payload: &[u8]) -> bool {
+        !matches!(self.deliver_bundle_ack(src, payload), mesh::BundleAck::Reject)
+    }
+
+    fn deliver_bundle_ack(&self, src: SignPk, payload: &[u8]) -> mesh::BundleAck {
+        if payload.starts_with(sealed_bundle::PREFIX3) {
+            let Ok(opened) = sealed_bundle::open(&self.keys, src, payload) else {
+                // Corrupt or misaddressed DTN/3 payload cannot apply: release carrier without signing.
+                return mesh::BundleAck::NoReceipt;
+            };
+            let res = match opened.inner {
+                sealed_bundle::Inner::Return { body, sig } => self.accept_return_inner(src, &body, &sig),
+                sealed_bundle::Inner::Data { space, ops, envelopes, want_return } => {
+                    self.apply_bundle_data(src, payload, space, Data { ops, envelopes }, want_return, false)
+                }
+            };
+            return match res {
+                Err(e) if e.downcast_ref::<Retry>().is_some() => mesh::BundleAck::Reject,
+                Ok(()) | Err(_) => opened.receipt_secret.map_or(mesh::BundleAck::NoReceipt, mesh::BundleAck::Preimage),
+            };
+        }
         match self.on_bundle(src, payload) {
-            Ok(()) => true,
-            Err(e) => e.downcast_ref::<Retry>().is_none(),
+            Ok(()) => mesh::BundleAck::LegacySign,
+            Err(e) if e.downcast_ref::<Retry>().is_some() => mesh::BundleAck::Reject,
+            Err(_) => mesh::BundleAck::LegacySign,
         }
     }
 
@@ -656,8 +676,8 @@ impl Inner {
     /// consent policy as a live sync. Only release carrier custody once every
     /// envelope is present and the recipient's store has committed it.
     fn on_bundle(&self, src: SignPk, payload: &[u8]) -> Result<()> {
-        if payload.starts_with(sealed_bundle::PREFIX) {
-            return match sealed_bundle::open(&self.keys, src, payload)? {
+        if payload.starts_with(sealed_bundle::PREFIX3) || payload.starts_with(sealed_bundle::PREFIX) {
+            return match sealed_bundle::open(&self.keys, src, payload)?.inner {
                 sealed_bundle::Inner::Return { body, sig } => self.accept_return_inner(src, &body, &sig),
                 sealed_bundle::Inner::Data { space, ops, envelopes, want_return } => {
                     self.apply_bundle_data(src, payload, space, Data { ops, envelopes }, want_return, false)
@@ -1502,9 +1522,12 @@ impl Node {
             let weak = Arc::downgrade(&inner);
             if let Some(queue) = &inner.returns {
                 let observer = Arc::downgrade(queue);
-                m.set_receipt_observer(Arc::new(move |id, dst, sig| {
+                m.set_receipt_observer(Arc::new(move |event| {
                     if let Some(queue) = observer.upgrade() {
-                        queue.acknowledge(id, dst, sig);
+                        match event {
+                            mesh::ReceiptEvent::Signed { id, dst, sig } => queue.acknowledge(id, dst, sig),
+                            mesh::ReceiptEvent::Preimage(commit) => queue.acknowledge_preimage(commit),
+                        }
                     }
                 }));
                 queue.replay(m);
@@ -1520,7 +1543,7 @@ impl Node {
                 }));
             }
             m.set_bundle_receiver(Arc::new(move |source, bytes| {
-                weak.upgrade().is_some_and(|node| node.deliver_bundle(source, &bytes))
+                weak.upgrade().map_or(mesh::BundleAck::Reject, |node| node.deliver_bundle_ack(source, &bytes))
             }));
         }
         let initial_name = inner.name.lock().clone();
@@ -2281,8 +2304,8 @@ mod security_exchange_tests {
 
         let packets = bob.inner.returns.as_ref().unwrap().queued_packets();
         assert_eq!(packets.len(), 2);
-        let new_ret = packets.iter().find(|p| p.starts_with(sealed_bundle::PREFIX)).expect("new receipt");
-        match sealed_bundle::open(&alice_keys, bob_keys.sign_pk(), new_ret).unwrap() {
+        let new_ret = packets.iter().find(|p| p.starts_with(sealed_bundle::PREFIX3)).expect("new receipt");
+        match sealed_bundle::open(&alice_keys, bob_keys.sign_pk(), new_ret).unwrap().inner {
             sealed_bundle::Inner::Return { .. } => {}
             sealed_bundle::Inner::Data { .. } => panic!("expected Return"),
         }
@@ -2405,5 +2428,49 @@ mod security_exchange_tests {
         alice.shutdown().await.unwrap();
         bob.shutdown().await.unwrap();
         carol.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn dtn3_delivery_emits_preimage_without_recipient_signature() {
+        let alice_keys = Arc::new(DeviceKeys::generate());
+        let bob_keys = Arc::new(DeviceKeys::generate());
+        let alice = Node::spawn(alice_keys.clone(), NodeOptions::new(NetMode::Local, "alice")).await.unwrap();
+        let mut bob_opts = NodeOptions::new(NetMode::Local, "bob");
+        bob_opts.mesh = Some(MeshOptions::default());
+        let bob = Node::spawn(bob_keys.clone(), bob_opts).await.unwrap();
+
+        let (space, _) = alice.create_space().unwrap();
+        alice.with_space(&space, |r| r.add_member(bob_keys.public(), Role::Writer)).unwrap().unwrap();
+        let env = alice
+            .with_space(&space, |r| r.append(mycel_sync::StreamId::new_feed(), b"preimage check".to_vec()))
+            .unwrap()
+            .unwrap()
+            .1;
+        let ops = alice.with_space(&space, |r| r.all_ops()).unwrap();
+
+        let payload = sealed_bundle::seal(
+            alice_keys.sign_pk(),
+            &bob_keys.public(),
+            &sealed_bundle::Inner::Data { space, ops, envelopes: vec![env], want_return: false },
+        )
+        .unwrap();
+        let commit = sealed_bundle::receipt_commitment(&payload).expect("DTN/3 commitment");
+
+        let ack = bob.inner.deliver_bundle_ack(alice_keys.sign_pk(), &payload);
+        let secret = match ack {
+            mesh::BundleAck::Preimage(secret) => secret,
+            _ => panic!("expected DTN/3 Preimage ack"),
+        };
+        assert_eq!(sealed_bundle::receipt_commit(&secret), commit);
+
+        // When Mesh accepts DTN/3 locally, summaries carry only the preimage and no signed receipt.
+        let mut carrier = mesh::dtn::Carrier::new(bob_keys.sign_pk(), Default::default());
+        carrier.add_preimage(None, commit, secret);
+        let summary = carrier.summary(0);
+        assert!(summary.receipts.is_empty());
+        assert_eq!(summary.preimages, vec![secret]);
+
+        alice.shutdown().await.unwrap();
+        bob.shutdown().await.unwrap();
     }
 }

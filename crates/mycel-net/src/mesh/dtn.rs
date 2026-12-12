@@ -71,14 +71,15 @@
 //!   encounter(peer, now)                      a neighbour came into range (P rises)
 //!   originate(Bundle, now) -> Result           a bundle of ours
 //!   offered(from, &Offer, now, verify) -> Answer   before the payload
-//!   keep_partial(id, src, bytes, now)          a transfer to us was cut short
+//!   keep_partial(id, src, receipt, bytes, now) a transfer to us was cut short
 //!   partial(id) -> Option<&Bytes>              what arrived of it so far
 //!   accept(from, Bundle, copies, now, verify)  the whole bundle -> Accepted
 //!   summaries(now, neighbours) -> Vec<(peer, Summary)>   what to tell whom now
 //!   new_contact(peer)                          a new hop connection: tell it everything
 //!   summary(now) -> Summary                    everything, to anyone
-//!   on_summary(from, Summary, now, verify_receipt)
-//!   add_receipt(Receipt)                       we were the destination
+//!   on_summary(from, Summary, now, verify_receipt, commit)
+//!   add_receipt(Receipt)                       legacy destination-signed receipt
+//!   add_preimage(from, commit, secret)         destination revealed receipt preimage
 //!   plan(now, toward, neighbours) -> Vec<Transfer>   what to offer to whom now
 //!   transferred(to, id, copies, ok, now)       the outcome of a Transfer
 //!   refused(to, id, full, now)                 the offer was refused
@@ -277,6 +278,8 @@ impl DtnConfig {
 
 /// A bundle. `id` = H(src, dst, payload) (the same data is the same
 /// bundle); `sig` is the source's over `(id, created, lifetime)`.
+/// `receipt`, when present (`MYCEL/DTN/3`), is the hash commitment
+/// `BLAKE3("mycel/v2/dtn-receipt-commit", r)` carried in the payload prefix.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bundle {
     pub id: Hash32,
@@ -288,6 +291,7 @@ pub struct Bundle {
     pub lifetime: u64,
     pub payload: Bytes,
     pub sig: Sig,
+    pub receipt: Option<Hash32>,
 }
 
 /// A bundle offered before its payload: everything but the bytes. The
@@ -303,6 +307,7 @@ pub struct Offer {
     pub lifetime: u64,
     pub copies: u8,
     pub sig: Sig,
+    pub receipt: Option<Hash32>,
 }
 
 impl Offer {
@@ -316,6 +321,7 @@ impl Offer {
             lifetime: b.lifetime,
             copies,
             sig: b.sig,
+            receipt: b.receipt,
         }
     }
 }
@@ -350,8 +356,11 @@ pub struct Summary {
     pub full: bool,
     /// Bundles it holds (so nobody sends them again).
     pub ids: Vec<Hash32>,
-    /// Receipts it hasn't told us of yet.
+    /// Legacy signed receipts it hasn't told us of yet.
     pub receipts: Vec<Receipt>,
+    /// Hash-preimage clearing receipts it hasn't told us of yet (`r` where
+    /// `BLAKE3("mycel/v2/dtn-receipt-commit", r) == receipt`).
+    pub preimages: Vec<[u8; 32]>,
     /// The delivery predictabilities its gradient uses (including
     /// [`INTERNET`]); they replace its last ones.
     pub preds: Vec<(SignPk, f32)>,
@@ -389,6 +398,7 @@ pub enum Why {
 
 /// What happened to a bundle handed to us.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(clippy::large_enum_variant)]
 pub enum Accepted {
     /// For us: deliver it (and sign a receipt).
     ForMe(Bundle),
@@ -521,6 +531,7 @@ fn utility_in(gradient: Gradient, table: Option<&NbPreds>, dst: &SignPk, inet: b
 /// The first bytes of a bundle whose transfer to us was cut short.
 struct Partial {
     src: SignPk,
+    receipt: Option<Hash32>,
     bytes: Bytes,
     at: Time,
 }
@@ -533,6 +544,7 @@ pub struct Carrier {
     /// Our wall clock minus our clock (ms): `created` is the source's wall clock.
     wall_offset: i64,
     held: BTreeMap<Hash32, Held>,
+    held_by_commit: Map<Hash32, Vec<Hash32>>,
     custody: Option<super::custody::Custody>,
     /// What we hold by expiry, soonest first.
     expiry: BTreeSet<(Time, Hash32)>,
@@ -551,6 +563,15 @@ pub struct Carrier {
     receipts: Map<Hash32, Receipt>,
     /// Receipts in the order we learnt them, numbered.
     receipt_order: VecDeque<(u64, Hash32)>,
+    /// Matched preimage receipts (matched only when clearing a bundle we held,
+    /// originated, or delivered locally): never evicted by unmatched junk.
+    matched_preimages: Map<Hash32, [u8; 32]>,
+    matched_order: VecDeque<(u64, Hash32)>,
+    /// Preimage receipts received for commitments not yet seen locally, bounded
+    /// per neighbour (FIFO) and globally so junk cannot starve matched receipts.
+    unmatched_preimages: Map<Hash32, ([u8; 32], SignPk)>,
+    unmatched_by_nb: Map<SignPk, VecDeque<Hash32>>,
+    unmatched_order: VecDeque<(u64, Hash32)>,
     receipt_seq: u64,
     /// Bumped whenever what we hold changes.
     rev: u64,
@@ -579,6 +600,7 @@ impl Carrier {
             internet: false,
             wall_offset: 0,
             held: BTreeMap::new(),
+            held_by_commit: Map::default(),
             custody: None,
             expiry: BTreeSet::new(),
             used: 0,
@@ -591,6 +613,11 @@ impl Carrier {
             nb_heard: Map::default(),
             receipts: Map::default(),
             receipt_order: VecDeque::new(),
+            matched_preimages: Map::default(),
+            matched_order: VecDeque::new(),
+            unmatched_preimages: Map::default(),
+            unmatched_by_nb: Map::default(),
+            unmatched_order: VecDeque::new(),
             receipt_seq: 0,
             rev: 0,
             sent: Map::default(),
@@ -751,6 +778,12 @@ impl Carrier {
 
     /// A bundle of ours, to carry with as many copies as its size gets.
     pub fn originate(&mut self, b: Bundle, now: Time) -> Result<(), &'static str> {
+        if let Some(c) = b.receipt
+            && self.has_preimage(&c)
+        {
+            self.promote_preimage(c);
+            return Ok(());
+        }
         if self.held.contains_key(&b.id) || self.receipts.get(&b.id).is_some_and(|r| r.dst == b.dst) {
             return Ok(());
         }
@@ -773,6 +806,11 @@ impl Carrier {
         }
         self.nb_has.entry(from).or_default().insert(o.id);
         self.nb_heard.insert(from, now);
+        if let Some(c) = o.receipt
+            && self.has_preimage(&c)
+        {
+            return Answer::Duplicate;
+        }
         if self.receipts.get(&o.id).is_some_and(|r| r.dst == o.dst) {
             return Answer::Duplicate;
         }
@@ -804,8 +842,12 @@ impl Carrier {
     /// bytes): keep them a few minutes for the next offer to resume from.
     /// Bounded in total (a quarter of `capacity`) and per source (two
     /// bundles' worth); the oldest go first.
-    pub fn keep_partial(&mut self, id: Hash32, src: SignPk, bytes: Bytes, now: Time) {
-        if bytes.is_empty() || self.held.contains_key(&id) || self.receipts.contains_key(&id) {
+    pub fn keep_partial(&mut self, id: Hash32, src: SignPk, receipt: Option<Hash32>, bytes: Bytes, now: Time) {
+        if bytes.is_empty()
+            || self.held.contains_key(&id)
+            || self.receipts.contains_key(&id)
+            || receipt.is_some_and(|c| self.has_preimage(&c))
+        {
             return;
         }
         if self.partial.get(&id).is_some_and(|p| p.bytes.len() >= bytes.len()) {
@@ -834,7 +876,7 @@ impl Carrier {
             }
         }
         self.partial_used += n;
-        self.partial.insert(id, Partial { src, bytes, at: now });
+        self.partial.insert(id, Partial { src, receipt, bytes, at: now });
     }
 
     /// What arrived of bundle `id` in transfers cut short.
@@ -868,6 +910,11 @@ impl Carrier {
         }
         self.nb_has.entry(from).or_default().insert(b.id);
         self.nb_heard.insert(from, now);
+        if let Some(c) = b.receipt
+            && self.has_preimage(&c)
+        {
+            return Accepted::Duplicate;
+        }
         if self.receipts.get(&b.id).is_some_and(|r| r.dst == b.dst) {
             return Accepted::Duplicate;
         }
@@ -1007,6 +1054,12 @@ impl Carrier {
         self.drop_partial(&b.id);
         self.expiry.insert((until, b.id));
         self.rev += 1;
+        if let Some(c) = b.receipt {
+            let ids = self.held_by_commit.entry(c).or_default();
+            if !ids.contains(&b.id) {
+                ids.push(b.id);
+            }
+        }
         self.held.insert(b.id, Held { b, copies, until, from, rev: self.rev, given: Vec::new() });
     }
 
@@ -1025,6 +1078,14 @@ impl Carrier {
         let Some(h) = self.held.remove(id) else { return };
         self.rev += 1;
         self.expiry.remove(&(h.until, *id));
+        if let Some(c) = h.b.receipt
+            && let Some(ids) = self.held_by_commit.get_mut(&c)
+        {
+            ids.retain(|x| x != id);
+            if ids.is_empty() {
+                self.held_by_commit.remove(&c);
+            }
+        }
         if h.from.is_some() {
             let size = h.b.payload.len() as u64;
             self.used = self.used.saturating_sub(size);
@@ -1077,6 +1138,91 @@ impl Carrier {
         while self.receipt_order.len() > RECEIPTS_MAX {
             if let Some((_, old)) = self.receipt_order.pop_front() {
                 self.receipts.remove(&old);
+            }
+        }
+    }
+
+    fn has_preimage(&self, commit: &Hash32) -> bool {
+        self.matched_preimages.contains_key(commit) || self.unmatched_preimages.contains_key(commit)
+    }
+
+    fn insert_matched(&mut self, commit: Hash32, secret: [u8; 32]) {
+        if self.matched_preimages.insert(commit, secret).is_none() {
+            self.receipt_seq += 1;
+            self.matched_order.push_back((self.receipt_seq, commit));
+            while self.matched_order.len() > RECEIPTS_MAX {
+                if let Some((_, old)) = self.matched_order.pop_front() {
+                    self.matched_preimages.remove(&old);
+                }
+            }
+        }
+    }
+
+    fn remove_unmatched(&mut self, commit: &Hash32) -> Option<[u8; 32]> {
+        let (secret, owner) = self.unmatched_preimages.remove(commit)?;
+        self.unmatched_order.retain(|(_, c)| c != commit);
+        if let Some(nb_q) = self.unmatched_by_nb.get_mut(&owner) {
+            nb_q.retain(|c| c != commit);
+        }
+        Some(secret)
+    }
+
+    fn promote_preimage(&mut self, commit: Hash32) {
+        if let Some(secret) = self.remove_unmatched(&commit) {
+            self.insert_matched(commit, secret);
+        }
+    }
+
+    /// Record a verified receipt preimage (`commit == H(secret)`). When matching
+    /// a held bundle or local delivery (`from.is_none()`), it enters the
+    /// protected matched tier; unmatched preimages from neighbours sit in a
+    /// per-neighbour FIFO tier so flooding junk cannot evict matched receipts.
+    pub fn add_preimage(&mut self, from: Option<SignPk>, commit: Hash32, secret: [u8; 32]) {
+        let partials: Vec<Hash32> =
+            self.partial.iter().filter(|(_, p)| p.receipt == Some(commit)).map(|(id, _)| *id).collect();
+        for pid in partials {
+            self.drop_partial(&pid);
+        }
+        if let Some(ids) = self.held_by_commit.remove(&commit) {
+            for id in ids {
+                if self.held.contains_key(&id) {
+                    self.drop_held(&id);
+                    self.stats.cleared_by_receipt += 1;
+                }
+            }
+            self.remove_unmatched(&commit);
+            self.insert_matched(commit, secret);
+            return;
+        }
+        if from.is_none() {
+            self.remove_unmatched(&commit);
+            self.insert_matched(commit, secret);
+            return;
+        }
+        if self.has_preimage(&commit) {
+            return;
+        }
+        let Some(nb) = from else { return };
+        let nb_q = self.unmatched_by_nb.entry(nb).or_default();
+        while nb_q.front().is_some_and(|c| !self.unmatched_preimages.contains_key(c)) {
+            nb_q.pop_front();
+        }
+        while nb_q.len() >= SUMMARY_RECEIPTS {
+            if let Some(old) = nb_q.pop_front() {
+                self.unmatched_preimages.remove(&old);
+                self.unmatched_order.retain(|(_, c)| *c != old);
+            }
+        }
+        nb_q.push_back(commit);
+        self.receipt_seq += 1;
+        self.unmatched_preimages.insert(commit, (secret, nb));
+        self.unmatched_order.push_back((self.receipt_seq, commit));
+        while self.unmatched_order.len() > RECEIPTS_MAX {
+            if let Some((_, old)) = self.unmatched_order.pop_front()
+                && let Some((_, owner)) = self.unmatched_preimages.remove(&old)
+                && let Some(nb_q) = self.unmatched_by_nb.get_mut(&owner)
+            {
+                nb_q.retain(|c| c != &old);
             }
         }
     }
@@ -1191,6 +1337,26 @@ impl Carrier {
             .filter_map(|(_, id)| self.receipts.get(id))
             .copied()
             .collect();
+        let mut preimages: Vec<[u8; 32]> = self
+            .matched_order
+            .iter()
+            .rev()
+            .take_while(|(n, _)| *n > since)
+            .take(SUMMARY_RECEIPTS)
+            .filter_map(|(_, c)| self.matched_preimages.get(c))
+            .copied()
+            .collect();
+        if preimages.len() < SUMMARY_RECEIPTS {
+            let left = SUMMARY_RECEIPTS - preimages.len();
+            preimages.extend(
+                self.unmatched_order
+                    .iter()
+                    .rev()
+                    .take_while(|(n, _)| *n > since)
+                    .take(left)
+                    .filter_map(|(_, c)| self.unmatched_preimages.get(c).map(|(secret, _)| *secret)),
+            );
+        }
         let (free, evictable) = if self.cfg.carry {
             let mut v: Vec<(u64, u64)> = self
                 .held
@@ -1207,18 +1373,28 @@ impl Carrier {
         } else {
             (0, Vec::new())
         };
-        Summary { full, ids, receipts, preds: self.preds_for(nb, now), free, evictable, wants: self.wanted.clone() }
+        Summary {
+            full,
+            ids,
+            receipts,
+            preimages,
+            preds: self.preds_for(nb, now),
+            free,
+            evictable,
+            wants: self.wanted.clone(),
+        }
     }
 
     /// A neighbour's summary: what it holds and has room for, receipts
-    /// (checked by `verify_receipt`), and its predictabilities (PRoPHET
-    /// transitivity).
+    /// (checked by `verify_receipt`), preimage receipts (committed via `commit_fn`),
+    /// and its predictabilities (PRoPHET transitivity).
     pub fn on_summary(
         &mut self,
         from: SignPk,
         s: Summary,
         now: Time,
         mut verify_receipt: impl FnMut(&Receipt) -> bool,
+        mut commit_fn: impl FnMut(&[u8; 32]) -> Hash32,
     ) {
         let ids = s.ids.iter().copied().take(SUMMARY_IDS);
         if s.full && s.ids.len() < SUMMARY_IDS {
@@ -1246,6 +1422,10 @@ impl Carrier {
             if self.wants_receipt(&r) && verify_receipt(&r) {
                 self.add_receipt(r);
             }
+        }
+        for secret in s.preimages.into_iter().take(SUMMARY_RECEIPTS) {
+            let commit = commit_fn(&secret);
+            self.add_preimage(Some(from), commit, secret);
         }
         let p_from = self.p(&from, now);
         let full = s.full;
@@ -1535,6 +1715,7 @@ impl Carrier {
             self.nb_has.remove(&k);
             self.nb_room.remove(&k);
             self.nb_refused.remove(&k);
+            self.unmatched_by_nb.remove(&k);
         }
     }
 

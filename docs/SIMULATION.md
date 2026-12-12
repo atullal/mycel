@@ -628,8 +628,9 @@ size: 502 s → 49–123 s wall. `conference` at 24 seats: 96 s → 15–20 s.
 
 #### Fixed 17: carrier summaries went to every neighbour every 10 s, whole
 
-Was open 1, first bullet. Each summary listed everything held, the latest
-256 receipts and up to 64 predictabilities (36 B each), whether anything had
+Was open 1, first bullet. Each summary historically listed everything held, the latest 256 signed
+receipts (96 B each; current `MYCEL/DTN/3` runs use 32-byte preimages in a
+two-tier store) and up to 64 predictabilities (36 B each), whether anything had
 changed or not: 8,004 B/s per device at 2,002 devices in `global-scale`,
 4,540 in `churn`.
 
