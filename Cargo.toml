@@ -102,6 +102,11 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.x-wing]
 opt-level = 3
+# aws-lc TLS ciphers & X25519MLKEM768 run in debug builds too.
+[profile.dev.package.aws-lc-sys]
+opt-level = 3
+[profile.dev.package.aws-lc-rs]
+opt-level = 3
 [profile.dev.package.automerge]
 opt-level = 3
 # Its internal debug assertions walk whole documents on every edit: typing

@@ -156,7 +156,7 @@ The opt-in wake service in the native apps sees the device’s push token, its p
 
 - **No external review.** The design and code have had internal adversarial reviews with regression tests, not an independent cryptographic audit.
 - **Signatures aren’t post-quantum.** Someone with a working quantum computer could forge membership changes and messages from then on. A forgery needs the quantum computer at the time of the attack, not later.
-- **Older builds still fall back to classical X25519 TLS.** Current builds prefer hybrid post-quantum `X25519MLKEM768` on peer QUIC handshakes, so traffic with older peers (or over Iroh relay HTTPS) still falls back to classical TLS; messages and lockboxes inside stay protected by their own encryption.
+- **Older builds still fall back to classical X25519 TLS.** Current builds prefer hybrid post-quantum `X25519MLKEM768` end to end between peers (including through relays); classical TLS is used only with older peers, `--no-default-features` builds, or HTTPS servers without ML-KEM, and messages and lockboxes inside stay protected by their own encryption.
 - **Metadata is visible** to keepers, relays, gateways and carriers, and the network sees IP addresses and local device names. There is no anonymity.
 - **Forward secrecy is per epoch, not per message.** Anyone with an epoch key reads every message under it.
 - **Downloaded files are stored decrypted** in the app’s folder, and most of the local database other than keys is not encrypted.
