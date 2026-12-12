@@ -2,7 +2,7 @@
 title: Security model
 description: What Mycel protects against, how keys and membership work, post-quantum lockboxes, and what isn’t protected yet.
 lede: What Mycel protects against, how keys and membership work, post-quantum lockboxes, and what isn’t protected yet.
-summary: Mycel decides who may read and write a chat with no server to ask. Each device has its own keys. A chat’s membership is a graph of operations signed by its admins, which every device checks the same way. Content is encrypted under a key for the current period, an epoch, and that key is sealed to each member with a hybrid of X25519 and the post-quantum ML-KEM-768. Removing someone always changes the key. Keys also change daily, and the keys others seal to are replaced weekly and deleted a month later, which limits what a stolen device key can open. Relays, carriers and delivery devices handle only ciphertext, but they can see which two devices are talking, when, and how much. Signatures and the connection handshake are not yet post-quantum. **Mycel’s cryptography has not had an external review.** It uses only standard, widely reviewed primitives, and the design has been through internal adversarial reviews, but you should not rely on it for anything that must stay secret until an independent audit is done.
+summary: Mycel decides who may read and write a chat with no server to ask. Each device has its own keys. A chat’s membership is a graph of operations signed by its admins, which every device checks the same way. Content is encrypted under a key for the current period, an epoch, and that key is sealed to each member with a hybrid of X25519 and the post-quantum ML-KEM-768. Peer connections also prefer a hybrid post-quantum TLS handshake (`X25519MLKEM768`), falling back to X25519 for older builds. Removing someone always changes the key. Keys also change daily, and the keys others seal to are replaced weekly and deleted a month later, which limits what a stolen device key can open. Relays, carriers and delivery devices handle only ciphertext, but they can see which two devices are talking, when, and how much. Signatures are not yet post-quantum. **Mycel’s cryptography has not had an external review.** It uses only standard, widely reviewed primitives, and the design has been through internal adversarial reviews, but you should not rely on it for anything that must stay secret until an independent audit is done.
 updated: 2026-12-11
 based: TRUST.md, ARCHITECTURE.md and SCREENS.md
 order: 3
@@ -118,7 +118,7 @@ Files are trees of small pieces, each sealed separately and named by the hash of
 
 ## On the wire
 
-Devices talk over QUIC connections with TLS 1.3, and each end is authenticated by its device key. Everything received is checked by the receiver; nothing is trusted because of who sent it. A device serves a chat only to its current members, and a removed device is sent the removal and nothing else.
+Devices talk over QUIC connections with TLS 1.3 (preferring hybrid post-quantum `X25519MLKEM768` between current builds, with classical fallback for older peers), and each end is authenticated by its device key. Everything received is checked by the receiver; nothing is trusted because of who sent it. A device serves a chat only to its current members, and a removed device is sent the removal and nothing else.
 <!-- TRUST.md §8 Transport rules, The mycel/2 protocol -->
 
 Strangers are kept at a distance. A chat started by someone who isn’t a contact arrives as a message request, and until it is accepted the device sends nothing back and accepts no files from it. A stranger can have at most 32 pending requests, and when strangers fill all 256 places the sender with the most pending loses its oldest first. Blocked devices are refused at the network layer. Every peer’s memory use is capped, and devices that share nothing with you draw from a separate pool, so a crowd of new keys can’t push out the people you talk to.
@@ -156,7 +156,7 @@ The opt-in wake service in the native apps sees the device’s push token, its p
 
 - **No external review.** The design and code have had internal adversarial reviews with regression tests, not an independent cryptographic audit.
 - **Signatures aren’t post-quantum.** Someone with a working quantum computer could forge membership changes and messages from then on. A forgery needs the quantum computer at the time of the attack, not later.
-- **The connection handshake is X25519 only.** Recorded traffic could be decrypted later, exposing its metadata. The messages and lockboxes inside stay protected by their own encryption.
+- **Older builds still fall back to classical X25519 TLS.** Current builds prefer hybrid post-quantum `X25519MLKEM768` on peer QUIC handshakes, so traffic with older peers (or over Iroh relay HTTPS) still falls back to classical TLS; messages and lockboxes inside stay protected by their own encryption.
 - **Metadata is visible** to keepers, relays, gateways and carriers, and the network sees IP addresses and local device names. There is no anonymity.
 - **Forward secrecy is per epoch, not per message.** Anyone with an epoch key reads every message under it.
 - **Downloaded files are stored decrypted** in the app’s folder, and most of the local database other than keys is not encrypted.

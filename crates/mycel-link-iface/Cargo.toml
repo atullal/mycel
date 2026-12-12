@@ -16,7 +16,7 @@ publish = false
 anyhow = "1.0.104"
 bytes = "1.12"
 mycel-crypto = { version = "0.1.0", path = "../mycel-crypto" }
-mycel-net = { version = "0.1.0", path = "../mycel-net" }
+mycel-net = { version = "0.1.0", path = "../mycel-net", default-features = false }
 parking_lot = "0.12.5"
 socket2 = { version = "0.6.5", features = ["all"] }
 tokio = { version = "1.53.2", features = ["net", "rt", "sync", "time", "macros"] }

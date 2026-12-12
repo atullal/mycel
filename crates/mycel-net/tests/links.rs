@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mycel_crypto::DeviceKeys;
-use mycel_net::iroh::{Endpoint, EndpointAddr, SecretKey, TransportAddr, endpoint::presets, protocol::Router};
+use mycel_net::iroh::{Endpoint, EndpointAddr, SecretKey, TransportAddr, protocol::Router};
 use mycel_net::link::transports::{PathSelection, PathSelectionContext, PathSelector};
 use mycel_net::link::{Link, MemNet, MycelPathSelector, PathKind, path_in_use};
 use mycel_net::{NetMode, Node, NodeOptions};
@@ -120,7 +120,7 @@ async fn live_connection_moves_to_another_link() {
     let bt = MemNet::new(1, PathKind::Bluetooth);
     let (ka, kb) = (DeviceKeys::generate(), DeviceKeys::generate());
     let ep = |k: &DeviceKeys| {
-        let mut b = Endpoint::builder(presets::Minimal)
+        let mut b = mycel_net::endpoint_builder()
             .secret_key(SecretKey::from_bytes(&k.seed()))
             .relay_mode(mycel_net::iroh::RelayMode::Disabled)
             .clear_ip_transports()
@@ -218,7 +218,7 @@ async fn path_in_use_on_a_connection_the_peer_dialed() {
     let bt = MemNet::new(1, PathKind::Bluetooth);
     let (ka, kb) = (DeviceKeys::generate(), DeviceKeys::generate());
     let ep = |k: &DeviceKeys, only: PathKind| {
-        let mut b = Endpoint::builder(presets::Minimal)
+        let mut b = mycel_net::endpoint_builder()
             .secret_key(SecretKey::from_bytes(&k.seed()))
             .relay_mode(mycel_net::iroh::RelayMode::Disabled)
             .clear_ip_transports()

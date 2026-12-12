@@ -10,6 +10,10 @@ repository.workspace = true
 homepage.workspace = true
 publish = false
 
+[features]
+default = ["pq-tls"]
+pq-tls = ["mycel-node/pq-tls"]
+
 [lib]
 name = "mycel_host"
 path = "src/lib.rs"
@@ -24,7 +28,7 @@ path = "src/main.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-mycel-node = { path = "../../../crates/mycel-node" }
+mycel-node = { path = "../../../crates/mycel-node", default-features = false }
 tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"

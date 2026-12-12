@@ -123,8 +123,9 @@ broken. A quantum computer breaks X25519; ML-KEM is the newer and less studied
 of the two.
 
 Every lockbox is hybrid, so every epoch key and every keyring handed to a new
-member is. Signatures (Ed25519) and the transport handshake (TLS 1.3 with
-X25519, [§8]) are still classical; [§10] says what that exposes. The symmetric
+member is. The transport handshake prefers hybrid post-quantum `X25519MLKEM768`
+with classical `X25519` fallback for older peers ([§8], [§10]). Signatures
+(`Ed25519`) are still classical; [§10] says what that exposes. The symmetric
 parts are unchanged: 256-bit keys, which Grover's algorithm does not bring
 within reach.
 
@@ -942,8 +943,10 @@ and nothing is trusted because of who sent it.
 One connection per pair of devices carries everything, under the ALPN `mycel/2`.
 Sync sessions, contact cards, ephemeral messages, blob requests and chunk
 requests are QUIC streams on it, each labelled by a stream-kind byte. Iroh
-authenticates the remote node ID, which equals the remote `sign_pk`. The
-handshake is TLS 1.3 with X25519 ([§10]).
+authenticates the remote node ID, which equals the remote `sign_pk`. Under
+default builds (`pq-tls`), the TLS 1.3 handshake prefers hybrid post-quantum
+`X25519MLKEM768` (via `aws-lc-rs`) and falls back to classical `X25519` when an
+older peer does not support it ([§10]).
 
 - Membership gate. A responder serves a space only to its current members,
   keepers included. Requests from non-members are refused. A device that was
@@ -1561,20 +1564,24 @@ Signatures are Ed25519: someone with a quantum computer could forge membership
 ops, envelopes and cards from then on. A forgery needs the quantum computer at
 the time of the attack, not later.
 
-The transport handshake is X25519 only: recorded traffic could be decrypted
-later. That exposes what [§8b] lists as metadata, and the envelopes and
-lockboxes inside, which are encrypted again under epoch keys and hybrid
-lockboxes.
+Under the default `pq-tls` feature (`crates/mycel-net/src/tls.rs`, building Iroh
+with `tls-aws-lc-rs`), peer QUIC TLS 1.3 handshakes prefer hybrid post-quantum
+`X25519MLKEM768` while keeping classical groups (`X25519`, `SECP256R1`,
+`SECP384R1`) so connections with older builds or classical relay/probe HTTPS
+servers keep working. Between upgraded peers, this protects live sync exchanges
+(including signed unencrypted membership ops inside `mycel/2`) against
+harvest-now-decrypt-later attacks; TLS 1.3 authenticates the negotiated key
+exchange so an active attacker cannot silently downgrade two upgraded peers.
+Older peers that only offer `X25519` (and builds compiled with
+`--no-default-features` using `ring` instead of `aws-lc-rs`) still negotiate
+classical TLS 1.3, and Iroh's own HTTPS clients to relay/DNS infrastructure use
+classical TLS (acceptable because relays carry end-to-end encrypted QUIC).
+Notice the `wake` service HTTPS client (`crates/mycel-native/src/wake.rs`) also
+uses `transport_crypto()` when `pq-tls` is enabled.
 
-A hybrid handshake exists in the stack Mycel builds on but is not used. The
-rustls version in the lockfile offers X25519MLKEM768 only with its `aws-lc-rs`
-provider, Iroh takes that provider behind its `tls-aws-lc-rs` feature
-(`Builder::crypto_provider`), and noq has a test for such a handshake. Mycel
-builds Iroh with `ring`, which has no ML-KEM, and switching means building
-AWS-LC (C and assembly) for every platform.
-
-ML-KEM-768 and its Rust implementation (`ml-kem`) are also much younger than
-X25519. The hybrid is there so that a flaw in them costs nothing today.
+ML-KEM-768 and the hybrid (`ml-kem`, `X25519MLKEM768`) pair a younger
+post-quantum primitive with classical `X25519`, so a flaw in either component
+alone does not break secrecy today.
 
 ### Metadata
 

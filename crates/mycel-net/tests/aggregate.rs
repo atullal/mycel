@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use mycel_crypto::DeviceKeys;
 use mycel_net::iroh::endpoint::Connection;
 use mycel_net::iroh::protocol::{AcceptError, ProtocolHandler, Router};
-use mycel_net::iroh::{Endpoint, EndpointAddr, SecretKey, TransportAddr, endpoint::presets};
+use mycel_net::iroh::{Endpoint, EndpointAddr, SecretKey, TransportAddr};
 use mycel_net::link::{Link, MemNet, MycelPathSelector, PathKind};
 
 /// Both tests measure throughput: side by side they starve each other of
@@ -50,7 +50,7 @@ struct Pair {
 async fn pair(nets: &[&MemNet]) -> Pair {
     let (ka, kb) = (DeviceKeys::generate(), DeviceKeys::generate());
     let ep = |k: &DeviceKeys| {
-        let mut b = Endpoint::builder(presets::Minimal)
+        let mut b = mycel_net::endpoint_builder()
             .secret_key(SecretKey::from_bytes(&k.seed()))
             .relay_mode(mycel_net::iroh::RelayMode::Disabled)
             .clear_ip_transports()

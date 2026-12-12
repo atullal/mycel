@@ -145,8 +145,10 @@ link.
 
 ### Connections and protocols
 
-Connections are QUIC, dialled by public key. Iroh tries hole punching first
-and falls back to a relay server, which sees only encrypted QUIC traffic.
+Connections are QUIC with TLS 1.3 (preferring hybrid post-quantum
+`X25519MLKEM768` with classical `X25519` fallback), dialled by public key.
+Iroh tries hole punching first and falls back to a relay server, which sees only
+encrypted QUIC traffic.
 The remote node ID is a device key, so every connection is authenticated
 to a device, and L2 maps that device to its roles.
 

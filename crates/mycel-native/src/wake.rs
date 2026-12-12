@@ -88,7 +88,11 @@ impl Wake {
         let signature = node.node().keys().sign(DOMAIN, &[body.as_bytes()]);
         // Pin the public root set, including on platforms without a process-wide TLS provider.
         let roots = rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        let tls = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        #[cfg(feature = "pq-tls")]
+        let provider = mycel_node::transport_crypto();
+        #[cfg(not(feature = "pq-tls"))]
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let tls = rustls::ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()?
             .with_root_certificates(roots)
             .with_no_client_auth();
