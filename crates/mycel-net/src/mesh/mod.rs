@@ -497,11 +497,25 @@ impl Aqm {
     }
 }
 
-type ReceiptObserver = Arc<dyn Fn(Hash32, SignPk, mycel_crypto::Sig) + Send + Sync>;
-/// Takes a bundle for us: `true` once we are done with it (applied, or refused
-/// for good), which acknowledges it and signs its receipt; `false` only for a
-/// failure that may pass, so carriers offer it again.
-type BundleReceiver = Arc<dyn Fn(SignPk, Bytes) -> bool + Send + Sync>;
+pub(crate) enum ReceiptEvent {
+    Signed { id: Hash32, dst: SignPk, sig: mycel_crypto::Sig },
+    Preimage(Hash32),
+}
+
+type ReceiptObserver = Arc<dyn Fn(ReceiptEvent) + Send + Sync>;
+
+pub(crate) enum BundleAck {
+    Reject,
+    Preimage([u8; 32]),
+    NoReceipt,
+    LegacySign,
+}
+
+/// Takes a bundle for us: `Reject` only for a temporary local storage failure
+/// so carriers offer again; otherwise acknowledges without delay (with a
+/// sealed preimage when `MYCEL/DTN/3`, nothing on corrupt DTN/3, or legacy
+/// signature when older formats).
+type BundleReceiver = Arc<dyn Fn(SignPk, Bytes) -> BundleAck + Send + Sync>;
 
 struct Driver {
     keys: Arc<DeviceKeys>,
@@ -1140,24 +1154,18 @@ impl Driver {
         let idle = crate::resources::IDLE_TIMEOUT;
         let (bytes, _permit) = crate::resources::read_body(&mut rx, MAX_SUMMARY, true, permit, idle).await?;
         let Some((&K_SUMMARY, body)) = bytes.split_first() else { return Ok(()) };
-        let w: WireSummary = postcard::from_bytes(body)?;
-        let s = dtn::Summary {
-            full: w.full,
-            ids: w.ids,
-            receipts: w.receipts.into_iter().map(|(id, dst, sig)| dtn::Receipt { id, dst, sig }).collect(),
-            preds: w.preds,
-            free: w.free,
-            evictable: w.evictable,
-            wants: w.wants,
-        };
+        let s = decode_wire_summary(body)?;
         let now = self.now();
         if let Some(observer) = self.receipt_observer.lock().clone() {
             for r in s.receipts.iter().take(dtn::SUMMARY_RECEIPTS) {
-                observer(r.id, r.dst, r.sig);
+                observer(ReceiptEvent::Signed { id: r.id, dst: r.dst, sig: r.sig });
+            }
+            for secret in s.preimages.iter().take(dtn::SUMMARY_RECEIPTS) {
+                observer(ReceiptEvent::Preimage(crate::sealed_bundle::receipt_commit(secret)));
             }
         }
         if let Some(c) = &self.carrier {
-            c.lock().on_summary(from, s, now, verify_receipt);
+            c.lock().on_summary(from, s, now, verify_receipt, crate::sealed_bundle::receipt_commit);
         }
         Ok(())
     }
@@ -1175,17 +1183,7 @@ impl Driver {
         let frames = self.frames.peer(&from);
         let (head, _head_permit) = read_frame(&mut rx, MAX_OFFER, crate::resources::FIRST_FRAME, &frames).await?;
         let Some((&K_OFFER, body)) = head.split_first() else { return Ok(()) };
-        let w: WireOffer = postcard::from_bytes(body)?;
-        let o = dtn::Offer {
-            id: w.id,
-            src: w.src,
-            dst: w.dst,
-            size: w.size,
-            created: w.created,
-            lifetime: w.lifetime,
-            copies: w.copies,
-            sig: w.sig,
-        };
+        let o = decode_wire_offer(body)?;
         let answer = {
             let mut c = c.lock();
             c.set_clock(self.now(), wall_ms());
@@ -1233,17 +1231,19 @@ impl Driver {
         };
         if cut || payload.len() < want {
             if payload.len() as u64 > at {
-                c.lock().keep_partial(o.id, o.src, Bytes::from(payload), self.now());
+                c.lock().keep_partial(o.id, o.src, o.receipt, Bytes::from(payload), self.now());
             }
             return Ok(());
         }
+        let payload = Bytes::from(payload);
         let b = dtn::Bundle {
             id: o.id,
             src: o.src,
             dst: o.dst,
             created: o.created,
             lifetime: o.lifetime,
-            payload: Bytes::from(payload),
+            receipt: crate::sealed_bundle::receipt_commitment(&payload),
+            payload,
             sig: o.sig,
         };
         let now = self.now();
@@ -1252,18 +1252,25 @@ impl Driver {
             dtn::Accepted::ForMe(b) => {
                 let receiver = self.bundle_sink.lock().clone();
                 let id = b.id;
-                // done = applied or refused for good: either way no copy
-                // needs to reach us again
-                let done = if let Some(receiver) = receiver {
+                let ack = if let Some(receiver) = receiver {
                     tokio::task::spawn_blocking(move || receiver(b.src, b.payload)).await?
                 } else {
-                    false
+                    BundleAck::Reject
                 };
-                if done {
-                    let sig = self.keys.sign(RECEIPT_CTX, &[&id.0]);
-                    c.lock().add_receipt(dtn::Receipt { id, dst: self.me, sig });
+                match ack {
+                    BundleAck::Reject => false,
+                    BundleAck::Preimage(secret) => {
+                        let commit = crate::sealed_bundle::receipt_commit(&secret);
+                        c.lock().add_preimage(None, commit, secret);
+                        true
+                    }
+                    BundleAck::NoReceipt => true,
+                    BundleAck::LegacySign => {
+                        let sig = self.keys.sign(RECEIPT_CTX, &[&id.0]);
+                        c.lock().add_receipt(dtn::Receipt { id, dst: self.me, sig });
+                        true
+                    }
                 }
-                done
             }
             dtn::Accepted::Refused(_) => false,
             dtn::Accepted::Duplicate | dtn::Accepted::Stored => true,
@@ -1288,13 +1295,16 @@ impl Driver {
         let due = c.lock().summaries(now, &neighbours);
         for (k, s) in due {
             let wire = WireSummary {
-                full: s.full,
-                ids: s.ids,
-                receipts: s.receipts.into_iter().map(|r| (r.id, r.dst, r.sig)).collect(),
-                preds: s.preds,
-                free: s.free,
-                evictable: s.evictable,
-                wants: s.wants,
+                base: WireSummaryBase {
+                    full: s.full,
+                    ids: s.ids,
+                    receipts: s.receipts.into_iter().map(|r| (r.id, r.dst, r.sig)).collect(),
+                    preds: s.preds,
+                    free: s.free,
+                    evictable: s.evictable,
+                    wants: s.wants,
+                },
+                preimages: s.preimages,
             };
             let Ok(body) = crate::wire::encode_bounded(&wire, MAX_SUMMARY - 1) else { continue };
             let Some(conn) = self.conn(&k) else { continue };
@@ -1384,7 +1394,8 @@ impl Driver {
         let created = wall_ms();
         let lifetime = lifetime.as_millis() as u64;
         let sig = self.keys.sign(BUNDLE_CTX, &[&id.0, &created.to_be_bytes(), &lifetime.to_be_bytes()]);
-        let b = dtn::Bundle { id, src: self.me, dst, created, lifetime, payload, sig };
+        let receipt = crate::sealed_bundle::receipt_commitment(&payload);
+        let b = dtn::Bundle { id, src: self.me, dst, created, lifetime, payload, sig, receipt };
         c.lock().originate(b, self.now()).ok()?;
         Some(id)
     }
@@ -1592,8 +1603,18 @@ impl Mesh {
     }
 
     /// Where bundles for us go: `(source, payload)`.
+    ///
+    /// Returns [`BundleAck::NoReceipt`] for `MYCEL/DTN/3\0` payloads so carriers
+    /// do not learn a receipt preimage without opening the lockbox; callers
+    /// that need DTN/3 carrier clearing should use [`Self::set_bundle_receiver`].
     pub fn set_bundle_sink(&self, tx: mpsc::UnboundedSender<(SignPk, Bytes)>) {
-        self.set_bundle_receiver(Arc::new(move |peer, payload| tx.send((peer, payload)).is_ok()));
+        self.set_bundle_receiver(Arc::new(move |peer, payload| {
+            let is_v3 = payload.starts_with(crate::sealed_bundle::PREFIX3);
+            if tx.send((peer, payload)).is_err() {
+                return BundleAck::Reject;
+            }
+            if is_v3 { BundleAck::NoReceipt } else { BundleAck::LegacySign }
+        }));
     }
 
     pub(super) fn set_receipt_observer(&self, observer: ReceiptObserver) {
@@ -1646,10 +1667,11 @@ impl Mesh {
                 } else {
                     b.src == author.sign_pk()
                         && b.dst == reader.sign_pk()
-                        && b.payload.starts_with(crate::sealed_bundle::PREFIX)
+                        && (b.payload.starts_with(crate::sealed_bundle::PREFIX3)
+                            || b.payload.starts_with(crate::sealed_bundle::PREFIX))
                         && !b.payload.windows(32).any(|w| w == id.0)
-                        && crate::sealed_bundle::open(reader, author.sign_pk(), &b.payload).is_ok_and(|inner| {
-                            match inner {
+                        && crate::sealed_bundle::open(reader, author.sign_pk(), &b.payload).is_ok_and(|opened| {
+                            match opened.inner {
                                 crate::sealed_bundle::Inner::Data { envelopes, .. } => {
                                     envelopes.iter().any(|e| e.id() == id)
                                 }
@@ -1837,7 +1859,7 @@ const SENDS_PER_NEIGHBOUR: usize = 8;
 
 /// A bundle offered before its payload.
 #[derive(Serialize, Deserialize)]
-struct WireOffer {
+struct WireOfferBase {
     id: Hash32,
     src: SignPk,
     dst: SignPk,
@@ -1846,6 +1868,12 @@ struct WireOffer {
     lifetime: u64,
     sig: mycel_crypto::Sig,
     copies: u8,
+}
+
+#[derive(Serialize, Deserialize)]
+struct WireOffer {
+    base: WireOfferBase,
+    receipt: Option<Hash32>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -1867,7 +1895,7 @@ impl From<dtn::Answer> for WireAnswer {
 }
 
 #[derive(Serialize, Deserialize)]
-struct WireSummary {
+struct WireSummaryBase {
     /// `ids` are all it holds (else: what it took since its last summary).
     full: bool,
     ids: Vec<Hash32>,
@@ -1878,6 +1906,55 @@ struct WireSummary {
     evictable: Vec<(u64, u64)>,
     /// Destinations it asks our predictabilities for.
     wants: Vec<SignPk>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct WireSummary {
+    base: WireSummaryBase,
+    preimages: Vec<[u8; 32]>,
+}
+
+fn decode_wire_offer(body: &[u8]) -> Result<dtn::Offer> {
+    let (base, rest) = postcard::take_from_bytes::<WireOfferBase>(body)?;
+    let receipt = if rest.is_empty() {
+        None
+    } else {
+        let (receipt, trailing) = postcard::take_from_bytes::<Option<Hash32>>(rest)?;
+        anyhow::ensure!(trailing.is_empty(), "trailing offer bytes");
+        receipt
+    };
+    Ok(dtn::Offer {
+        id: base.id,
+        src: base.src,
+        dst: base.dst,
+        size: base.size,
+        created: base.created,
+        lifetime: base.lifetime,
+        copies: base.copies,
+        sig: base.sig,
+        receipt,
+    })
+}
+
+fn decode_wire_summary(body: &[u8]) -> Result<dtn::Summary> {
+    let (base, rest) = postcard::take_from_bytes::<WireSummaryBase>(body)?;
+    let preimages = if rest.is_empty() {
+        Vec::new()
+    } else {
+        let (preimages, trailing) = postcard::take_from_bytes::<Vec<[u8; 32]>>(rest)?;
+        anyhow::ensure!(trailing.is_empty(), "trailing summary bytes");
+        preimages
+    };
+    Ok(dtn::Summary {
+        full: base.full,
+        ids: base.ids,
+        receipts: base.receipts.into_iter().map(|(id, dst, sig)| dtn::Receipt { id, dst, sig }).collect(),
+        preimages,
+        preds: base.preds,
+        free: base.free,
+        evictable: base.evictable,
+        wants: base.wants,
+    })
 }
 
 /// A bundle's id: the same data for the same destination is the same bundle.
@@ -1893,6 +1970,7 @@ fn verify_bundle(b: &dtn::Bundle) -> bool {
 
 fn verify_bundle_signature(b: &dtn::Bundle) -> bool {
     b.id == bundle_id(&b.src, &b.dst, &b.payload)
+        && b.receipt == crate::sealed_bundle::receipt_commitment(&b.payload)
         && b.src.verify(BUNDLE_CTX, &[&b.id.0, &b.created.to_be_bytes(), &b.lifetime.to_be_bytes()], &b.sig).is_ok()
 }
 
@@ -1924,14 +2002,17 @@ async fn send_bundle(
     frames: &crate::resources::PeerFrames,
 ) -> Result<Sent> {
     let offer = WireOffer {
-        id: b.id,
-        src: b.src,
-        dst: b.dst,
-        size: b.payload.len() as u64,
-        created: b.created,
-        lifetime: b.lifetime,
-        sig: b.sig,
-        copies,
+        base: WireOfferBase {
+            id: b.id,
+            src: b.src,
+            dst: b.dst,
+            size: b.payload.len() as u64,
+            created: b.created,
+            lifetime: b.lifetime,
+            sig: b.sig,
+            copies,
+        },
+        receipt: b.receipt,
     };
     let mut msg = vec![K_OFFER];
     msg.extend_from_slice(&crate::wire::encode_bounded(&offer, MAX_OFFER - 1)?);
@@ -2120,5 +2201,59 @@ impl CustomSender for MeshSender {
         }
         // Like UDP: sent means handed on, not delivered.
         Poll::Ready(Ok(()))
+    }
+}
+
+#[cfg(test)]
+mod wire_compat_tests {
+    use super::*;
+
+    #[test]
+    fn wire_offer_and_summary_accept_legacy_base_and_trailing_dtn3_fields() {
+        let keys = mycel_crypto::DeviceKeys::generate();
+        let src = keys.sign_pk();
+        let dst = mycel_crypto::DeviceKeys::generate().sign_pk();
+        let id = Hash32([1u8; 32]);
+        let sig = mycel_crypto::Sig([2u8; 64]);
+        let commit = Hash32([3u8; 32]);
+        let preimage = [4u8; 32];
+
+        let offer_base = WireOfferBase { id, src, dst, size: 3232, created: 10, lifetime: 20, sig, copies: 1 };
+        let legacy_offer_bytes = crate::wire::encode_bounded(&offer_base, MAX_OFFER - 1).unwrap();
+        let decoded_legacy_offer = decode_wire_offer(&legacy_offer_bytes).unwrap();
+        assert_eq!(decoded_legacy_offer.id, id);
+        assert_eq!(decoded_legacy_offer.receipt, None);
+
+        let dtn3_offer = WireOffer { base: offer_base, receipt: Some(commit) };
+        let dtn3_offer_bytes = crate::wire::encode_bounded(&dtn3_offer, MAX_OFFER - 1).unwrap();
+        let decoded_dtn3_offer = decode_wire_offer(&dtn3_offer_bytes).unwrap();
+        assert_eq!(decoded_dtn3_offer.receipt, Some(commit));
+
+        let mut bad_offer = dtn3_offer_bytes.clone();
+        bad_offer.push(0x99);
+        assert!(decode_wire_offer(&bad_offer).is_err());
+
+        let summary_base = WireSummaryBase {
+            full: true,
+            ids: vec![id],
+            receipts: vec![(id, dst, sig)],
+            preds: vec![(dst, 0.5)],
+            free: 4096,
+            evictable: vec![(100, 3232)],
+            wants: vec![dst],
+        };
+        let legacy_summary_bytes = crate::wire::encode_bounded(&summary_base, MAX_SUMMARY - 1).unwrap();
+        let decoded_legacy_summary = decode_wire_summary(&legacy_summary_bytes).unwrap();
+        assert!(decoded_legacy_summary.full);
+        assert!(decoded_legacy_summary.preimages.is_empty());
+
+        let dtn3_summary = WireSummary { base: summary_base, preimages: vec![preimage] };
+        let dtn3_summary_bytes = crate::wire::encode_bounded(&dtn3_summary, MAX_SUMMARY - 1).unwrap();
+        let decoded_dtn3_summary = decode_wire_summary(&dtn3_summary_bytes).unwrap();
+        assert_eq!(decoded_dtn3_summary.preimages, vec![preimage]);
+
+        let mut bad_summary = dtn3_summary_bytes.clone();
+        bad_summary.push(0x99);
+        assert!(decode_wire_summary(&bad_summary).is_err());
     }
 }

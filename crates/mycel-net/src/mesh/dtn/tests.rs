@@ -11,12 +11,33 @@ fn key(i: u32) -> SignPk {
     SignPk(k)
 }
 
-fn bundle(src: SignPk, dst: SignPk, n: u8, lifetime: u64) -> Bundle {
+fn commit(secret: &[u8; 32]) -> Hash32 {
+    Hash32::digest(crate::sealed_bundle::RECEIPT_COMMIT_CTX, secret)
+}
+
+fn secret_for(n: u8) -> [u8; 32] {
+    Hash32::digest("mycel/test/dtn-secret", &[n]).0
+}
+
+fn bundle_with_commit(src: SignPk, dst: SignPk, n: u8, lifetime: u64, receipt: Option<Hash32>) -> Bundle {
     let mut idb = [0u8; 32];
     idb[0] = n;
     idb[1..5].copy_from_slice(&src.0[..4]);
     idb[5..9].copy_from_slice(&dst.0[..4]);
-    Bundle { id: Hash32(idb), src, dst, created: 0, lifetime, payload: Bytes::from(vec![n; 1000]), sig: Sig([0; 64]) }
+    Bundle {
+        id: Hash32(idb),
+        src,
+        dst,
+        created: 0,
+        lifetime,
+        payload: Bytes::from(vec![n; 1000]),
+        sig: Sig([0; 64]),
+        receipt,
+    }
+}
+
+fn bundle(src: SignPk, dst: SignPk, n: u8, lifetime: u64) -> Bundle {
+    bundle_with_commit(src, dst, n, lifetime, None)
 }
 
 struct World {
@@ -75,7 +96,7 @@ impl World {
         for i in 0..n {
             for j in self.contacts[i].clone() {
                 let s = self.nodes[j].summary(now);
-                self.nodes[i].on_summary(key(j as u32), s, now, |_| true);
+                self.nodes[i].on_summary(key(j as u32), s, now, |_| true, commit);
             }
         }
         for i in 0..n {
@@ -287,9 +308,9 @@ fn receipts_clear_carrier_copies() {
     // the receipt travels in summaries: 4 → 2 → 1 (no transfers involved)
     let s4 = w.nodes[4].summary(w.now);
     assert_eq!(s4.receipts.len(), 1);
-    w.nodes[2].on_summary(key(4), s4, w.now, |_| true);
+    w.nodes[2].on_summary(key(4), s4, w.now, |_| true, commit);
     let s2 = w.nodes[2].summary(w.now);
-    w.nodes[1].on_summary(key(2), s2, w.now, |_| true);
+    w.nodes[1].on_summary(key(2), s2, w.now, |_| true, commit);
     assert!(!w.nodes[1].holds(&x.id) && !w.nodes[2].holds(&x.id), "copies cleared");
     let cleared: u64 = w.nodes.iter().map(|c| c.stats().cleared_by_receipt).sum();
     assert_eq!(cleared, 2);
@@ -297,7 +318,7 @@ fn receipts_clear_carrier_copies() {
     let y = bundle(key(0), key(4), 4, 3_600_000);
     w.nodes[1].accept(key(0), y.clone(), 1, 0, |_| true);
     let fake = Summary { receipts: vec![Receipt { id: y.id, dst: y.dst, sig: Sig([1; 64]) }], ..Summary::default() };
-    w.nodes[1].on_summary(key(3), fake, w.now, |_| false);
+    w.nodes[1].on_summary(key(3), fake, w.now, |_| false, commit);
     assert!(w.nodes[1].holds(&y.id));
     // and a cleared bundle isn't taken again
     assert_eq!(w.nodes[1].accept(key(0), x, 1, 0, |_| true), Accepted::Duplicate);
@@ -507,7 +528,7 @@ fn a_refusal_marks_the_neighbour_full_until_its_next_summary() {
     assert!(c.plan(1_000, |_| Toward::Nowhere, &nb).is_empty(), "full: nothing offered");
     // its summary says it has room again
     let room = Summary { free: 1 << 20, ..Summary::default() };
-    c.on_summary(key(1), room, 2_000, |_| true);
+    c.on_summary(key(1), room, 2_000, |_| true, commit);
     assert_eq!(c.plan(2_000, |_| Toward::Nowhere, &nb).len(), 2);
 }
 
@@ -520,7 +541,7 @@ fn cut_transfers_resume() {
     let mut c = Carrier::new(key(1), cfg);
     let x = bundle(key(2), key(3), 1, 3_600_000);
     assert_eq!(c.offered(key(4), &Offer::of(&x, 1), 0, |_| true), Answer::Take { from: 0 });
-    c.keep_partial(x.id, x.src, x.payload.slice(..600), 0);
+    c.keep_partial(x.id, x.src, x.receipt, x.payload.slice(..600), 0);
     // another neighbour with the same bundle: the rest only
     assert_eq!(c.offered(key(5), &Offer::of(&x, 1), 1_000, |_| true), Answer::Take { from: 600 });
     assert_eq!(c.partial(&x.id).map(|p| p.len()), Some(600));
@@ -530,7 +551,7 @@ fn cut_transfers_resume() {
     // bounded: a quarter of capacity (2,000 bytes) in all, oldest first
     let ys: Vec<Bundle> = (10..14).map(|n| bundle(key(7), key(3), n, 3_600_000)).collect();
     for (k, y) in ys.iter().enumerate() {
-        c.keep_partial(y.id, key(20 + k as u32), y.payload.slice(..900), k as Time);
+        c.keep_partial(y.id, key(20 + k as u32), y.receipt, y.payload.slice(..900), k as Time);
     }
     let kept: Vec<bool> = ys.iter().map(|y| c.partial(&y.id).is_some()).collect();
     assert_eq!(kept, vec![false, false, true, true]);
@@ -640,7 +661,7 @@ fn room_aware_gradient_prefers_room() {
         c.originate(x, 0).unwrap();
         for (nb, free) in [(1u32, 1_000u64), (2, 1_000_000)] {
             let s = Summary { preds: vec![(INTERNET, 1.0)], free, ..Summary::default() };
-            c.on_summary(key(nb), s, 0, |_| true);
+            c.on_summary(key(nb), s, 0, |_| true, commit);
         }
         // key(1) wins ties on key order, so only room can make it key(2)
         let plan = c.plan(1_000, |_| Toward::Nowhere, &[key(1), key(2)]);
@@ -688,10 +709,10 @@ fn summaries_say_what_changed_and_only_what_the_gradient_uses() {
     assert!(c.summaries(SUMMARY_FULL + 1, &nb)[0].1.full, "a new hop connection hears everything");
     // the other side: a full summary replaces what we knew, a delta adds
     let mut d = Carrier::new(key(9), DtnConfig::default());
-    d.on_summary(key(0), Summary { full: true, ids: vec![x.id], ..Summary::default() }, 0, |_| true);
-    d.on_summary(key(0), Summary { ids: vec![y.id], ..Summary::default() }, 1, |_| true);
+    d.on_summary(key(0), Summary { full: true, ids: vec![x.id], ..Summary::default() }, 0, |_| true, commit);
+    d.on_summary(key(0), Summary { ids: vec![y.id], ..Summary::default() }, 1, |_| true, commit);
     assert_eq!(d.nb_has[&key(0)].len(), 2);
-    d.on_summary(key(0), Summary { full: true, ids: vec![y.id], ..Summary::default() }, 2, |_| true);
+    d.on_summary(key(0), Summary { full: true, ids: vec![y.id], ..Summary::default() }, 2, |_| true, commit);
     assert_eq!(d.nb_has[&key(0)].len(), 1);
 }
 
@@ -703,7 +724,7 @@ fn internet_gradient_full_summary_does_not_broadcast_encounters() {
     for p in 1..=5 {
         c.encounter(key(p), 0);
     }
-    c.on_summary(nb, Summary { full: true, wants: vec![key(2)], ..Summary::default() }, 0, |_| true);
+    c.on_summary(nb, Summary { full: true, wants: vec![key(2)], ..Summary::default() }, 0, |_| true, commit);
     let s = c.summaries(0, &[nb]);
     assert_eq!(s.len(), 1);
     assert!(s[0].1.full);
@@ -729,7 +750,7 @@ fn wants_bring_destination_predictabilities() {
     let mut cb = Carrier::new(b, DtnConfig::default());
     // they meet; then b meets the destination (its full summary is past)
     let (_, first) = cb.summaries(0, &[a]).pop().expect("first contact");
-    ca.on_summary(b, first, 0, |_| true);
+    ca.on_summary(b, first, 0, |_| true, commit);
     cb.encounter(dst, 0);
     assert!(cb.summaries(SUMMARY_GAP, &[a]).is_empty(), "nobody asked: it waits for the next full summary");
     let x = bundle(key(3), dst, 1, 3_600_000);
@@ -737,10 +758,10 @@ fn wants_bring_destination_predictabilities() {
     assert!(ca.plan(0, |_| Toward::Unreachable, &[b]).is_empty(), "nobody known better yet");
     let (_, sa) = ca.summaries(0, &[b]).pop().expect("first contact");
     assert_eq!(sa.wants, vec![dst]);
-    cb.on_summary(a, sa, 0, |_| true);
+    cb.on_summary(a, sa, 0, |_| true, commit);
     let (_, sb) = cb.summaries(2 * SUMMARY_GAP, &[a]).pop().expect("a want is news");
     assert!(!sb.full && sb.preds.iter().any(|(k, p)| *k == dst && *p > 0.5), "{sb:?}");
-    ca.on_summary(b, sb, 2 * SUMMARY_GAP, |_| true);
+    ca.on_summary(b, sb, 2 * SUMMARY_GAP, |_| true, commit);
     let plan = ca.plan(2 * SUMMARY_GAP, |_| Toward::Unreachable, &[b]);
     assert_eq!(plan.iter().map(|t| (t.to, t.why)).collect::<Vec<_>>(), vec![(b, Why::Gradient)]);
 }
@@ -846,6 +867,7 @@ fn reboot_after_expiry_discards_only_the_expired_signed_custody() {
             lifetime: lt,
             payload,
             sig: keys.sign(crate::mesh::BUNDLE_CTX, &[&id.0, &before.to_be_bytes(), &lt.to_be_bytes()]),
+            receipt: None,
         }
     };
     let expired = make(100);
@@ -886,7 +908,7 @@ fn a_bad_custody_row_is_discarded_not_fatal() {
         } else {
             Sig([0; 64])
         };
-        Bundle { id, src, dst, created: before, lifetime: lt, payload, sig }
+        Bundle { id, src, dst, created: before, lifetime: lt, payload, sig, receipt: None }
     };
     let (good, unsigned) = (make("good", true), make("unsigned", false));
     let (good_id, unsigned_id) = (good.id, unsigned.id);
@@ -931,7 +953,7 @@ fn a_receipt_naming_another_destination_never_replaces_a_known_one() {
     let mut c = Carrier::new(key(1), DtnConfig::default());
     let x = bundle(src, dst, 1, 3_600_000);
     c.add_receipt(genuine(x.id));
-    c.on_summary(key(2), with_receipt(forged(x.id)), 0, |_| true);
+    c.on_summary(key(2), with_receipt(forged(x.id)), 0, |_| true, commit);
     c.add_receipt(forged(x.id));
     assert_eq!(c.summary(0).receipts, vec![genuine(x.id)]);
     assert_eq!(c.accept(src, x.clone(), 1, 0, |_| true), Accepted::Duplicate);
@@ -941,18 +963,165 @@ fn a_receipt_naming_another_destination_never_replaces_a_known_one() {
     // forged first: it stays only until the bundle proves it wrong
     let mut c = Carrier::new(key(1), DtnConfig::default());
     let y = bundle(src, dst, 2, 3_600_000);
-    c.on_summary(key(2), with_receipt(forged(y.id)), 0, |_| true);
-    c.on_summary(key(3), with_receipt(genuine(y.id)), 0, |_| true);
+    c.on_summary(key(2), with_receipt(forged(y.id)), 0, |_| true, commit);
+    c.on_summary(key(3), with_receipt(genuine(y.id)), 0, |_| true, commit);
     assert_eq!(c.summary(0).receipts, vec![forged(y.id)], "no proof yet either way");
     assert!(matches!(c.accept(src, y.clone(), 1, 0, |_| true), Accepted::Stored));
-    c.on_summary(key(3), with_receipt(genuine(y.id)), 0, |_| true);
+    c.on_summary(key(3), with_receipt(genuine(y.id)), 0, |_| true, commit);
     assert!(!c.holds(&y.id), "the genuine receipt clears the copy");
     assert_eq!(c.summary(0).receipts, vec![genuine(y.id)]);
 
     // the destination's own receipt replaces a forgery
     let mut d = Carrier::new(dst, DtnConfig::default());
     let z = bundle(src, dst, 3, 3_600_000);
-    d.on_summary(key(2), with_receipt(forged(z.id)), 0, |_| true);
+    d.on_summary(key(2), with_receipt(forged(z.id)), 0, |_| true, commit);
     d.add_receipt(genuine(z.id));
     assert_eq!(d.summary(0).receipts, vec![genuine(z.id)]);
+}
+
+#[test]
+fn preimage_receipt_clears_held_and_partial_bundles_and_rejects_reoffers() {
+    let (src, dst) = (key(0), key(4));
+    let secret = secret_for(1);
+    let cm = commit(&secret);
+    let x = bundle_with_commit(src, dst, 1, 3_600_000, Some(cm));
+    let partial = bundle_with_commit(src, dst, 2, 3_600_000, Some(cm));
+
+    let mut c = Carrier::new(key(1), DtnConfig::default());
+    assert!(matches!(c.accept(src, x.clone(), 1, 0, |_| true), Accepted::Stored));
+    c.keep_partial(partial.id, partial.src, partial.receipt, partial.payload.slice(..300), 0);
+    assert!(c.partial(&partial.id).is_some());
+
+    c.on_summary(key(2), Summary { preimages: vec![secret], ..Summary::default() }, 10, |_| true, commit);
+    assert!(!c.holds(&x.id), "held copy cleared by preimage");
+    assert!(c.partial(&partial.id).is_none(), "matching partial cleared by preimage");
+    assert_eq!(c.stats().cleared_by_receipt, 1);
+    assert_eq!(c.summary(10).preimages, vec![secret]);
+    assert_eq!(c.offered(src, &Offer::of(&x, 1), 20, |_| true), Answer::Duplicate);
+    assert_eq!(c.accept(src, x, 1, 20, |_| true), Accepted::Duplicate);
+    assert_eq!(c.offered(src, &Offer::of(&partial, 1), 20, |_| true), Answer::Duplicate);
+    assert_eq!(c.accept(src, partial, 1, 20, |_| true), Accepted::Duplicate);
+}
+
+#[test]
+fn wrong_preimage_does_not_clear_or_block_genuine_preimage() {
+    let (src, dst) = (key(0), key(4));
+    let secret = secret_for(7);
+    let wrong = secret_for(8);
+    let x = bundle_with_commit(src, dst, 7, 3_600_000, Some(commit(&secret)));
+
+    let mut c = Carrier::new(key(1), DtnConfig::default());
+    assert!(matches!(c.accept(src, x.clone(), 1, 0, |_| true), Accepted::Stored));
+
+    c.on_summary(key(9), Summary { preimages: vec![wrong], ..Summary::default() }, 10, |_| true, commit);
+    assert!(c.holds(&x.id), "wrong preimage must not clear held bundle");
+    assert_eq!(c.stats().cleared_by_receipt, 0);
+
+    c.on_summary(key(2), Summary { preimages: vec![secret], ..Summary::default() }, 20, |_| true, commit);
+    assert!(!c.holds(&x.id), "genuine preimage still clears after wrong preimage");
+    assert_eq!(c.stats().cleared_by_receipt, 1);
+    assert_eq!(c.offered(src, &Offer::of(&x, 1), 30, |_| true), Answer::Duplicate);
+}
+
+#[test]
+fn unmatched_preimage_flood_cannot_evict_matched_preimages_or_gossip() {
+    let (src, dst) = (key(0), key(4));
+    let secret = secret_for(11);
+    let x = bundle_with_commit(src, dst, 11, 3_600_000, Some(commit(&secret)));
+
+    let mut c = Carrier::new(key(1), DtnConfig::default());
+    assert!(matches!(c.accept(src, x.clone(), 1, 0, |_| true), Accepted::Stored));
+    c.on_summary(key(2), Summary { preimages: vec![secret], ..Summary::default() }, 10, |_| true, commit);
+    assert!(!c.holds(&x.id));
+
+    // A malicious neighbour sends > SUMMARY_RECEIPTS bogus preimages across summaries.
+    let junk: Vec<[u8; 32]> =
+        (0..300u32).map(|i| Hash32::digest("mycel/test/junk-preimage", &i.to_be_bytes()).0).collect();
+    for chunk in junk.chunks(64) {
+        c.on_summary(key(9), Summary { preimages: chunk.to_vec(), ..Summary::default() }, 20, |_| true, commit);
+    }
+
+    let summary = c.summary(30);
+    assert_eq!(summary.preimages[0], secret, "matched preimages must be prioritized first");
+    assert_eq!(c.offered(src, &Offer::of(&x, 1), 30, |_| true), Answer::Duplicate);
+    assert_eq!(c.accept(src, x, 1, 30, |_| true), Accepted::Duplicate);
+
+    // Later genuine preimage from another neighbour still clears a newly held bundle.
+    let secret2 = secret_for(12);
+    let y = bundle_with_commit(src, dst, 12, 3_600_000, Some(commit(&secret2)));
+    assert!(matches!(c.accept(src, y.clone(), 1, 40, |_| true), Accepted::Stored));
+    c.on_summary(key(3), Summary { preimages: vec![secret2], ..Summary::default() }, 50, |_| true, commit);
+    assert!(!c.holds(&y.id));
+}
+
+#[test]
+fn unmatched_preimage_gossips_and_rejects_matching_bundle_without_promoting() {
+    let (src, dst) = (key(0), key(4));
+    let secret = secret_for(21);
+    let cm = commit(&secret);
+    let x = bundle_with_commit(src, dst, 21, 3_600_000, Some(cm));
+
+    let mut c = Carrier::new(key(1), DtnConfig::default());
+    // Carrier receives the preimage before ever seeing the bundle or offer.
+    c.on_summary(key(2), Summary { preimages: vec![secret], ..Summary::default() }, 0, |_| true, commit);
+    assert_eq!(c.summary(0).preimages, vec![secret], "unmatched preimage still gossips");
+
+    // Matching offer/bundle is recognized as already delivered and suppresses re-acceptance.
+    assert_eq!(c.offered(src, &Offer::of(&x, 1), 10, |_| true), Answer::Duplicate);
+    assert_eq!(c.accept(src, x, 1, 10, |_| true), Accepted::Duplicate);
+
+    // An untrusted offer/bundle must NOT promote an unmatched preimage into the matched tier.
+    let mut c_flood = Carrier::new(key(1), DtnConfig::default());
+    let held_secret = secret_for(22);
+    let held_bundle = bundle_with_commit(src, dst, 22, 3_600_000, Some(commit(&held_secret)));
+    assert!(matches!(c_flood.accept(src, held_bundle, 1, 0, |_| true), Accepted::Stored));
+    c_flood.on_summary(key(2), Summary { preimages: vec![held_secret], ..Summary::default() }, 5, |_| true, commit);
+    c_flood.on_summary(key(2), Summary { preimages: vec![secret], ..Summary::default() }, 6, |_| true, commit);
+    assert_eq!(
+        c_flood.offered(src, &Offer::of(&bundle_with_commit(src, dst, 21, 3_600_000, Some(cm)), 1), 10, |_| true),
+        Answer::Duplicate
+    );
+    let junk: Vec<[u8; 32]> =
+        (0..300u32).map(|i| Hash32::digest("mycel/test/junk-no-promote", &i.to_be_bytes()).0).collect();
+    for chunk in junk.chunks(64) {
+        c_flood.on_summary(key(9), Summary { preimages: chunk.to_vec(), ..Summary::default() }, 20, |_| true, commit);
+    }
+    assert_eq!(c_flood.summary(30).preimages[0], held_secret);
+}
+
+#[test]
+fn junk_preimage_plus_offer_or_bundle_cannot_evict_matched_preimages() {
+    let (src, dst, attacker) = (key(0), key(4), key(9));
+    let secret = secret_for(31);
+    let x = bundle_with_commit(src, dst, 31, 3_600_000, Some(commit(&secret)));
+
+    let mut c = Carrier::new(key(1), DtnConfig::default());
+    assert!(matches!(c.accept(src, x.clone(), 1, 0, |_| true), Accepted::Stored));
+    c.on_summary(key(2), Summary { preimages: vec![secret], ..Summary::default() }, 10, |_| true, commit);
+    assert!(!c.holds(&x.id));
+
+    for i in 0..(RECEIPTS_MAX as u32 + 64) {
+        let junk_secret = Hash32::digest("mycel/test/junk-evict", &i.to_be_bytes()).0;
+        let junk_commit = commit(&junk_secret);
+        let mut idb = [0u8; 32];
+        idb[..4].copy_from_slice(&i.to_be_bytes());
+        let junk_bundle = Bundle {
+            id: Hash32(idb),
+            src: attacker,
+            dst,
+            created: 20,
+            lifetime: 3_600_000,
+            payload: Bytes::from_static(b"junk"),
+            sig: Sig([0; 64]),
+            receipt: Some(junk_commit),
+        };
+        c.on_summary(attacker, Summary { preimages: vec![junk_secret], ..Summary::default() }, 20, |_| true, commit);
+        assert_eq!(c.offered(attacker, &Offer::of(&junk_bundle, 1), 20, |_| true), Answer::Duplicate);
+        assert_eq!(c.accept(attacker, junk_bundle, 1, 20, |_| true), Accepted::Duplicate);
+    }
+
+    let summary = c.summary(30);
+    assert_eq!(summary.preimages[0], secret, "genuine matched preimage must remain first");
+    assert_eq!(c.offered(src, &Offer::of(&x, 1), 30, |_| true), Answer::Duplicate);
+    assert_eq!(c.accept(src, x, 1, 30, |_| true), Accepted::Duplicate);
 }

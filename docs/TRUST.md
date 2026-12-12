@@ -1181,25 +1181,30 @@ Carriers hold **bundles**: signed, padded, end-to-end sealed payloads for a
 destination key (`crates/mycel-net/src/sealed_bundle.rs`).
 
 ```text
-payload = "MYCEL/DTN/2\0" ‖ postcard(Lockbox)
+payload = "MYCEL/DTN/3\0" ‖ commit ‖ postcard(Lockbox)
+commit  = BLAKE3("mycel/v2/dtn-receipt-commit", receipt_secret)   [32 B]
 Lockbox = seal_lockbox(dst.kex_pk, info, padded)
-info    = "mycel/v1/dtn-bundle" ‖ src ‖ dst
-padded  = postcard(Inner) ‖ 0x00* up to {2, 8, 32, 128, 200} KiB
+info    = "mycel/v2/dtn-bundle" ‖ src ‖ dst ‖ commit
+padded  = postcard(Sealed) ‖ 0x00* up to {2, 8, 32, 128, 200} KiB
+Sealed  = { receipt_secret: [u8; 32], inner: Inner }
 Inner   = Data { space, ops, envelopes, want_return } | Return { body, sig }
 ```
 
 - Carriers learn the outer destination key, the outer source key, the padded
-  size bucket (five fixed wire sizes from 3,200 B to 205,953 B), and when
+  size bucket (five fixed wire sizes from 3,232 B to 205,985 B), and when
   bundles were created and moved. They cannot see the `SpaceId`, membership
   ops or envelope headers. The inner variant (`Data` or `Return`) is
   unlabelled on the wire, though a 1-ID returning receipt lands in the 2 KiB
-  bucket (3,200 B) and travels from recipient back to sender shortly after
+  bucket (3,232 B) and travels from recipient back to sender shortly after
   delivery (identifying returns in practice), and the bucket coarsely reveals
   op-history size.
-- Binding `src ‖ dst` into the HPKE `info` prevents a carrier or third party
-  from re-signing Alice's ciphertext under its own source key to spoof an
-  invitation sender. Opening checks that the decrypted plaintext ends on a
-  bucket boundary and that all padding bytes are zero.
+- Binding `src ‖ dst ‖ commit` into the HKDF `info` binds the ciphertext to the
+  signed outer endpoints and receipt commitment, preventing a carrier or third
+  party from re-signing Alice's ciphertext under its own source key or
+  swapping the receipt commitment. Opening checks that the decrypted plaintext
+  ends on a bucket boundary and that all padding bytes are zero; for
+  `MYCEL/DTN/3\0` it releases `receipt_secret` only when its commitment matches
+  the outer `commit`.
 - Bundles are sealed to `dst.kex_pk` (derived from `dst`'s identity seed),
   because a recipient cannot know which space's reader key to try before
   opening. Consequently, someone holding `dst`'s seed plus recorded bundles
@@ -1207,18 +1212,23 @@ Inner   = Data { space, ops, envelopes, want_return } | Return { body, sig }
   message plaintexts inside envelopes remain protected by epoch and reader
   keys ([§6]).
 - Carriers cannot alter a bundle: the source signs the outer bundle ID (a hash
-  of the sealed payload), HPKE Base mode provides confidentiality and integrity
-  with `src ‖ dst` bound in `info` to bind the ciphertext to the signed
-  endpoints, and envelopes and ops inside carry their own signatures. They
-  cannot fake delivery: end-recipient receipts (`Inner::Return`) are signed by
-  the original recipient and travel inside the same sealed, bucket-padded
-  format.
-- Transition compatibility (until 2027-02): senders emit only `MYCEL/DTN/2\0`,
-  so devices on older builds cannot open new bundles or `MYCEL/DTN/2\0`
-  return receipts (carriers hold them until expiry, and older devices catch up
-  via live sync). Updated receivers still decode legacy unencrypted
-  `DtnPayload` bundles and `MYCEL/SEALED/RX/1\0` receipts, and answer legacy
-  `DtnPayload + WANT` requests with legacy `MYCEL/SEALED/RX/1\0` receipts.
+  of `src`, `dst`, and the sealed payload covering `"MYCEL/DTN/3\0" ‖ commit ‖ Lockbox`),
+  HPKE Base mode provides confidentiality and integrity with `src ‖ dst ‖ commit`
+  bound in `info`, and envelopes and ops inside carry their own signatures.
+  End-recipient application receipts (`Inner::Return`) are signed by the original
+  recipient and travel inside the same sealed, bucket-padded format.
+- Transition compatibility (until 2027-02): senders emit only `MYCEL/DTN/3\0`
+  (except legacy `MYCEL/SEALED/RX/1\0` answers to legacy `DtnPayload + WANT`
+  requests). Older builds cannot open `MYCEL/DTN/3\0` bundles or return
+  receipts: an older receiver treats the decode failure as a permanent refusal
+  and signs a legacy `dtn::Receipt` (clearing carriers right away) and catches
+  up via live sync, while an older carrier ignores `preimages` (and updated
+  receivers never sign `dtn::Receipt` for `MYCEL/DTN/3\0`) so older carriers
+  hold delivered `MYCEL/DTN/3\0` bundles until expiry. Updated receivers still
+  decode `MYCEL/DTN/2\0` and legacy unencrypted `DtnPayload` bundles as well as
+  `MYCEL/SEALED/RX/1\0` receipts. Wire `Offer` and `Summary` frames place
+  `receipt: Option<Hash32>` and `preimages: Vec<[u8; 32]>` as trailing fields so
+  older peers remain decodable during transition.
 - A destination applies a bundle only if its source is a member of the space it
   is for. A bundle it refuses for good (it doesn't open, the sender isn't a
   member, the invitation is declined) is still acknowledged and receipted, so
@@ -1232,13 +1242,26 @@ Inner   = Data { space, ops, envelopes, want_return } | Return { body, sig }
   named in `wants` (full and delta summaries alike), so devices do not
   broadcast their physical encounter history to passers-by. A nearby device
   can still query a specific key by naming it in `wants`.
-- The mesh's carrier-clearing `dtn::Receipt { id, dst, sig }` still spreads in
-  summaries as a signed proof that `dst` received bundle `id`. Anyone can sign
-  one naming themselves for any id, so a carrier keeps the first it learns for
-  an id, and a later one naming another `dst` replaces it only if the carrier
-  holds that bundle and it is for that `dst` (the id commits to `dst`), or the
-  carrier is that `dst`. A forged receipt cannot put a delivered bundle back
-  into circulation, and clears nothing a carrier holds for someone else.
+- Mesh carrier-clearing acknowledgements use hash preimages for `MYCEL/DTN/3\0`:
+  when accepting or terminally rejecting a bundle, `dst` releases the
+  sealed 32-byte `receipt_secret` (`preimages`) in summaries rather than
+  signing a public receipt. Any carrier checks
+  `BLAKE3("mycel/v2/dtn-receipt-commit", preimage) == commit` against the outer
+  `commit` carried in the bundle payload and offers, and drops held or partial
+  copies whose commitment matches. Because the sender chose `receipt_secret` and
+  `dst` publishes only an unsigned 32-byte hash preimage, carriers and passive
+  observers collect no third-party cryptographic signature proving `dst`
+  received a bundle (a carrier cannot fake a match because preimage resistance
+  protects `commit`, though the source itself also knows `receipt_secret`).
+- Carriers separate `preimages` into a matched tier (entered only when clearing
+  a bundle this carrier held, originated, or delivered locally) and a bounded
+  unmatched tier (per-neighbour FIFO plus global cap), so an attacker flooding
+  bogus preimages or unauthenticated offers cannot evict matched
+  acknowledgements or suppress delivery clearing.
+- For legacy `MYCEL/DTN/2\0` and unsealed `DtnPayload` bundles during
+  transition, `dtn::Receipt { id, dst, sig }` still spreads in summaries:
+  carriers keep the first signed receipt learned for an id, replacing it only
+  if the held bundle proves another `dst` or the carrier itself is that `dst`.
 
 ## 8d. Resource limits
 

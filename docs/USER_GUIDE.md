@@ -594,7 +594,7 @@ range of both, the Network panel on A shows C as "via Mesh (via B, 2 hops)".
 A device with the internet is a **gateway** for nearby devices without it.
 A device that has only Bluetooth, near a gateway, can be messaged and called
 from anywhere on the internet. Its Network panel says "internet via" and
-the gateway's short key (or name if directly nearby).
+the gateway's short key.
 
 ### Carried messages
 

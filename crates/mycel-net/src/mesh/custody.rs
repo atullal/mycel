@@ -142,14 +142,17 @@ impl Custody {
         if key != r.id.0 {
             return None;
         }
+        let payload = bytes::Bytes::copy_from_slice(r.payload);
+        let receipt = crate::sealed_bundle::receipt_commitment(&payload);
         let b = Bundle {
             id: r.id,
             src: r.src,
             dst: r.dst,
             created: r.created,
             lifetime: r.lifetime,
-            payload: bytes::Bytes::copy_from_slice(r.payload),
+            payload,
             sig: r.sig,
+            receipt,
         };
         super::verify_bundle_signature(&b).then_some((b, r.via, r.expires_at))
     }

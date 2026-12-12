@@ -1553,7 +1553,7 @@ fn direct_relayed_and_double_restarts_recover_via_seqreq() {
     assert!(net.has_route(2, 0));
 
     // 3) Relayed-only restart: disconnect 0 from 1, reboot 0 attached ONLY to
-    // new neighbour 3 (which never knew 0) connected to 2 (0 -- 3 -- 2). Node 2
+    // neighbour 3 (which has no route to 0 after the cut) connected to 2 (0 -- 3 -- 2). Node 2
     // receives 0's lower seqno relayed from 3 while holding no route, sends
     // relayed SeqReq through 3, and recovers a route within 1.5s.
     let mut rnet = Net::new(4, |i| Config { announce_every: 16_000, seed: i as u64 + 1, ..Config::default() });

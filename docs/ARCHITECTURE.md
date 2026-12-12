@@ -689,8 +689,11 @@ it gives half to the likeliest neighbour without one, and a single copy climbs
 toward neighbours more likely to meet the internet (devices do not broadcast
 their physical encounter history; a neighbour only answers keys named in
 `wants`). A bundle that reaches one of the destination's gateways waits there,
-in a mailbox, until the destination appears. The destination returns a receipt,
-and every carrier that hears of it drops its copy.
+in a mailbox, until the destination appears. When done with the bundle, the
+destination reveals the sealed 32-byte receipt preimage in summaries (leaving no
+public destination signature behind), and every carrier verifying the matching
+commitment drops its copy; the end-to-end delivery receipt returned to the
+sender (`Inner::Return`) travels sealed and padded the same way.
 
 Carriers bound what they hold: 64 MiB of other devices' bundles, 4 MiB per
 source, 256 KiB per bundle, and 7 days at most (a sync bundle asks for 3).
