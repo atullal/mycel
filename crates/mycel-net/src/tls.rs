@@ -139,4 +139,30 @@ mod tests {
         }
         Ok(())
     }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pq_only_and_classical_only_peers_fail_to_connect() -> Result<()> {
+        let mut pq = aws_lc_rs::default_provider();
+        pq.kx_groups = vec![kx_group::X25519MLKEM768];
+        let pq = Arc::new(pq);
+
+        let mut classical = aws_lc_rs::default_provider();
+        classical.kx_groups = vec![kx_group::X25519];
+        let classical = Arc::new(classical);
+
+        let pq_server = bind_loopback(Some(pq.clone())).await?;
+        let classical_client = bind_loopback(Some(classical.clone())).await?;
+        let addr = EndpointAddr::from_parts(pq_server.id(), pq_server.addr().addrs.iter().cloned());
+        assert!(classical_client.connect(addr, TEST_ALPN).await.is_err());
+        classical_client.close().await;
+        pq_server.close().await;
+
+        let classical_server = bind_loopback(Some(classical)).await?;
+        let pq_client = bind_loopback(Some(pq)).await?;
+        let addr = EndpointAddr::from_parts(classical_server.id(), classical_server.addr().addrs.iter().cloned());
+        assert!(pq_client.connect(addr, TEST_ALPN).await.is_err());
+        pq_client.close().await;
+        classical_server.close().await;
+        Ok(())
+    }
 }

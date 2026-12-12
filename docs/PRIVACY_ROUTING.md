@@ -95,9 +95,12 @@ centralises `transport_crypto()` (preferring `X25519MLKEM768` before
 `endpoint_builder()`, with every endpoint routed through `endpoint_builder()` and
 binaries installing the default provider at startup so both `ring` and
 `aws-lc-rs` can coexist safely in the workspace. When talking to an older peer
-or classical HTTPS relay/DNS server, connections fall back to classical `X25519`.
-In `crates/mycel-native/src/wake.rs`, wake HTTPS requests also use
-`transport_crypto()` when `pq-tls` is enabled.
+or a relay/pkarr HTTPS server without ML-KEM, connections fall back to classical
+`X25519` (while end-to-end QUIC traffic between two current builds over a relay
+stays `X25519MLKEM768`). In `crates/mycel-native/src/wake.rs`, wake HTTPS
+requests also use `transport_crypto()` when `pq-tls` is enabled. Full
+cross-platform verification of `aws-lc-sys` across non-macOS targets remains
+gated on green `apps.yml` and `native.yml` CI runs.
 
 ### 2.4 Direct-neighbour-only mesh display names (`crates/mycel-net/src/mesh/`)
 

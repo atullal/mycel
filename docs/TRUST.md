@@ -1565,23 +1565,24 @@ ops, envelopes and cards from then on. A forgery needs the quantum computer at
 the time of the attack, not later.
 
 Under the default `pq-tls` feature (`crates/mycel-net/src/tls.rs`, building Iroh
-with `tls-aws-lc-rs`), peer QUIC TLS 1.3 handshakes prefer hybrid post-quantum
-`X25519MLKEM768` while keeping classical groups (`X25519`, `SECP256R1`,
-`SECP384R1`) so connections with older builds or classical relay/probe HTTPS
-servers keep working. Between upgraded peers, this protects live sync exchanges
-(including signed unencrypted membership ops inside `mycel/2`) against
-harvest-now-decrypt-later attacks; TLS 1.3 authenticates the negotiated key
-exchange so an active attacker cannot silently downgrade two upgraded peers.
-Older peers that only offer `X25519` (and builds compiled with
-`--no-default-features` using `ring` instead of `aws-lc-rs`) still negotiate
-classical TLS 1.3, and Iroh's own HTTPS clients to relay/DNS infrastructure use
-classical TLS (acceptable because relays carry end-to-end encrypted QUIC).
-Notice the `wake` service HTTPS client (`crates/mycel-native/src/wake.rs`) also
-uses `transport_crypto()` when `pq-tls` is enabled.
+with `tls-aws-lc-rs`), `endpoint_builder()` configures both peer QUIC TLS 1.3
+handshakes and Iroh's relay, pkarr, and net-report/QAD clients to prefer hybrid
+post-quantum `X25519MLKEM768` while keeping classical groups (`X25519`,
+`SECP256R1`, `SECP384R1`) so connections with older builds or HTTPS servers
+without ML-KEM keep working (DNS lookups themselves are unencrypted UDP).
+Between upgraded peers—even when packets pass through a relay—this protects
+live sync exchanges (including signed unencrypted membership ops inside
+`mycel/2`) against harvest-now-decrypt-later attacks; TLS 1.3 authenticates the
+negotiated key exchange so an active attacker cannot silently downgrade two
+upgraded peers. Older peers that only offer `X25519`, builds compiled with
+`--no-default-features` (`ring` instead of `aws-lc-rs`), and HTTPS servers that
+do not offer ML-KEM fall back to classical TLS 1.3. The opt-in wake HTTPS client
+(`crates/mycel-native/src/wake.rs`) also uses `transport_crypto()` when
+`pq-tls` is enabled.
 
-ML-KEM-768 and the hybrid (`ml-kem`, `X25519MLKEM768`) pair a younger
-post-quantum primitive with classical `X25519`, so a flaw in either component
-alone does not break secrecy today.
+Both ML-KEM-768 lockboxes (`ml-kem` inside X-Wing) and TLS 1.3 handshakes
+(`aws-lc-rs` `X25519MLKEM768`) pair ML-KEM-768 with classical `X25519`, so a
+flaw in either component alone does not break secrecy today.
 
 ### Metadata
 
