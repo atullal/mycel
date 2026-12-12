@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<title>Mycel · Invitation</title>
+<link rel="icon" href="../assets/favicon.png" type="image/png" sizes="64x64">
+<meta name="theme-color" content="#000000">
+<style>
+  /* A brand moment, like onboarding: black in both themes, the bare-mark
+     lockup, the light theme's accent (design/DESIGN.md §1, §9; SCREENS.md §1). */
+  :root {font: 1.0625rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color-scheme: dark;
+    --accent: oklch(51% 0.15 278); --accent-hover: oklch(45% 0.15 278); --accent-ink: oklch(98.5% 0.008 278)}
+  body {margin: 0; min-height: 100svh; display: grid; place-items: center; background: #000; color: #fff;
+    -webkit-font-smoothing: antialiased}
+  main {width: min(30rem, 100%); padding: 2rem}
+  .lockup {display: block; height: 48px; width: auto; margin-bottom: 2.5rem}
+  h1 {font-size: 2rem; font-weight: 600; line-height: 1.15; letter-spacing: -.02em; margin: 0}
+  p {margin: 1rem 0; color: rgb(255 255 255 / .7)}
+  a {color: inherit}
+  strong {color: #fff; font-weight: 600}
+  .actions {display: flex; flex-wrap: wrap; gap: .75rem; margin-block: 1.75rem}
+  button, #open {display: inline-flex; align-items: center; height: 48px; padding: 0 1.25rem; border-radius: 999px; cursor: pointer;
+    border: 0; background: rgb(255 255 255 / .12); color: #fff; text-decoration: none;
+    font-family: inherit; font-size: 1rem; line-height: 1.25; font-weight: 590}
+  button:hover {background: rgb(255 255 255 / .18)}
+  #open {background: var(--accent); color: var(--accent-ink)}
+  #open:hover {background: var(--accent-hover)}
+  :focus-visible {outline: 2px solid rgb(255 255 255 / .6); outline-offset: 2px}
+  label {display: grid; gap: .5rem; color: rgb(255 255 255 / .7)}
+  textarea {box-sizing: border-box; width: 100%; min-height: 5rem; font: .9rem ui-monospace, "SF Mono", Menlo, monospace;
+    background: rgb(255 255 255 / .08); color: #fff; border: 1px solid rgb(255 255 255 / .2); border-radius: 12px; padding: .75rem}
+  [hidden] {display: none}
+</style>
+<main>
+  <img class="lockup" src="../assets/lockup-black.svg" alt="Mycel" width="133" height="48">
+  <h1>You’re invited to chat on Mycel</h1>
+  <p id="message">Open Mycel to review this invitation.</p>
+  <div class="actions" id="actions" hidden>
+    <a id="open">Open in Mycel</a>
+    <button id="copy" type="button">Copy invite code</button>
+  </div>
+  <p id="legacy" hidden><a>Open in the previous Mycel client</a></p>
+  <p id="hint" hidden>Already installed Mycel? You can also paste this code into <strong>New chat → Add someone by code</strong>.</p>
+  <label id="manual" hidden>Invite code<textarea readonly></textarea></label>
+  <p id="status" role="status"></p>
+  <!-- native-install -->
+  <p>Keep this invitation while you install Mycel. <a href="https://github.com/atullal/mycel/releases">See available releases</a>.</p>
+  <!-- /native-install -->
+</main>
+<script>
+  const actions = document.querySelector('#actions');
+  const openLink = document.querySelector('#open');
+  const manual = document.querySelector('#manual');
+  const status = document.querySelector('#status');
+  let code = '';
+  function readInvitation() {
+    try { code = decodeURIComponent(location.hash.slice(1)); }
+    catch { code = ''; }
+    const valid = code.startsWith('mycel:') && code.length > 6 && code.length <= 8192 && !/\s/.test(code);
+    const legacy = document.querySelector('#legacy');
+    actions.hidden = legacy.hidden = document.querySelector('#hint').hidden = !valid;
+    manual.hidden = true;
+    manual.querySelector('textarea').value = '';
+    status.textContent = '';
+    if (valid) {
+      const target = new URL('mycel-native://invite');
+      target.hash = location.hash.slice(1);
+      openLink.href = target.href;
+      const previous = new URL('mycel://invite');
+      previous.hash = target.hash;
+      legacy.querySelector('a').href = previous.href;
+      document.querySelector('#message').textContent = 'Open Mycel to see who invited you and decide whether to start a chat.';
+    } else {
+      openLink.removeAttribute('href');
+      legacy.querySelector('a').removeAttribute('href');
+      code = '';
+      document.querySelector('#message').textContent = 'This invitation is incomplete. Ask the person who sent it to share it again.';
+    }
+  }
+  document.querySelector('#copy').addEventListener('click', async () => {
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      status.textContent = 'Invite code copied.';
+    } catch {
+      manual.hidden = false;
+      const field = manual.querySelector('textarea');
+      field.value = code;
+      field.focus();
+      field.select();
+      status.textContent = 'Copy the selected code, then paste it in Mycel.';
+    }
+  });
+  readInvitation();
+  window.addEventListener('hashchange', readInvitation);
+</script>
+</html>

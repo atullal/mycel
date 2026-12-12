@@ -28,12 +28,15 @@
 mod blobs;
 pub mod chunks;
 pub mod emu;
+pub mod keeper;
 pub mod link;
 pub mod mesh;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod native_mdns;
 mod pool;
+mod receipts;
 mod resources;
+mod sealed_bundle;
 mod services;
 pub mod wire;
 
@@ -84,10 +87,10 @@ const ONLINE_WINDOW: Duration = Duration::from_secs(45);
 /// Changes are pushed this long after they happen (coalescing a burst). Short:
 /// a sync is one stream on a pooled connection, no handshake.
 const DEBOUNCE: Duration = Duration::from_millis(5);
-/// Store-and-forward bundles: the largest payload, and how long it is worth
-/// delivering.
-const MAX_BUNDLE_PAYLOAD: usize = 200 * 1024;
+/// Store-and-forward bundles: how long it is worth delivering.
 const BUNDLE_LIFETIME: Duration = Duration::from_secs(3 * 24 * 3600);
+/// A lost handoff must not suppress retries for the entire lifetime of the process.
+const BUNDLE_RETRY: Duration = Duration::from_secs(300);
 /// Max membership ops accepted in a pushed invite.
 const MAX_INVITE_OPS: usize = 4096;
 
@@ -121,6 +124,8 @@ pub struct NodeOptions {
     /// Display name in the contact card and LAN advertisement.
     pub name: String,
     pub store: Option<Arc<dyn Store>>,
+    /// Crash-safe custody for encrypted bundles accepted on behalf of others.
+    pub custody_path: Option<PathBuf>,
     /// Where blobs live. `None` disables blob storage.
     pub blob_dir: Option<PathBuf>,
     pub invite_policy: InvitePolicy,
@@ -129,6 +134,8 @@ pub struct NodeOptions {
     /// Accept invites that give us only the Relay role (keepers: yes;
     /// personal devices: no — otherwise anyone could use our disk).
     pub accept_relay_invites: bool,
+    /// Optional essential limits and admin policy for a dedicated replica service.
+    pub keeper_budget: Option<keeper::KeeperBudget>,
     /// UDP port to bind (0 = random).
     pub port: u16,
     /// L4 rules applied to every feed entry in every space.
@@ -168,10 +175,12 @@ impl NodeOptions {
             mode,
             name: name.into(),
             store: None,
+            custody_path: None,
             blob_dir: None,
             invite_policy: Arc::new(|_, _| true),
             blob_push_policy: Arc::new(|_, _| true),
             accept_relay_invites: false,
+            keeper_budget: None,
             port: 0,
             feed_validator: None,
             links: Vec::new(),
@@ -252,6 +261,27 @@ impl PeerState {
     }
 }
 
+/// A carried bundle failed for a reason that may pass (our own storage): it is
+/// not acknowledged, so carriers offer it again.
+#[derive(Debug)]
+struct Retry;
+
+impl std::fmt::Display for Retry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("temporary failure, the carrier may offer it again")
+    }
+}
+
+#[derive(Clone)]
+struct BundleCursor {
+    id: Hash32,
+    sealed: bytes::Bytes,
+    offered: Instant,
+    /// Where this page of a larger history starts, and where the next one does.
+    start: Option<EnvelopeId>,
+    next: Option<EnvelopeId>,
+}
+
 struct Inner {
     keys: Arc<DeviceKeys>,
     mode: NetMode,
@@ -261,6 +291,8 @@ struct Inner {
     invite_policy: InvitePolicy,
     blob_push_policy: BlobPushPolicy,
     accept_relay_invites: bool,
+    keeper_budget: Mutex<Option<keeper::KeeperBudget>>,
+    returns: Option<Arc<receipts::Queue>>,
     feed_validator: Option<Arc<dyn FeedValidator>>,
     spaces: Mutex<HashMap<SpaceId, Replica>>,
     peers: Mutex<HashMap<SignPk, PeerState>>,
@@ -289,8 +321,8 @@ struct Inner {
     accepted: AtomicU64,
     /// Blob bytes served to fetching members.
     blob_served: AtomicU64,
-    /// The last store-and-forward bundle sent per (member, space).
-    bundled: Mutex<HashMap<(SignPk, SpaceId), Hash32>>,
+    /// The last bundle, when offered, and where to continue a larger history.
+    bundled: Mutex<HashMap<(SignPk, SpaceId), BundleCursor>>,
     /// See [`NodeOptions::max_ephemeral`].
     max_ephemeral: usize,
     /// Memory for what devices send us: those we share a space with, and
@@ -375,6 +407,7 @@ impl Inner {
         };
         let changed = {
             let mut peers = self.peers.lock();
+            let route = fill_route_via_name(&peers, route);
             let p = peers.entry(pk).or_default();
             let changed = p.via != via || p.mesh != route;
             (p.via, p.mesh) = (via, route);
@@ -503,53 +536,142 @@ impl Inner {
         Ok(f(r))
     }
 
-    /// `peer` (a member of `space`) can't be reached live: send what it may
-    /// lack through store-and-forward carriers (no plaintext leaves us:
-    /// envelopes are already signed and encrypted).
+    /// `peer` (a member of `space`) can't be reached live: seal what it may
+    /// lack to `peer.kex_pk`, pad to a fixed bucket, and send it through
+    /// store-and-forward carriers (`sealed_bundle`). Carriers see the outer
+    /// `src`, `dst`, timing, and padded size bucket.
     fn offer_bundle(&self, peer: SignPk, space: SpaceId) {
         let Some(mesh) = &self.mesh else { return };
-        let data = self
-            .with_space(&space, |r| {
-                if !r.is_member(&peer) {
-                    return None;
+        let key = (peer, space);
+        let previous = self.bundled.lock().get(&key).cloned();
+        // Within its retry window the last page is built again from where it
+        // started, so an unchanged page is held back and only new or
+        // acknowledged envelopes change it; after that the next page goes.
+        let from = previous.as_ref().and_then(|c| if c.offered.elapsed() < BUNDLE_RETRY { c.start } else { c.next });
+        let want_return = self.returns.is_some();
+        let candidate = self.with_space(&space, |r| {
+            let recipient = r.members().into_iter().find(|(k, _)| k.sign_pk == peer).map(|(k, _)| k)?;
+            let mut ids = r.envelope_ids();
+            ids.retain(|id| !r.holders(id).contains(&peer));
+            ids.sort_unstable();
+            if let Some(from) = from {
+                let start = ids.partition_point(|id| *id < from);
+                if start < ids.len() {
+                    ids.rotate_left(start);
                 }
-                let envelopes: Vec<_> = r
-                    .envelope_ids()
-                    .iter()
-                    .filter(|id| !r.holders(id).contains(&peer))
-                    .filter_map(|id| r.envelope(id).cloned())
-                    .collect();
-                (!envelopes.is_empty()).then(|| Data { ops: r.all_ops(), envelopes })
-            })
-            .ok()
-            .flatten();
-        let Some(mut data) = data else { return };
-        let payload = loop {
-            let Ok(p) = postcard::to_allocvec(&DtnPayload { space, data }) else { return };
-            if p.len() <= MAX_BUNDLE_PAYLOAD {
-                break p;
             }
-            let Ok(DtnPayload { data: mut d, .. }) = postcard::from_bytes::<DtnPayload>(&p) else { return };
-            if d.envelopes.pop().is_none() {
-                return;
+            let start = ids.first().copied();
+            let mut ops = r.all_ops();
+            ops.sort_unstable_by_key(|o| o.id());
+            // Reserve enum discriminant, space ID, want_return and vector length prefixes.
+            // Size each envelope once before cloning; an oversized item waits for live sync.
+            let max = sealed_bundle::MAX_PLAINTEXT
+                .checked_sub(64 + wire::encoded_size(&ops, sealed_bundle::MAX_PLAINTEXT).ok()?)?;
+            let mut remaining = max;
+            let mut envelopes = Vec::new();
+            let mut next = None;
+            for id in ids {
+                let env = r.envelope(&id)?;
+                let Ok(size) = wire::encoded_size(env, max) else { continue };
+                if size > remaining || envelopes.len() == receipts::MAX_IDS {
+                    next = Some(id);
+                    break;
+                }
+                envelopes.push(env.clone());
+                remaining -= size;
             }
-            data = d;
-        };
-        let id = mesh::bundle_id(&self.keys.sign_pk(), &peer, &payload);
-        if self.bundled.lock().insert((peer, space), id) == Some(id) {
-            return; // already on its way
-        }
-        mesh.send_bundle(peer, payload.into(), BUNDLE_LIFETIME);
-    }
-
-    /// A bundle for us arrived through carriers: apply it like a sync from
-    /// its (authenticated) source, if that source is a member.
-    fn on_bundle(&self, src: SignPk, payload: &[u8]) {
-        let Ok(DtnPayload { space, data }) = postcard::from_bytes::<DtnPayload>(payload) else { return };
-        if !self.with_space(&space, |r| r.is_member(&src)).unwrap_or(false) {
+            if envelopes.is_empty() {
+                return None;
+            }
+            let inner = sealed_bundle::Inner::Data { space, ops, envelopes, want_return };
+            let encoded = sealed_bundle::encode_inner(&inner).ok()?;
+            let content_id = Hash32::digest("mycel/v1/dtn-bundle-content", &encoded);
+            Some((recipient, encoded, content_id, start, next))
+        });
+        let Ok(Some((recipient, encoded, content_id, start, next))) = candidate else { return };
+        if previous.as_ref().is_some_and(|c| c.id == content_id && c.offered.elapsed() < BUNDLE_RETRY) {
             return;
         }
-        self.ingest(&space, src, data, &[]);
+        let payload = match previous {
+            Some(c) if c.id == content_id => c.sealed,
+            _ => {
+                let Ok(sealed) = sealed_bundle::seal_encoded(self.keys.sign_pk(), &recipient, &encoded) else {
+                    return;
+                };
+                bytes::Bytes::from(sealed)
+            }
+        };
+        if mesh.send_bundle(peer, payload.clone(), BUNDLE_LIFETIME).is_some() {
+            self.bundled
+                .lock()
+                .insert(key, BundleCursor { id: content_id, sealed: payload, offered: Instant::now(), start, next });
+        }
+    }
+
+    fn apply_bundle_data(
+        &self,
+        src: SignPk,
+        payload: &[u8],
+        space: SpaceId,
+        mut data: Data,
+        want_return: bool,
+        legacy_return: bool,
+    ) -> Result<()> {
+        anyhow::ensure!(!want_return || data.envelopes.len() <= receipts::MAX_IDS, "oversize receipt request");
+        if !self.spaces.lock().contains_key(&space) {
+            anyhow::ensure!(accept_invite(self, src, space, std::mem::take(&mut data.ops)), "invitation declined");
+        }
+        anyhow::ensure!(self.with_space(&space, |r| r.is_member(&src))?, "sender is not a member");
+        let ids: Vec<_> = data.envelopes.iter().map(|env| env.id()).collect();
+        self.ingest(&space, data)?;
+        anyhow::ensure!(self.with_space(&space, |r| ids.iter().all(|id| r.has_envelope(id)))?, "incomplete bundle");
+        self.flush_inventory(&space).context(Retry)?;
+        if want_return && self.store.is_some() {
+            self.return_inventory(
+                src,
+                space,
+                &ids,
+                mesh::bundle_id(&src, &self.keys.sign_pk(), payload),
+                legacy_return,
+            )
+            .context(Retry)?;
+        }
+        Ok(())
+    }
+
+    /// A carried bundle for us arrived: whether we are done with it. Applied,
+    /// or refused for good (it doesn't open, its sender isn't a member, the
+    /// invitation is declined, its contents don't validate), it is done: the
+    /// carrier gets its acknowledgement and every copy a receipt. Only a
+    /// failure that may pass ([`Retry`]: our own storage) leaves it with
+    /// carriers to offer again.
+    fn deliver_bundle(&self, src: SignPk, payload: &[u8]) -> bool {
+        match self.on_bundle(src, payload) {
+            Ok(()) => true,
+            Err(e) => e.downcast_ref::<Retry>().is_none(),
+        }
+    }
+
+    /// Apply a carried delivery using the same signed membership proof and
+    /// consent policy as a live sync. Only release carrier custody once every
+    /// envelope is present and the recipient's store has committed it.
+    fn on_bundle(&self, src: SignPk, payload: &[u8]) -> Result<()> {
+        if payload.starts_with(sealed_bundle::PREFIX) {
+            return match sealed_bundle::open(&self.keys, src, payload)? {
+                sealed_bundle::Inner::Return { body, sig } => self.accept_return_inner(src, &body, &sig),
+                sealed_bundle::Inner::Data { space, ops, envelopes, want_return } => {
+                    self.apply_bundle_data(src, payload, space, Data { ops, envelopes }, want_return, false)
+                }
+            };
+        }
+        // Legacy MYCEL/SEALED/RX/1 return format; remove after one release (target: 2027-02).
+        if let Some(sealed) = payload.strip_prefix(receipts::PACKET) {
+            return self.accept_return(src, sealed);
+        }
+        // Legacy unencrypted DtnPayload format; remove after one release (target: 2027-02).
+        let (DtnPayload { space, data }, extension) = postcard::take_from_bytes(payload)?;
+        anyhow::ensure!(extension.is_empty() || extension == receipts::WANT, "unsupported carried data extension");
+        self.apply_bundle_data(src, payload, space, data, extension == receipts::WANT, true)
     }
 
     fn schedule(&self, space: SpaceId) {
@@ -563,29 +685,48 @@ impl Inner {
         self.blob_dir.as_ref().map(|d| d.join(space.to_string()).join(hash.to_string()))
     }
 
+    /// A peer inventory names envelopes the peer actually has. A completed stream
+    /// write alone cannot establish that the recipient accepted its contents.
+    fn note_inventory(&self, space: &SpaceId, peer: SignPk, ids: &[EnvelopeId]) -> Result<()> {
+        let changed = self.with_space(space, |r| r.note_holder(peer, ids))??;
+        if changed {
+            self.emit(NetEvent::SpaceChanged { space: *space });
+        }
+        Ok(())
+    }
+
+    /// Inventory is evidence of possession to a peer. A persistent node must
+    /// commit the records in its snapshot before transmitting that inventory.
+    fn flush_inventory(&self, space: &SpaceId) -> Result<()> {
+        if let Some(store) = &self.store {
+            self.with_space(space, |r| store.flush_replica(r))?.map_err(anyhow::Error::msg)?;
+        }
+        Ok(())
+    }
+
     /// Apply received data; on change, notify the app and forward to other members.
-    fn ingest(&self, space: &SpaceId, peer: SignPk, data: Data, sent: &[EnvelopeId]) -> SyncStats {
+    fn ingest(&self, space: &SpaceId, data: Data) -> Result<SyncStats> {
         let res = {
             let mut spaces = self.spaces.lock();
             let Some(r) = spaces.get_mut(space) else {
-                return SyncStats::default();
+                return Ok(SyncStats::default());
             };
-            let ids: Vec<EnvelopeId> = data.envelopes.iter().map(|e| e.id()).collect();
-            let res = r.ingest_batch(data.ops, data.envelopes);
-            // the peer holds what it sent us and what we sent it
-            r.note_holder(peer, &ids);
-            r.note_holder(peer, sent);
-            res
+            let mut keeper = self.keeper_budget.lock();
+            if let Some(quota) = keeper.as_mut() {
+                let records = quota.incoming(self.keys.sign_pk(), r, &data.ops, &data.envelopes)?;
+                let result = r.ingest_batch(data.ops, data.envelopes);
+                quota.charge(r, records);
+                result
+            } else {
+                r.ingest_batch(data.ops, data.envelopes)
+            }
         };
         if res.changed() {
             self.emit(NetEvent::SpaceChanged { space: *space });
-            // Epidemic forwarding: others may not be reachable by the author.
+            // The next inventory acknowledges possession of the accepted items.
             self.schedule(*space);
-        } else if !sent.is_empty() {
-            // delivery status changed
-            self.emit(NetEvent::SpaceChanged { space: *space });
         }
-        SyncStats { ops: res.ops, envelopes: res.envelopes }
+        Ok(SyncStats { ops: res.ops, envelopes: res.envelopes })
     }
 }
 
@@ -759,10 +900,7 @@ async fn serve_sync(
         }
         // Membership gate: only current members (any role) may sync.
         let reply = inner.with_space(&space, |r| {
-            r.is_member(&peer).then(|| {
-                r.note_holder(peer, &inv.envelopes);
-                SyncMsg::Accept { inv: inventory(r), want: missing(r, &inv) }
-            })
+            r.is_member(&peer).then(|| SyncMsg::Accept { inv: inventory(r), want: missing(r, &inv) })
         })?;
         let Some(reply) = reply else {
             let proof = inner.with_space(&space, |r| r.revocation_proof(&peer))?;
@@ -773,6 +911,8 @@ async fn serve_sync(
             tx.finish()?;
             return Ok(());
         };
+        inner.note_inventory(&space, peer, &inv.envelopes)?;
+        inner.flush_inventory(&space)?;
         let len = send_len(&mut tx, &reply).await?;
         drop(reply);
         drop(inv);
@@ -783,10 +923,9 @@ async fn serve_sync(
             bail!("expected DataAndWant");
         };
         let out = inner.with_space(&space, |r| gather(r, &want, MAX_FRAME - 1))??;
-        let sent: Vec<EnvelopeId> = out.envelopes.iter().map(|e| e.id()).collect();
         send(&mut tx, &SyncMsg::Data { data: out }).await?;
         tx.finish()?;
-        inner.ingest(&space, peer, data, &sent);
+        inner.ingest(&space, data)?;
         inner.note_path(peer, conn);
         inner.mark_ok(peer);
         return Ok(());
@@ -803,7 +942,7 @@ async fn deny(mut tx: SendStream) -> Result<()> {
 
 /// A space pushed to us: accept only if policy allows and the ops prove that
 /// both we and the pusher are members.
-fn accept_invite(inner: &Arc<Inner>, from: SignPk, space: SpaceId, ops: Vec<SignedOp>) -> bool {
+fn accept_invite(inner: &Inner, from: SignPk, space: SpaceId, ops: Vec<SignedOp>) -> bool {
     if ops.len() > MAX_INVITE_OPS {
         return false;
     }
@@ -827,6 +966,17 @@ fn accept_invite(inner: &Arc<Inner>, from: SignPk, space: SpaceId, ops: Vec<Sign
     if !(inner.invite_policy)(&from, &space) {
         return false;
     }
+    // Serialize the initial admission with subsequent frames and simultaneous invites.
+    let mut spaces = inner.spaces.lock();
+    if spaces.contains_key(&space) {
+        return true;
+    }
+    let mut quota = inner.keeper_budget.lock();
+    if let Some(q) = quota.as_ref()
+        && q.invite(&r, inner.keys.sign_pk()).is_err()
+    {
+        return false;
+    }
     // Re-create with the store attached so everything is persisted.
     let all = r.all_ops();
     let Some(genesis) = all.iter().find(|o| o.id() == space).cloned() else {
@@ -836,8 +986,15 @@ fn accept_invite(inner: &Arc<Inner>, from: SignPk, space: SpaceId, ops: Vec<Sign
         return false;
     };
     inner.prepare(&mut r);
+    if let Some(q) = quota.as_mut()
+        && q.restore_space(space, &all, &[]).is_err()
+    {
+        return false;
+    }
     r.ingest_batch(all, vec![]);
-    inner.spaces.lock().entry(space).or_insert(r);
+    spaces.insert(space, r);
+    drop(quota);
+    drop(spaces);
     inner.emit(NetEvent::SpaceAdded { space, from });
     true
 }
@@ -926,6 +1083,7 @@ async fn sync_session(inner: &Arc<Inner>, peer: SignPk, space: SpaceId, trust_pe
     let hello =
         inner.with_space(&space, |r| (trust_peer || r.is_member(&peer)).then(|| (inventory(r), r.all_ops())))?;
     let (inv, ops) = hello.ok_or_else(|| anyhow!("peer is not a member of this space"))?;
+    inner.flush_inventory(&space)?;
     on_conn!(inner, &peer, |conn| sync_exchange(inner, &conn, peer, space, inv.clone(), ops.clone()))
 }
 
@@ -951,24 +1109,17 @@ async fn sync_exchange(
         SyncMsg::Accept { inv, want } => (inv, want),
         SyncMsg::Denied => bail!("peer denied sync (we are not a member)"),
         SyncMsg::Removed { ops } => {
-            let res = inner.with_space(&space, |r| r.ingest_batch(ops, vec![]))?;
-            if res.changed() {
-                inner.emit(NetEvent::SpaceChanged { space });
-            }
+            inner.ingest(&space, Data { ops, envelopes: vec![] })?;
             bail!("peer denied sync (we were removed from this space)")
         }
         _ => bail!("unexpected sync reply"),
     };
+    inner.note_inventory(&space, peer, &their_inv.envelopes)?;
     let out = inner.with_space(&space, |r| {
-        r.note_holder(peer, &their_inv.envelopes);
         let want = missing(r, &their_inv);
         let overhead = wire::encoded_size(&want, MAX_FRAME - 1)? + 1;
         Ok::<_, anyhow::Error>(SyncMsg::DataAndWant { data: gather(r, &their_want, MAX_FRAME - overhead)?, want })
     })??;
-    let sent: Vec<EnvelopeId> = match &out {
-        SyncMsg::DataAndWant { data, .. } => data.envelopes.iter().map(|e| e.id()).collect(),
-        _ => vec![],
-    };
     let len = send_len(&mut tx, &out).await?;
     tx.finish()?;
     drop(out);
@@ -980,7 +1131,7 @@ async fn sync_exchange(
         bail!("expected Data");
     };
     inner.note_path(peer, conn);
-    Ok(inner.ingest(&space, peer, data, &sent))
+    inner.ingest(&space, data)
 }
 
 async fn sync_once(inner: Arc<Inner>, peer: SignPk, space: SpaceId) {
@@ -1179,6 +1330,21 @@ impl Node {
         let mut alpns: Vec<Vec<u8>> = vec![ALPN.to_vec()];
         alpns.extend(opts.extra_protocols.iter().map(|p| p.alpn.clone()));
         let mesh = opts.mesh.clone().map(|o| Mesh::new(keys.clone(), &opts.name, o));
+        if let (Some(mesh), Some(path)) = (&mesh, opts.custody_path.as_deref())
+            && let Err(error) = mesh.open_custody(path)
+        {
+            eprintln!("mycel: carrier storage unavailable: {error:#}");
+        }
+        let returns = if mesh.is_some() && opts.store.is_some() {
+            opts.custody_path.as_ref().and_then(|p| {
+                receipts::Queue::open(&p.with_extension("returns.redb"), keys.sign_pk())
+                    .map(Arc::new)
+                    .map_err(|error| eprintln!("mycel: private delivery receipt queue unavailable: {error:#}"))
+                    .ok()
+            })
+        } else {
+            None
+        };
         let mut links = opts.links;
         if let Some(m) = &mesh {
             alpns.push(mesh::ALPN.to_vec());
@@ -1269,6 +1435,8 @@ impl Node {
             invite_policy: opts.invite_policy,
             blob_push_policy: opts.blob_push_policy,
             accept_relay_invites: opts.accept_relay_invites,
+            keeper_budget: Mutex::new(opts.keeper_budget),
+            returns,
             feed_validator: opts.feed_validator,
             spaces: Mutex::default(),
             peers: Mutex::default(),
@@ -1331,16 +1499,33 @@ impl Node {
             }
         }
         if let Some(m) = &inner.mesh {
-            let (tx, mut rx) = mpsc::unbounded_channel::<(SignPk, bytes::Bytes)>();
-            m.set_bundle_sink(tx);
-            let inner = inner.clone();
-            tasks.push(tokio::spawn(async move {
-                while let Some((src, payload)) = rx.recv().await {
-                    inner.on_bundle(src, &payload);
-                }
+            let weak = Arc::downgrade(&inner);
+            if let Some(queue) = &inner.returns {
+                let observer = Arc::downgrade(queue);
+                m.set_receipt_observer(Arc::new(move |id, dst, sig| {
+                    if let Some(queue) = observer.upgrade() {
+                        queue.acknowledge(id, dst, sig);
+                    }
+                }));
+                queue.replay(m);
+                let node = Arc::downgrade(&inner);
+                tasks.push(tokio::spawn(async move {
+                    loop {
+                        tokio::time::sleep(Duration::from_secs(300)).await;
+                        let Some(node) = node.upgrade() else { return };
+                        if let (Some(queue), Some(mesh)) = (&node.returns, &node.mesh) {
+                            queue.replay(mesh);
+                        }
+                    }
+                }));
+            }
+            m.set_bundle_receiver(Arc::new(move |source, bytes| {
+                weak.upgrade().is_some_and(|node| node.deliver_bundle(source, &bytes))
             }));
         }
+        let initial_name = inner.name.lock().clone();
         for l in &inner.links {
+            l.set_name(&initial_name);
             let (tx, mut rx) = mpsc::unbounded_channel();
             let kind = l.kind();
             if let Err(e) = l.start(tx) {
@@ -1763,6 +1948,26 @@ mod discovery_tests {
         assert!(state().online(), "a remote reachable peer can remain online");
         node.shutdown().await.unwrap();
     }
+
+    #[test]
+    fn fill_route_via_name_reads_direct_peer_name() {
+        let mut peers = HashMap::new();
+        let via = DeviceKeys::generate().sign_pk();
+        peers.insert(via, PeerState { name: Some("Bob".into()), ..Default::default() });
+        let filled =
+            fill_route_via_name(&peers, Some(mesh::MeshRoute { via, via_name: None, hops: 2, gateway: false }))
+                .unwrap();
+        assert_eq!(filled.via_name.as_deref(), Some("Bob"));
+    }
+}
+
+fn fill_route_via_name(peers: &HashMap<SignPk, PeerState>, route: Option<mesh::MeshRoute>) -> Option<mesh::MeshRoute> {
+    route.map(|mut r| {
+        if r.via_name.is_none() {
+            r.via_name = peers.get(&r.via).and_then(|v| v.name.clone());
+        }
+        r
+    })
 }
 
 #[cfg(test)]
@@ -1904,5 +2109,301 @@ mod security_exchange_tests {
         assert!(node.send_ephemeral(space, vec![42; MAX_EPHEMERAL]).is_ok());
         assert!(node.send_ephemeral(space, vec![42; MAX_EPHEMERAL + 1]).is_err());
         node.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn on_bundle_accepts_sealed_and_legacy_bundles_and_receipts() {
+        let alice_keys = Arc::new(DeviceKeys::generate());
+        let bob_keys = Arc::new(DeviceKeys::generate());
+        let mallory_keys = Arc::new(DeviceKeys::generate());
+        let alice = Node::spawn(alice_keys.clone(), NodeOptions::new(NetMode::Local, "alice")).await.unwrap();
+        let bob = Node::spawn(bob_keys.clone(), NodeOptions::new(NetMode::Local, "bob")).await.unwrap();
+
+        let (space, _) = alice.create_space().unwrap();
+        alice.with_space(&space, |r| r.add_member(bob_keys.public(), Role::Writer)).unwrap().unwrap();
+        alice.with_space(&space, |r| r.add_member(mallory_keys.public(), Role::Writer)).unwrap().unwrap();
+        let env1 = alice
+            .with_space(&space, |r| r.append(mycel_sync::StreamId::new_feed(), b"sealed".to_vec()))
+            .unwrap()
+            .unwrap()
+            .1;
+        let env2 = alice
+            .with_space(&space, |r| r.append(mycel_sync::StreamId::new_feed(), b"legacy".to_vec()))
+            .unwrap()
+            .unwrap()
+            .1;
+        let ops = alice.with_space(&space, |r| r.all_ops()).unwrap();
+
+        // New MYCEL/DTN/2 sealed bundle works for legitimate sender, fails for spoofed src.
+        let sealed_data = sealed_bundle::seal(
+            alice_keys.sign_pk(),
+            &bob_keys.public(),
+            &sealed_bundle::Inner::Data { space, ops: ops.clone(), envelopes: vec![env1.clone()], want_return: false },
+        )
+        .unwrap();
+        assert!(bob.inner.on_bundle(mallory_keys.sign_pk(), &sealed_data).is_err());
+        bob.inner.on_bundle(alice_keys.sign_pk(), &sealed_data).unwrap();
+        assert!(bob.with_space(&space, |r| r.has_envelope(&env1.id())).unwrap());
+
+        // Legacy unencrypted DtnPayload bundle (with WANT suffix) is still accepted during transition.
+        let mut legacy =
+            wire::encode_bounded(&DtnPayload { space, data: Data { ops, envelopes: vec![env2.clone()] } }, 200 * 1024)
+                .unwrap();
+        legacy.extend_from_slice(receipts::WANT);
+        bob.inner.on_bundle(alice_keys.sign_pk(), &legacy).unwrap();
+        assert!(bob.with_space(&space, |r| r.has_envelope(&env2.id())).unwrap());
+
+        // New MYCEL/DTN/2 return receipt updates Alice's holder tracking for Bob.
+        let ret_new = receipts::test_seal_return(&bob_keys, &alice_keys.public(), space, vec![env1.id()]).unwrap();
+        alice.inner.on_bundle(bob_keys.sign_pk(), &ret_new).unwrap();
+        assert!(alice.with_space(&space, |r| r.holders(&env1.id()).contains(&bob_keys.sign_pk())).unwrap());
+
+        // Legacy MYCEL/SEALED/RX/1 return receipt is still accepted.
+        let ret_legacy =
+            receipts::test_seal_legacy_return(&bob_keys, &alice_keys.public(), space, vec![env2.id()]).unwrap();
+        alice.inner.on_bundle(bob_keys.sign_pk(), &ret_legacy).unwrap();
+        assert!(alice.with_space(&space, |r| r.holders(&env2.id()).contains(&bob_keys.sign_pk())).unwrap());
+
+        alice.shutdown().await.unwrap();
+        bob.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn offer_bundle_reuses_sealed_bytes_after_retry_window() {
+        let alice_keys = Arc::new(DeviceKeys::generate());
+        let bob_keys = DeviceKeys::generate();
+        let mut opts = NodeOptions::new(NetMode::Local, "alice");
+        opts.mesh = Some(MeshOptions::default());
+        let alice = Node::spawn(alice_keys, opts).await.unwrap();
+
+        let (space, _) = alice.create_space().unwrap();
+        alice.with_space(&space, |r| r.add_member(bob_keys.public(), Role::Writer)).unwrap().unwrap();
+        alice.with_space(&space, |r| r.append(mycel_sync::StreamId::new_feed(), b"msg1".to_vec())).unwrap().unwrap();
+
+        alice.inner.offer_bundle(bob_keys.sign_pk(), space);
+        assert_eq!(alice.mesh().unwrap().dtn_stats().originated, 1);
+        let first_sealed = alice.inner.bundled.lock().get(&(bob_keys.sign_pk(), space)).unwrap().sealed.clone();
+
+        // Backdate past BUNDLE_RETRY and re-offer identical content: must reuse cached ciphertext
+        // and originate no duplicate bundle.
+        alice.inner.bundled.lock().get_mut(&(bob_keys.sign_pk(), space)).unwrap().offered =
+            Instant::now() - BUNDLE_RETRY - Duration::from_secs(1);
+        alice.inner.offer_bundle(bob_keys.sign_pk(), space);
+        assert_eq!(alice.mesh().unwrap().dtn_stats().originated, 1);
+        assert_eq!(alice.inner.bundled.lock().get(&(bob_keys.sign_pk(), space)).unwrap().sealed, first_sealed);
+
+        // New content re-seals and originates a fresh bundle.
+        alice.with_space(&space, |r| r.append(mycel_sync::StreamId::new_feed(), b"msg2".to_vec())).unwrap().unwrap();
+        alice.inner.offer_bundle(bob_keys.sign_pk(), space);
+        assert_eq!(alice.mesh().unwrap().dtn_stats().originated, 2);
+        assert_ne!(alice.inner.bundled.lock().get(&(bob_keys.sign_pk(), space)).unwrap().sealed, first_sealed);
+
+        alice.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn on_bundle_answers_legacy_want_with_legacy_receipt_and_new_want_with_sealed_receipt() {
+        struct NoopStore;
+        impl Store for NoopStore {
+            fn put_op(&self, _space: &SpaceId, _op: &SignedOp) {}
+            fn put_envelope(&self, _space: &SpaceId, _env: &mycel_sync::Envelope) {}
+            fn put_secrets(
+                &self,
+                _space: &SpaceId,
+                _sealed: Vec<u8>,
+                _durable: bool,
+            ) -> std::result::Result<(), String> {
+                Ok(())
+            }
+        }
+
+        struct TempDir(std::path::PathBuf);
+        impl TempDir {
+            fn new(prefix: &str) -> Self {
+                let path = std::env::temp_dir().join(format!("{prefix}-{}", mycel_crypto::random_u64()));
+                std::fs::create_dir(&path).unwrap();
+                Self(path)
+            }
+        }
+        impl Drop for TempDir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+
+        let dir = TempDir::new("mycel-legacy-ret");
+        let alice_keys = Arc::new(DeviceKeys::generate());
+        let bob_keys = Arc::new(DeviceKeys::generate());
+        let alice = Node::spawn(alice_keys.clone(), NodeOptions::new(NetMode::Local, "alice")).await.unwrap();
+        let mut bob_opts = NodeOptions::new(NetMode::Local, "bob");
+        bob_opts.store = Some(Arc::new(NoopStore));
+        bob_opts.custody_path = Some(dir.0.join("custody.redb"));
+        bob_opts.mesh = Some(MeshOptions::default());
+        let bob = Node::spawn(bob_keys.clone(), bob_opts).await.unwrap();
+
+        let (space, _) = alice.create_space().unwrap();
+        alice.with_space(&space, |r| r.add_member(bob_keys.public(), Role::Writer)).unwrap().unwrap();
+        let env_legacy = alice
+            .with_space(&space, |r| r.append(mycel_sync::StreamId::new_feed(), b"from-old".to_vec()))
+            .unwrap()
+            .unwrap()
+            .1;
+        let env_new = alice
+            .with_space(&space, |r| r.append(mycel_sync::StreamId::new_feed(), b"from-new".to_vec()))
+            .unwrap()
+            .unwrap()
+            .1;
+        let ops = alice.with_space(&space, |r| r.all_ops()).unwrap();
+
+        let mut legacy = wire::encode_bounded(
+            &DtnPayload { space, data: Data { ops: ops.clone(), envelopes: vec![env_legacy.clone()] } },
+            200 * 1024,
+        )
+        .unwrap();
+        legacy.extend_from_slice(receipts::WANT);
+        bob.inner.on_bundle(alice_keys.sign_pk(), &legacy).unwrap();
+
+        let packets = bob.inner.returns.as_ref().unwrap().queued_packets();
+        assert_eq!(packets.len(), 1);
+        let sealed_legacy = packets[0].strip_prefix(receipts::PACKET).expect("legacy sender must get legacy receipt");
+        assert_eq!(
+            receipts::test_open_legacy_return(&alice_keys, bob_keys.sign_pk(), sealed_legacy).unwrap(),
+            vec![env_legacy.id()]
+        );
+
+        let sealed_new = sealed_bundle::seal(
+            alice_keys.sign_pk(),
+            &bob_keys.public(),
+            &sealed_bundle::Inner::Data { space, ops, envelopes: vec![env_new.clone()], want_return: true },
+        )
+        .unwrap();
+        bob.inner.on_bundle(alice_keys.sign_pk(), &sealed_new).unwrap();
+
+        let packets = bob.inner.returns.as_ref().unwrap().queued_packets();
+        assert_eq!(packets.len(), 2);
+        let new_ret = packets.iter().find(|p| p.starts_with(sealed_bundle::PREFIX)).expect("new receipt");
+        match sealed_bundle::open(&alice_keys, bob_keys.sign_pk(), new_ret).unwrap() {
+            sealed_bundle::Inner::Return { .. } => {}
+            sealed_bundle::Inner::Data { .. } => panic!("expected Return"),
+        }
+
+        alice.shutdown().await.unwrap();
+        bob.shutdown().await.unwrap();
+    }
+
+    /// A page of a history too large for one bundle is held back like any
+    /// other repeat while its retry window runs, however often a failing
+    /// sync asks (twice per attempt); only then does the next page go.
+    #[tokio::test]
+    async fn offer_bundle_rate_limits_pages_of_a_large_history() {
+        let bob_keys = DeviceKeys::generate();
+        let mut opts = NodeOptions::new(NetMode::Local, "alice");
+        opts.mesh = Some(MeshOptions::default());
+        let alice = Node::spawn(Arc::new(DeviceKeys::generate()), opts).await.unwrap();
+        let (space, _) = alice.create_space().unwrap();
+        alice.with_space(&space, |r| r.add_member(bob_keys.public(), Role::Writer)).unwrap().unwrap();
+        for i in 0..receipts::MAX_IDS + 20 {
+            alice
+                .with_space(&space, |r| r.append(mycel_sync::StreamId::new_feed(), format!("m{i}").into_bytes()))
+                .unwrap()
+                .unwrap();
+        }
+        let key = (bob_keys.sign_pk(), space);
+        let originated = || alice.mesh().unwrap().dtn_stats().originated;
+        let cursor = || alice.inner.bundled.lock().get(&key).cloned().unwrap();
+
+        for _ in 0..4 {
+            alice.inner.offer_bundle(bob_keys.sign_pk(), space);
+        }
+        assert_eq!(originated(), 1, "one page while its retry window runs");
+        let first = cursor();
+        assert!(first.next.is_some(), "the history needs more than one page");
+
+        alice.inner.bundled.lock().get_mut(&key).unwrap().offered = Instant::now() - BUNDLE_RETRY;
+        for _ in 0..4 {
+            alice.inner.offer_bundle(bob_keys.sign_pk(), space);
+        }
+        assert_eq!(originated(), 2, "then the next page, once");
+        assert_eq!(cursor().start, first.next);
+        assert_ne!(cursor().id, first.id);
+
+        alice.shutdown().await.unwrap();
+    }
+
+    /// A carried bundle that can never apply is acknowledged (so its carriers
+    /// stop offering it); one that failed on our own storage is not.
+    #[tokio::test]
+    async fn deliver_bundle_acknowledges_permanent_refusals_but_not_storage_failures() {
+        struct FailingStore;
+        impl Store for FailingStore {
+            fn put_op(&self, _space: &SpaceId, _op: &SignedOp) {}
+            fn put_envelope(&self, _space: &SpaceId, _env: &mycel_sync::Envelope) {}
+            fn put_secrets(
+                &self,
+                _space: &SpaceId,
+                _sealed: Vec<u8>,
+                _durable: bool,
+            ) -> std::result::Result<(), String> {
+                Ok(())
+            }
+            fn flush(&self) -> std::result::Result<(), String> {
+                Err("disk full".into())
+            }
+        }
+
+        let alice_keys = Arc::new(DeviceKeys::generate());
+        let bob_keys = Arc::new(DeviceKeys::generate());
+        let mallory_keys = Arc::new(DeviceKeys::generate());
+        let alice = Node::spawn(alice_keys.clone(), NodeOptions::new(NetMode::Local, "alice")).await.unwrap();
+        let bob = Node::spawn(bob_keys.clone(), NodeOptions::new(NetMode::Local, "bob")).await.unwrap();
+        let mut opts = NodeOptions::new(NetMode::Local, "carol");
+        opts.store = Some(Arc::new(FailingStore));
+        let carol_keys = Arc::new(DeviceKeys::generate());
+        let carol = Node::spawn(carol_keys.clone(), opts).await.unwrap();
+
+        let (space, _) = alice.create_space().unwrap();
+        alice.with_space(&space, |r| r.add_member(bob_keys.public(), Role::Writer)).unwrap().unwrap();
+        alice.with_space(&space, |r| r.add_member(carol_keys.public(), Role::Writer)).unwrap().unwrap();
+        let env = alice
+            .with_space(&space, |r| r.append(mycel_sync::StreamId::new_feed(), b"hi".to_vec()))
+            .unwrap()
+            .unwrap()
+            .1;
+        let ops = alice.with_space(&space, |r| r.all_ops()).unwrap();
+        let data = |to: &DeviceKeys| {
+            let inner = sealed_bundle::Inner::Data {
+                space,
+                ops: ops.clone(),
+                envelopes: vec![env.clone()],
+                want_return: false,
+            };
+            sealed_bundle::seal(alice_keys.sign_pk(), &to.public(), &inner).unwrap()
+        };
+
+        // permanent: not a bundle at all, sealed by someone else, a sender who
+        // isn't a member of the space (the invitation is declined)
+        assert!(bob.inner.deliver_bundle(alice_keys.sign_pk(), b"garbage"));
+        assert!(bob.inner.deliver_bundle(mallory_keys.sign_pk(), &data(&bob_keys)));
+        let (theirs, genesis) = Replica::create(mallory_keys.clone(), None).unwrap();
+        let other = genesis.id();
+        let from_mallory = sealed_bundle::seal(
+            mallory_keys.sign_pk(),
+            &bob_keys.public(),
+            &sealed_bundle::Inner::Data { space: other, ops: theirs.all_ops(), envelopes: vec![], want_return: false },
+        )
+        .unwrap();
+        assert!(bob.inner.on_bundle(mallory_keys.sign_pk(), &from_mallory).is_err());
+        assert!(bob.inner.deliver_bundle(mallory_keys.sign_pk(), &from_mallory));
+        assert!(!bob.inner.spaces.lock().contains_key(&other));
+        // applied
+        assert!(bob.inner.deliver_bundle(alice_keys.sign_pk(), &data(&bob_keys)));
+        // temporary: carol could not commit what she took
+        let err = carol.inner.on_bundle(alice_keys.sign_pk(), &data(&carol_keys)).unwrap_err();
+        assert!(err.downcast_ref::<Retry>().is_some(), "{err:#}");
+        assert!(!carol.inner.deliver_bundle(alice_keys.sign_pk(), &data(&carol_keys)));
+
+        alice.shutdown().await.unwrap();
+        bob.shutdown().await.unwrap();
+        carol.shutdown().await.unwrap();
     }
 }

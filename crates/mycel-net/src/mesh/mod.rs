@@ -50,6 +50,7 @@
 //! themselves.
 
 pub mod core;
+mod custody;
 pub mod directory;
 pub mod dtn;
 pub mod records;
@@ -66,7 +67,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use bytes::Bytes;
 use iroh::endpoint::transports::{CustomEndpoint, CustomSender, CustomTransport, RecvInfo, Transmit};
 use iroh::endpoint::{Connection, PathId};
@@ -496,11 +497,16 @@ impl Aqm {
     }
 }
 
+type ReceiptObserver = Arc<dyn Fn(Hash32, SignPk, mycel_crypto::Sig) + Send + Sync>;
+/// Takes a bundle for us: `true` once we are done with it (applied, or refused
+/// for good), which acknowledges it and signs its receipt; `false` only for a
+/// failure that may pass, so carriers offer it again.
+type BundleReceiver = Arc<dyn Fn(SignPk, Bytes) -> bool + Send + Sync>;
+
 struct Driver {
     keys: Arc<DeviceKeys>,
     me: SignPk,
     opts: MeshOptions,
-    name: Mutex<String>,
     router: Mutex<Router>,
     hops: Mutex<HashMap<SignPk, Hop>>,
     base: Instant,
@@ -522,7 +528,8 @@ struct Driver {
     records_published: std::sync::atomic::AtomicU64,
     carrier: Option<Mutex<dtn::Carrier>>,
     /// Where bundles for us go (the node ingests them).
-    bundle_sink: Mutex<Option<mpsc::UnboundedSender<(SignPk, Bytes)>>>,
+    bundle_sink: Mutex<Option<BundleReceiver>>,
+    receipt_observer: Mutex<Option<ReceiptObserver>>,
     /// Bundles being handed to each neighbour now ([`SENDS_PER_NEIGHBOUR`]).
     sending: Mutex<HashMap<SignPk, HashSet<Hash32>>>,
     /// One of them ended: plan the next without waiting for the tick.
@@ -644,9 +651,8 @@ impl Driver {
                 }
                 Out::Resolve(peer) => self.resolve(peer),
                 Out::PublishReach { gateways } => self.publish_reach(gateways),
-                Out::RouteUp { dst, via, name } => {
-                    let name = (!name.is_empty()).then(|| name.to_string());
-                    self.send_event(LinkEvent::Found { peer: dst, addr: mesh_addr(&dst, &via), name });
+                Out::RouteUp { dst, via } => {
+                    self.send_event(LinkEvent::Found { peer: dst, addr: mesh_addr(&dst, &via), name: None });
                 }
                 Out::RouteDown { dst, via } => {
                     self.send_event(LinkEvent::Lost { peer: dst, addr: mesh_addr(&dst, &via) });
@@ -1145,6 +1151,11 @@ impl Driver {
             wants: w.wants,
         };
         let now = self.now();
+        if let Some(observer) = self.receipt_observer.lock().clone() {
+            for r in s.receipts.iter().take(dtn::SUMMARY_RECEIPTS) {
+                observer(r.id, r.dst, r.sig);
+            }
+        }
         if let Some(c) = &self.carrier {
             c.lock().on_summary(from, s, now, verify_receipt);
         }
@@ -1237,16 +1248,28 @@ impl Driver {
         };
         let now = self.now();
         let got = c.lock().accept(from, b, o.copies, now, verify_bundle);
-        let ok = !matches!(got, dtn::Accepted::Refused(_));
+        let ok = match got {
+            dtn::Accepted::ForMe(b) => {
+                let receiver = self.bundle_sink.lock().clone();
+                let id = b.id;
+                // done = applied or refused for good: either way no copy
+                // needs to reach us again
+                let done = if let Some(receiver) = receiver {
+                    tokio::task::spawn_blocking(move || receiver(b.src, b.payload)).await?
+                } else {
+                    false
+                };
+                if done {
+                    let sig = self.keys.sign(RECEIPT_CTX, &[&id.0]);
+                    c.lock().add_receipt(dtn::Receipt { id, dst: self.me, sig });
+                }
+                done
+            }
+            dtn::Accepted::Refused(_) => false,
+            dtn::Accepted::Duplicate | dtn::Accepted::Stored => true,
+        };
         crate::resources::write_all(&mut tx, &[ok as u8]).await?;
         tx.finish()?;
-        if let dtn::Accepted::ForMe(b) = got {
-            let sig = self.keys.sign(RECEIPT_CTX, &[&b.id.0]);
-            c.lock().add_receipt(dtn::Receipt { id: b.id, dst: self.me, sig });
-            if let Some(sink) = self.bundle_sink.lock().as_ref() {
-                let _ = sink.send((b.src, b.payload));
-            }
-        }
         Ok(())
     }
 
@@ -1422,7 +1445,6 @@ async fn run(d: Arc<Driver>) {
         let slow = Instant::now() >= next_slow;
         let internet = slow.then(|| d.internet_now());
         let uplink = slow.then(|| d.uplink_cost());
-        let name = d.name.lock().clone();
         let keys = d.keys.clone();
         d.with_router(|r, now| {
             if let Some(on) = internet {
@@ -1433,7 +1455,7 @@ async fn run(d: Arc<Driver>) {
             }
             if r.announce_due(now) {
                 let o = r.next_announce(wall_ms());
-                r.originate(wire::sign_announce(&keys, o, &name), now);
+                r.originate(wire::sign_announce(&keys, o), now);
             }
             r.tick(now);
         });
@@ -1470,7 +1492,7 @@ impl std::fmt::Debug for Mesh {
 }
 
 impl Mesh {
-    pub fn new(keys: Arc<DeviceKeys>, name: &str, opts: MeshOptions) -> Mesh {
+    pub fn new(keys: Arc<DeviceKeys>, _name: &str, opts: MeshOptions) -> Mesh {
         let (inbox, rx) = mpsc::channel(INBOX);
         let me = keys.sign_pk();
         let directory = opts.directory.clone();
@@ -1485,7 +1507,6 @@ impl Mesh {
         let d = Arc::new(Driver {
             me,
             keys,
-            name: Mutex::new(name.to_string()),
             router: Mutex::new(router),
             hops: Mutex::default(),
             base: Instant::now(),
@@ -1505,6 +1526,7 @@ impl Mesh {
             records_published: Default::default(),
             carrier,
             bundle_sink: Mutex::default(),
+            receipt_observer: Mutex::default(),
             sending: Mutex::default(),
             dtn_due: AtomicBool::new(false),
             frames: crate::resources::Frames::neighbours(),
@@ -1542,10 +1564,9 @@ impl Mesh {
     pub fn route_info(&self, addr: &CustomAddr) -> Option<MeshRoute> {
         let (dst, via) = parse_mesh_addr(addr)?;
         let r = self.d.router.lock();
-        let via_name = r.origin_name(&via).map(|n| n.to_string());
         match r.route_hops(&dst, &via) {
-            Some(hops) => Some(MeshRoute { via, via_name, hops, gateway: false }),
-            None => Some(MeshRoute { via, via_name, hops: 0, gateway: true }),
+            Some(hops) => Some(MeshRoute { via, via_name: None, hops, gateway: false }),
+            None => Some(MeshRoute { via, via_name: None, hops: 0, gateway: true }),
         }
     }
 
@@ -1572,7 +1593,34 @@ impl Mesh {
 
     /// Where bundles for us go: `(source, payload)`.
     pub fn set_bundle_sink(&self, tx: mpsc::UnboundedSender<(SignPk, Bytes)>) {
-        *self.d.bundle_sink.lock() = Some(tx);
+        self.set_bundle_receiver(Arc::new(move |peer, payload| tx.send((peer, payload)).is_ok()));
+    }
+
+    pub(super) fn set_receipt_observer(&self, observer: ReceiptObserver) {
+        *self.d.receipt_observer.lock() = Some(observer);
+    }
+
+    pub(super) fn set_bundle_receiver(&self, receiver: BundleReceiver) {
+        *self.d.bundle_sink.lock() = Some(receiver);
+    }
+
+    pub(super) fn open_custody(&self, path: &std::path::Path) -> Result<()> {
+        if let Some(carrier) = &self.d.carrier {
+            let mut c = carrier.lock();
+            if let Err(error) = c.open_custody(path, self.d.now(), wall_ms()) {
+                c.close_custody();
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn carrier_status(&self) -> dtn::CarrierStatus {
+        self.d.carrier.as_ref().map(|c| c.lock().participation()).unwrap_or_default()
+    }
+
+    pub fn set_carrier(&self, enabled: bool) -> Result<()> {
+        self.d.carrier.as_ref().context("nearby carriage is unavailable")?.lock().set_participation(enabled)
     }
 
     pub fn dtn_stats(&self) -> dtn::DtnStats {
@@ -1582,6 +1630,35 @@ impl Mesh {
     /// Whether this device holds bundle `id` (for others or its own).
     pub fn holds_bundle(&self, id: &Hash32) -> bool {
         self.d.carrier.as_ref().is_some_and(|c| c.lock().holds(id))
+    }
+
+    /// Inspect the isolated test radio's custody without bringing either runtime back online.
+    #[doc(hidden)]
+    #[cfg(feature = "courier-test")]
+    pub fn carries_test_envelope(&self, author: &DeviceKeys, reader: &DeviceKeys, id: Hash32, returning: bool) -> bool {
+        self.d.carrier.as_ref().is_some_and(|carrier| {
+            let c = carrier.lock();
+            c.held().into_iter().filter_map(|key| c.bundle(&key)).any(|b| {
+                if returning {
+                    b.dst == author.sign_pk()
+                        && b.src == reader.sign_pk()
+                        && crate::receipts::covers_test_envelope(author, reader.sign_pk(), &b.payload, id)
+                } else {
+                    b.src == author.sign_pk()
+                        && b.dst == reader.sign_pk()
+                        && b.payload.starts_with(crate::sealed_bundle::PREFIX)
+                        && !b.payload.windows(32).any(|w| w == id.0)
+                        && crate::sealed_bundle::open(reader, author.sign_pk(), &b.payload).is_ok_and(|inner| {
+                            match inner {
+                                crate::sealed_bundle::Inner::Data { envelopes, .. } => {
+                                    envelopes.iter().any(|e| e.id() == id)
+                                }
+                                crate::sealed_bundle::Inner::Return { .. } => false,
+                            }
+                        })
+                }
+            })
+        })
     }
 
     /// Where records are published and looked up (the node sets the pkarr
@@ -1675,15 +1752,13 @@ impl Link for Mesh {
         Ok(())
     }
 
-    fn set_name(&self, name: &str) {
-        *self.d.name.lock() = name.to_string();
-    }
+    fn set_name(&self, _name: &str) {}
 
     fn status(&self) -> LinkStatus {
         let r = self.d.router.lock();
         let neighbours = r.neighbours().iter().filter(|(_, direct)| *direct).count();
         let relay = r.config().relay;
-        let gateway = r.my_gateways().first().map(|g| r.origin_name(g).map_or_else(|| g.short(), |n| n.to_string()));
+        let gateway = r.my_gateways().first().map(|g| g.short());
         let mut detail = match (neighbours, relay) {
             (0, _) => "No Mycel devices nearby to relay through".to_string(),
             (n, true) => format!("{n} nearby, relaying for others"),
@@ -1704,6 +1779,9 @@ impl Link for Mesh {
     }
 
     fn stop(&self) {
+        if let Some(c) = &self.d.carrier {
+            c.lock().close_custody();
+        }
         self.d.stopped.store(true, Ordering::SeqCst);
         for t in self.d.tasks.lock().drain(..) {
             t.abort();
@@ -1810,12 +1888,15 @@ pub fn bundle_id(src: &SignPk, dst: &SignPk, payload: &[u8]) -> Hash32 {
 }
 
 fn verify_bundle(b: &dtn::Bundle) -> bool {
-    b.id == bundle_id(&b.src, &b.dst, &b.payload)
-        && b.src.verify(BUNDLE_CTX, &[&b.id.0, &b.created.to_be_bytes(), &b.lifetime.to_be_bytes()], &b.sig).is_ok()
-        && b.created.saturating_add(b.lifetime) > wall_ms()
+    verify_bundle_signature(b) && b.created.saturating_add(b.lifetime) > wall_ms()
 }
 
-fn verify_receipt(r: &dtn::Receipt) -> bool {
+fn verify_bundle_signature(b: &dtn::Bundle) -> bool {
+    b.id == bundle_id(&b.src, &b.dst, &b.payload)
+        && b.src.verify(BUNDLE_CTX, &[&b.id.0, &b.created.to_be_bytes(), &b.lifetime.to_be_bytes()], &b.sig).is_ok()
+}
+
+pub(super) fn verify_receipt(r: &dtn::Receipt) -> bool {
     r.dst.verify(RECEIPT_CTX, &[&r.id.0], &r.sig).is_ok()
 }
 

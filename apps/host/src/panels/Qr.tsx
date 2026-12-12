@@ -5,7 +5,7 @@ import qrcode from "qrcode-generator";
 export function Qr({ value, size = 184, label }: { value: string; size?: number; label: string }) {
   const { d, n } = useMemo(() => {
     const qr = qrcode(0, "M");
-    qr.addData(value);
+    qr.addData(value, value.startsWith("MC1-") ? "Alphanumeric" : "Byte");
     qr.make();
     const n = qr.getModuleCount();
     let d = "";
@@ -22,7 +22,7 @@ export function Qr({ value, size = 184, label }: { value: string; size?: number;
     return { d, n };
   }, [value]);
 
-  const quiet = 2;
+  const quiet = 4;
   return (
     <svg
       className="qr"

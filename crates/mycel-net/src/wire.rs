@@ -228,8 +228,9 @@ pub struct Data {
     pub envelopes: Vec<Envelope>,
 }
 
-/// A store-and-forward bundle's payload: what a member may lack of a space
-/// (all signed and encrypted; carriers can't read it).
+/// Legacy unencrypted payload inside a store-and-forward bundle; new sends use
+/// `sealed_bundle::Inner::Data` (X-Wing HPKE sealed and bucket-padded).
+/// Retained temporarily for decoding older peers (remove after 2027-02).
 #[derive(Debug, Serialize, Deserialize)]
 pub struct DtnPayload {
     pub space: SpaceId,

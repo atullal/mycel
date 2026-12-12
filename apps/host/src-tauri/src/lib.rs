@@ -21,6 +21,7 @@
 //!   folder holding the level turns them on (see `link_diagnostics`).
 
 mod commands;
+mod handover;
 mod notify;
 mod open_file;
 
@@ -522,7 +523,7 @@ static APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_mycel_host_MainActivity_onActivityReady(
-    _env: jni::JNIEnv,
+    _env: jni::EnvUnowned,
     _activity: jni::objects::JObject,
 ) {
     let Some(app) = APP.get() else { return }; // the first activity: setup opens it
@@ -614,6 +615,7 @@ fn fail_to_start(app: &AppHandle, msg: String) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
@@ -644,6 +646,7 @@ pub fn run() {
             notify::notification_target,
             notify::take_notification_action,
             commands::get_profile,
+            handover::export_native_handover,
             commands::set_name,
             commands::add_contact,
             commands::add_nearby_contact,

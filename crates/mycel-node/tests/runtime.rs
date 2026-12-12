@@ -243,10 +243,13 @@ async fn keeper_delivers_while_sender_is_offline() {
     // Bob goes offline. Alice writes, syncs to the keeper, then goes offline too.
     bob.shutdown().await.unwrap();
     drop(bob);
-    alice.send_message(conv.id.clone(), "sent while you were away".into(), None, vec![]).await.unwrap();
+    let sent = alice.send_message(conv.id.clone(), "sent while you were away".into(), None, vec![]).await.unwrap();
     let space = keeper.node().space_ids()[0];
+    // Wait for this envelope itself: how many others the keeper holds by now
+    // depends on how far the earlier syncs got before Bob went offline.
+    let id = hash_of(&sent.id);
     eventually("keeper holds it (but can't read it)", || {
-        keeper.node().with_space(&space, |r| r.opaque_count()).unwrap() >= 3
+        keeper.node().with_space(&space, |r| r.has_envelope(&id) && r.opaque_count() == r.envelope_ids().len()).unwrap()
     })
     .await;
     alice.shutdown().await.unwrap();
@@ -340,6 +343,24 @@ fn hex_decode(s: &str) -> Vec<u8> {
 
 fn hash_of(s: &str) -> mycel_node::crypto::Hash32 {
     mycel_node::crypto::Hash32(<[u8; 32]>::try_from(hex_decode(s)).unwrap())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn allowing_replies_keeps_contact_addition_separate() {
+    let alice = open(&tmp("allow-replies-a"), "Alice", 0, false).await;
+    let bob = open(&tmp("allow-replies-b"), "Bob", 0, false).await;
+    let friend = alice.add_contact(bob.profile().contact_code_full).unwrap();
+    let chat = alice.create_conversation(None, vec![friend.id]).unwrap();
+    eventually("request arrives", || bob.conversations().iter().any(|c| c.request)).await;
+    assert!(!bob.allow_request(chat.id.clone(), false).unwrap().request);
+    assert!(bob.contacts().is_empty());
+    bob.send_message(chat.id.clone(), "hello".into(), None, vec![]).await.unwrap();
+    eventually("reply arrives", || {
+        alice.messages(chat.id.clone(), None, None).unwrap().iter().any(|m| m.body == "hello")
+    })
+    .await;
+    alice.shutdown().await.unwrap();
+    bob.shutdown().await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -609,6 +630,15 @@ async fn voice_call_between_runtimes() {
     assert_eq!(out["direction"], "outgoing");
     assert_eq!(out["peerName"], "Bob");
     let id = out["id"].as_str().unwrap().to_string();
+    let hints = alice.outgoing_call_notices(&id, false).unwrap();
+    assert_eq!(hints.len(), 1);
+    let sealed = &hints[0].1;
+    assert!(alice.open_call_notice(sealed).is_err());
+    let notice = bob.open_call_notice(sealed).unwrap();
+    assert_eq!(notice["call"], id);
+    assert_eq!(notice["title"], "Alice");
+    assert_eq!(notice["duplicate"], false);
+    assert_eq!(bob.open_call_notice(sealed).unwrap()["duplicate"], true);
     let incoming = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             if let Ok(Event::CallIncoming { call }) = bob_events.recv().await {

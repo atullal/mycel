@@ -41,12 +41,13 @@ physically possible. The headline results, for seed 1:
   delivered with a p95 of 0.805 s, and a call sets up in 1.63 s over the mesh.
 - Scale. At 2,002 devices on 6 continents (`global-scale`), 100% of messages
   are delivered. A first message to a stranger takes 0.741 s at p95, and a
-  message on a warm connection 0.211 s. Control traffic is 706 B/s per device.
+  message on a warm connection 0.210 s. Control traffic is 515 B/s per device.
 - Announcement overhead. Among 2,000 Bluetooth-only phones (`flood-scaling`),
   route announcements cost 3.4 kB/s per device, 8.4% of one BLE radio, and
   100% of sampled pairs within 8 hops have a route.
 - Store-and-forward. In a disaster zone (`disaster-dtn`) the carrier delivers
-  a mean of 87.2% over seeds 1–12, and 77–98% per seed. On the Infocom 2006
+  a mean of 80.0% over seeds 1–12, and 70–85% per seed (previously 87.2%
+  before encounter-history suppression; see fixed 23). On the Infocom 2006
   contact trace it delivers 51.2% against PRoPHET's 38.6%. On Infocom 2005 it
   trails PRoPHET, 27.9% against 30.7%.
 - Adversaries. Black holes, an announcement storm, a replayer and a Sybil
@@ -280,11 +281,11 @@ Message delivery:
 | `us-eu` | US to Europe, BLE-only phones a few hops from a gateway | full | 100% | 0.725 s | 1.22 / 2.15 / 2.38× | 1 s |
 | `gateway-choice` | a near gateway on a slow uplink, a far one on fibre | full | 100% | 1.11 s | 6.26 / 9.12 / 9.19× | 0 s |
 | `mailbox` | destination offline for hours, one drain | full | 100% | 9900 s | 1.00 / 1.00 / 1.00× | 0 s |
-| `global-scale` | 6 continents, mixed connectivity | 2,002 devices (0.02) | 100% | 0.690 s | p50 3.96× | 119 s |
-| `churn` | devices leave and join each minute | 1,001 devices (scale 0.1) | 100% | 61.2 s | 5.87 / 12.5 / 17.1× | 81 s |
+| `global-scale` | 6 continents, mixed connectivity | 2,002 devices (0.02) | 100% | 0.690 s | p50 3.93× | 44 s |
+| `churn` | devices leave and join each minute | 1,001 devices (scale 0.1) | 100% | 61.2 s | 5.88 / 12.6 / 17.1× | 26 s |
 | `adversarial` | black holes, a storm, replays, a Sybil gateway | full | 100% | 0.097 s | 1.88 / 5.97 / 8.65× | 142 s |
-| `trace-replay` | a synthetic contact trace, The ONE's workload | full | 99.5% of feasible | 1245 s | 1.22 / 7.55 / 46.9× | 49 s |
-| `disaster-dtn` | a disaster zone, seed 1 | full | 90% | 7625 s | 1.43 / 6.11 / 6.81× | 95 s |
+| `trace-replay` | a synthetic contact trace, The ONE's workload | full | 99.5% of feasible | 1262 s | 1.22 / 9.21 / 39.7× | 42 s |
+| `disaster-dtn` | a disaster zone, seed 1 | full | 82% | 7756 s | 1.83 / 6.44 / 6.81× | 15 s |
 
 More from these runs:
 
@@ -292,29 +293,31 @@ More from these runs:
   100 KB and 1 MB messages are judged against the pipelining bound (fixed
   12).
 - `global-scale`: first contact p95 0.741 s (objective ≤ 3 s), optimality
-  p95 12.9×. Warm p50 0.119 s, p95 0.211 s, optimality p95 2.88×. Control
-  706 B/s per device: routing 470, carrier 235. At CI size (1,499 devices)
-  the warm optimality p95 is 2.65×.
-- `churn`: control 698 B/s per device. Over the fixes of §4, routing went
-  2,659 → 469 and carrier 4,540 → 256. Full size before the carrier fixes:
-  100%, p95 65.2 s.
+  p95 12.9×. Warm p50 0.119 s, p95 0.210 s, optimality p95 2.74×. Control
+  515 B/s per device: routing 470, carrier 45 (pre-encounter-privacy run was
+  706 B/s: routing 470, carrier 235; CI size warm optimality p95 2.65×).
+- `churn`: control 517 B/s per device (routing 471, carrier 61; pre-change
+  run was 698 B/s: routing 469, carrier 256; over the earlier fixes of §4,
+  carrier went 4,540 → 256). Full size before the carrier fixes: 100%, p95
+  65.2 s.
 - `adversarial`: clean 100%, attacked 100%, Sybil gateway 100%. Black holes
   lying plausibly (judged, ≥ 90%): 94%, p95 29 s. That run fails with seed 2
   (76%) and seed 3 (87%): open 15. At CI size (0.1): 100%, lying plausibly
   97%, and it passes with seeds 2 and 3.
 - `trace-replay`: the synthetic trace has 40 devices and 17,562 contacts
-  over 72 h. 3,983 of 4,000 sent are delivered, p50 4.7 s, overhead 3.26.
+  over 72 h. 3,983 of 4,000 sent are delivered, p50 4.69 s, overhead 3.25.
   Earlier optimality figures: p95/p99 8.38/18.0× before fixed 21, and 10.1×
   at 54cc562 after the routing changes; the oracle is pipelining-aware since
   fixed 12. Seeds 2 and 3: 99.8% and 99.0%, optimality p99 19.9× and 25.5×.
   On real traces: Infocom 2006 50.8% (passes); Infocom 2005 27.5% against a
   target of 30% (not rerun; see [§5.2](#52-real-contact-traces)).
-- `disaster-dtn` is judged on the mean of seeds 1–12: 87.2% delivered
-  (target ≥ 80%; per seed 77–98%). Seeds 2–13 give a mean of 87.1%, seeds
-  3–14 86.9%. At seed 1: 21.2 replicas and 32.9 hand-offs per message
-  (budget 32). On the same world (seed 1, 60 of 60 messages feasible for
-  every router): PRoPHET 67%, spray-and-wait (L=8) 27%, epidemic 100%. At CI
-  size (0.1): 89%.
+- `disaster-dtn` is judged on the mean of seeds 1–12: 80.0% delivered
+  (target ≥ 80%; per seed 70–85%; at seed 1: 18.1 replicas and 27.3 hand-offs
+  per message, budget 32; carrier control 141 B/s). Pre-change on the same
+  fixed worlds (fixed 22): 87.2% mean (seeds 2–13 87.1%, 3–14 86.9%, per
+  seed 77–98%; seed 1: 90%, 21.2 replicas, 32.9 hand-offs, carrier control
+  511 B/s; CI size 89%). On the same world (seed 1, 60 of 60 messages feasible
+  for every router): PRoPHET 67%, spray-and-wait (L=8) 27%, epidemic 100%.
 
 Scenarios that measure something else:
 
@@ -642,13 +645,14 @@ changed or not: 8,004 B/s per device at 2,002 devices in `global-scale`,
 - nothing if nothing changed. A summary whose stream failed (or, in the
   simulator, that didn't arrive) resets the neighbour to a full one.
 
-Full summaries keep the 64 most useful predictabilities. PRoPHET's
-transitivity needs destination predictabilities to travel hop by hop, and
-the internet gradient falls back on them for destinations the internet
-doesn't reach; `wants` alone answers only one hop away. The `disaster-dtn`
-numbers can't separate these variants (open 12).
+Historically (before fixed 23), full summaries kept the 64 most useful
+predictabilities. PRoPHET's transitivity needed destination predictabilities
+to travel hop by hop, while `wants` alone answers only one hop away. Fixed 23
+later suppressed those full-summary encounter broadcasts under
+`Gradient::Internet` for privacy, keeping 64-entry broadcasts only under
+`Gradient::Destination` and `Gradient::Both`.
 
-Measured, seed 1:
+Measured at the time of fixed 17 (seed 1, before fixed 23):
 
 - `global-scale`: carrier 8,004 → 257 B/s, total control 8,470 → 727 B/s
   (target 1,000: passes);
@@ -890,6 +894,31 @@ Every threshold holds on all three except two:
   `flood-hop-limit` with seed 3 (reach falls from 99% to 95% at hop 7; the
   same on 4aab57a, before any of this work). The CI tests run seed 1.
 
+#### Fixed 23: full summaries under `Gradient::Internet` broadcast encounter history (2026-12-11)
+
+`Carrier::preds_for` previously sent up to 64 destination predictabilities in
+every full summary (`new_contact` and every 60 s) even under the default
+`Gradient::Internet`, leaking which devices a carrier had physically been near
+and how recently ([TRUST.md](TRUST.md) §8c).
+
+`Gradient::Internet` now sends only `P(internet)` plus predictabilities for
+keys the neighbour explicitly requested in `wants` in both full and delta
+summaries (`internet_gradient_full_summary_does_not_broadcast_encounters` in
+`mesh/dtn/tests.rs`).
+
+Measured post-change (2026-12-11):
+
+- `disaster-dtn`: seeds 1–12 mean 80.0% (min 70%, max 85%; was 87.2% in
+  fixed 22), seed 1 82% (was 90%), carrier control 511 → 141 B/s; CI-size
+  `disaster_dtn` passes;
+- `global-scale` (`scale 0.02`, 2,002 devices): 100% delivered, warm p95
+  0.210 s (optimality p95 2.74×), total control 706 → 515 B/s (carrier 235 →
+  45 B/s);
+- `churn` (`scale 0.1`, 1,001 devices): 100% delivered, p95 61.2 s, total
+  control 698 → 517 B/s (carrier 256 → 61 B/s);
+- `partial-route` (100% / 100%), `mailbox` (100%, 20/20), and synthetic
+  `trace-replay` (99.5% of feasible): unchanged.
+
 ### 4.2 Open findings
 
 Open findings that have closed keep their numbers, so that references to
@@ -908,9 +937,10 @@ Open 1, 11 and 12 are partly closed; what is left of each is below.
 
 #### Open 1: Bluetooth control traffic, what is left after fixed 14, 15 and 17
 
-Carrier summaries were fixed 17, and `conference` latency was fixed 15 (the
-emulator's Bluetooth queue). `global-scale` is at 706 B/s per device
-(routing 470, carrier 235) against its 1 KB/s target.
+Carrier summaries were fixed 17 and fixed 23, and `conference` latency was
+fixed 15 (the emulator's Bluetooth queue). `global-scale` is at 515 B/s per
+device (routing 470, carrier 45) against its 1 KB/s target (was 706 B/s before
+fixed 23).
 
 To reproduce:
 

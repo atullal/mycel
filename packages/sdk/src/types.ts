@@ -25,6 +25,7 @@ export interface Profile {
    * whose device can't reach this one first. Absent in the mock.
    */
   contactCodeFull?: string;
+  compactCode?: string;
 }
 
 export interface Contact {
@@ -116,6 +117,8 @@ export interface Reaction {
 export type Delivery = "local" | "sent" | "delivered" | "read";
 
 export interface MessageView {
+  displayBody?: string;
+  mentions?: PeerId[];
   id: MessageId;
   conversation: ConversationId;
   author: PeerId;

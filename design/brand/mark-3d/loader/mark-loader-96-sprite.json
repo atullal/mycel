@@ -1,0 +1,16 @@
+{
+  "image": "mark-loader-96-sprite.png",
+  "imageWebp": "mark-loader-96-sprite.webp",
+  "frames": 192,
+  "fps": 60,
+  "durationMs": 3200,
+  "frameWidth": 96,
+  "frameHeight": 96,
+  "columns": 16,
+  "rows": 12,
+  "sheetWidth": 1536,
+  "sheetHeight": 1152,
+  "order": "row-major, left to right then top to bottom; frame 0 is the front view",
+  "motion": "CSS rotateX(360deg*t) rotateY(720deg*t) rotateZ(360deg*t), linear, perspective 4x mark size",
+  "reducedMotion": "show frame 0 still; animate opacity 0.6 <-> 1 over 1.6 s"
+}
