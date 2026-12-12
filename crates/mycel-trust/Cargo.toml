@@ -8,6 +8,10 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme = "README.md"
+documentation = "https://docs.rs/mycel-trust"
+keywords = ["p2p", "e2ee", "dag", "membership", "mycel"]
+categories = ["cryptography", "data-structures"]
 
 [dependencies]
 mycel-crypto = { version = "0.1.0", path = "../mycel-crypto" }

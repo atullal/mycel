@@ -8,6 +8,10 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme = "README.md"
+documentation = "https://docs.rs/mycel-sync"
+keywords = ["crdt", "automerge", "sync", "local-first", "e2ee"]
+categories = ["data-structures", "network-programming"]
 
 [dependencies]
 # Pinned: bounded_change.rs, change_resources.rs and change_ops.rs re-implement

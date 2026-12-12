@@ -8,6 +8,10 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme = "README.md"
+documentation = "https://docs.rs/mycel-rules-abi"
+keywords = ["wasm", "abi", "no-std", "postcard", "mycel"]
+categories = ["no-std", "wasm"]
 
 [features]
 # Example payload types for the messaging app's message feed (used by chat-rules and host tests).
