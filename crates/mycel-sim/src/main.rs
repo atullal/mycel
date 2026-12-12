@@ -35,6 +35,7 @@ struct Args {
 }
 
 fn main() -> anyhow::Result<()> {
+    mycel_net::install_default_crypto_provider();
     let a = Args::parse();
     let all = scenarios::all();
     if a.what == "export-trace" {

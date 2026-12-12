@@ -38,6 +38,7 @@ mod receipts;
 mod resources;
 mod sealed_bundle;
 mod services;
+mod tls;
 pub mod wire;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -53,7 +54,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use iroh::{
     Endpoint, EndpointAddr, EndpointId, PublicKey, SecretKey,
     address_lookup::{MemoryLookup, UserData},
-    endpoint::{Connection, RecvStream, SendStream, presets},
+    endpoint::{Connection, RecvStream, SendStream},
     protocol::{AcceptError, ProtocolHandler, Router},
 };
 use iroh_mdns_address_lookup::{DiscoveryEvent, MdnsAddressLookup};
@@ -69,6 +70,9 @@ pub use iroh;
 pub use link::{Link, LinkEvent, LinkStatus, PathKind, path_in_use};
 pub use mesh::{Mesh, MeshOptions, MeshRoute, MeshStats, RelayStatus, Tap};
 pub use services::{Relays, Services, is_mobile_data};
+#[cfg(feature = "pq-tls")]
+pub use tls::transport_crypto;
+pub use tls::{endpoint_builder, install_default_crypto_provider};
 use wire::*;
 pub use wire::{ContactCard, MAX_EPHEMERAL};
 
@@ -1371,10 +1375,10 @@ impl Node {
             links.push(Arc::new(m.clone()));
         }
         let builder = match opts.mode {
-            NetMode::Local => Endpoint::builder(presets::Minimal)
+            NetMode::Local => endpoint_builder()
                 .relay_mode(iroh::RelayMode::Disabled)
                 .bind_addr(format!("127.0.0.1:{}", opts.port).as_str())?,
-            NetMode::Lan => Endpoint::builder(presets::Minimal)
+            NetMode::Lan => endpoint_builder()
                 .relay_mode(iroh::RelayMode::Disabled)
                 .bind_addr(format!("0.0.0.0:{}", opts.port).as_str())?,
             NetMode::Internet => services::internet_builder(&opts.services)?,
@@ -2060,7 +2064,7 @@ mod security_exchange_tests {
         let alice =
             Node::spawn(Arc::new(DeviceKeys::generate()), NodeOptions::new(NetMode::Local, "alice")).await.unwrap();
         let remote_keys = DeviceKeys::generate();
-        let remote = Endpoint::builder(presets::Minimal)
+        let remote = endpoint_builder()
             .secret_key(SecretKey::from_bytes(&remote_keys.seed()))
             .relay_mode(iroh::RelayMode::Disabled)
             .bind_addr("127.0.0.1:0")

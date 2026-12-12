@@ -3,7 +3,6 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use iroh::endpoint::presets;
 use iroh::endpoint::transports::{PathSelection, PathSelectionContext, PathSelector};
 use iroh::protocol::{AcceptError, ProtocolHandler, Router as Routes};
 use iroh::{Endpoint, EndpointAddr, RelayMode, SecretKey, TransportAddr};
@@ -47,7 +46,7 @@ struct Device {
 }
 
 async fn device(keys: Arc<DeviceKeys>, only: PathKind, nets: &[&MemNet]) -> Device {
-    let mut b = Endpoint::builder(presets::Minimal)
+    let mut b = crate::endpoint_builder()
         .secret_key(SecretKey::from_bytes(&keys.seed()))
         .relay_mode(RelayMode::Disabled)
         .clear_ip_transports()

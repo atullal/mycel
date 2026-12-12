@@ -65,6 +65,7 @@ pub struct NativeNode {
 
 impl NativeNode {
     fn open(path: PathBuf, default_mode: NetworkMode) -> Result<Self> {
+        mycel_node::install_default_crypto_provider();
         // The Wasm validator is compiled at startup. Swift cooperative workers
         // and platform callback threads can have stacks smaller than its compiler
         // needs. Release this dedicated stack as soon as the node is initialized.

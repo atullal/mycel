@@ -31,7 +31,9 @@ pub use mycel_sync as sync;
 pub use mycel_trust as trust;
 pub use mycel_video as video;
 
-pub use mycel_net::{NetMode, Node, NodeOptions};
+#[cfg(feature = "pq-tls")]
+pub use mycel_net::transport_crypto;
+pub use mycel_net::{NetMode, Node, NodeOptions, install_default_crypto_provider};
 pub use mycel_trust::Role;
 pub use runtime::recovery;
 pub use runtime::{

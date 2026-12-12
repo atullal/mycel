@@ -614,6 +614,7 @@ fn fail_to_start(app: &AppHandle, msg: String) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    mycel_node::install_default_crypto_provider();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())

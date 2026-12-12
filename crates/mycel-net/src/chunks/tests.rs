@@ -7,7 +7,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use iroh::endpoint::presets;
 use iroh::{Endpoint, SecretKey};
 use mycel_crypto::chunked::{self, Mode};
 use mycel_crypto::{DeviceKeys, Hash32};
@@ -59,7 +58,7 @@ fn open(node: &Node, f: &chunked::SealedFile) -> Vec<u8> {
 /// how many requests it got.
 async fn liar(lens: HashMap<Hash32, u32>) -> (Endpoint, DeviceKeys, Arc<AtomicUsize>) {
     let keys = DeviceKeys::generate();
-    let ep = Endpoint::builder(presets::Minimal)
+    let ep = crate::endpoint_builder()
         .secret_key(SecretKey::from_bytes(&keys.seed()))
         .relay_mode(iroh::RelayMode::Disabled)
         .bind_addr("127.0.0.1:0")

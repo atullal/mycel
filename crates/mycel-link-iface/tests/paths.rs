@@ -15,7 +15,7 @@ use mycel_link_iface::{IfaceLink, Options, ifaces};
 use mycel_net::PathKind;
 use mycel_net::iroh::endpoint::Connection;
 use mycel_net::iroh::protocol::{AcceptError, ProtocolHandler, Router};
-use mycel_net::iroh::{Endpoint, EndpointAddr, SecretKey, TransportAddr, endpoint::presets};
+use mycel_net::iroh::{Endpoint, EndpointAddr, SecretKey, TransportAddr};
 use mycel_net::link::{CustomAddr, Link, LinkEvent, MycelPathSelector};
 use tokio::sync::mpsc;
 
@@ -67,7 +67,7 @@ struct Side {
 async fn side(opts: &Options, alpn: bool) -> Side {
     let keys = DeviceKeys::generate();
     let link = IfaceLink::new(keys.sign_pk(), "t", opts.clone());
-    let mut b = Endpoint::builder(presets::Minimal)
+    let mut b = mycel_net::endpoint_builder()
         .secret_key(SecretKey::from_bytes(&keys.seed()))
         .relay_mode(mycel_net::iroh::RelayMode::Disabled)
         .clear_ip_transports()

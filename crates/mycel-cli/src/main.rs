@@ -137,6 +137,7 @@ async fn open(dev: &DeviceArgs, keeper: bool) -> Result<Arc<Runtime>> {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    mycel_node::install_default_crypto_provider();
     match Cli::parse().cmd {
         Cmd::Serve { dev, http, ui } => serve(dev, http, ui).await,
         Cmd::Keeper { dev } => keeper(dev).await,

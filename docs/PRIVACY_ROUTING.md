@@ -82,18 +82,22 @@ Carriers and passive observers therefore gain no third-party signature proving
 Transition decoding of `MYCEL/DTN/2\0`, legacy `DtnPayload`, and signed
 `dtn::Receipt`s remains intact until legacy peers phase out.
 
-### 2.3 Post-quantum transport handshake (`vendor/iroh`, `crates/mycel-net/`)
+### 2.3 Post-quantum transport handshake (`vendor/iroh`, `crates/mycel-net/src/tls.rs`, `crates/mycel-net/Cargo.toml`)
 
-Today, Iroh builds with its default `tls-ring` feature, so QUIC TLS 1.3 uses
-classical `X25519` key exchange. Because live sync transfers membership ops in
-signed (unencrypted) form inside `mycel/2`, connection TLS is their only
-confidentiality protection against a "record now, decrypt later" adversary.
+Status: implemented.
 
-Building `iroh` with `tls-aws-lc-rs` and configuring `Builder::crypto_provider`
-to prefer `X25519MLKEM768` (following
-`vendor/iroh/examples/prefer-pq-key-exchange.rs`) closes that gap. It must be
-gated on cross-platform CI builds (macOS, iOS, Android, Linux, Windows) to
-verify `aws-lc-sys` C and assembly toolchains on every target.
+`mycel-net` enables `pq-tls` by default (`iroh/tls-aws-lc-rs`, forwarded by
+`mycel-node`, `mycel-native`, `mycel-cli`, and `mycel-host` with
+`default-features = false` on internal `mycel-net` edges so `--no-default-features`
+cleanly opts out for constrained packagers). `crates/mycel-net/src/tls.rs`
+centralises `transport_crypto()` (preferring `X25519MLKEM768` before
+`X25519`, `SECP256R1`, and `SECP384R1`), `install_default_crypto_provider()`, and
+`endpoint_builder()`, with every endpoint routed through `endpoint_builder()` and
+binaries installing the default provider at startup so both `ring` and
+`aws-lc-rs` can coexist safely in the workspace. When talking to an older peer
+or classical HTTPS relay/DNS server, connections fall back to classical `X25519`.
+In `crates/mycel-native/src/wake.rs`, wake HTTPS requests also use
+`transport_crypto()` when `pq-tls` is enabled.
 
 ### 2.4 Direct-neighbour-only mesh display names (`crates/mycel-net/src/mesh/`)
 
