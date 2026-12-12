@@ -22,7 +22,6 @@ and marked `MYCEL PATCH` in the code.
 | `noq` | 1.3.0 | [n0-computer/noq](https://github.com/n0-computer/noq) `noq/` @ `c1f411562e6078852749b8bcf1190523096a107f` | MIT OR Apache-2.0 | `LICENSE-MIT`, `LICENSE-APACHE` | [`vendor/noq-proto/MYCEL_PATCH.md`](vendor/noq-proto/MYCEL_PATCH.md) (section 2) |
 | `noq-proto` | 1.3.0 | [n0-computer/noq](https://github.com/n0-computer/noq) `noq-proto/` @ `c1f411562e6078852749b8bcf1190523096a107f` | MIT OR Apache-2.0 | `LICENSE-MIT`, `LICENSE-APACHE` | [`vendor/noq-proto/MYCEL_PATCH.md`](vendor/noq-proto/MYCEL_PATCH.md) (section 1) |
 | `swarm-discovery` | 0.6.3 | [rkuhn/swarm-discovery](https://github.com/rkuhn/swarm-discovery) @ `d7486668c71c580631b9d7faadd263eaa620a648` | Apache-2.0 | `LICENSE.Apache_2.0` | [`vendor/swarm-discovery/MYCEL_PATCH.md`](vendor/swarm-discovery/MYCEL_PATCH.md) |
-| `swift-rs` | 1.0.8 | [Brendonovich/swift-rs](https://github.com/Brendonovich/swift-rs) @ `fd82965ee1a55b2777122a9ac42a581c613327ac` | MIT OR Apache-2.0 | `LICENSE-MIT`, `LICENSE-APACHE` | [`vendor/swift-rs/MYCEL_PATCH.md`](vendor/swift-rs/MYCEL_PATCH.md) |
 | `tauri-plugin-notification` | 2.5.1 | [tauri-apps/plugins-workspace](https://github.com/tauri-apps/plugins-workspace) `plugins/notification/` @ `d4835d0e947179bac24a383212792d74be3ebe4f` | Apache-2.0 OR MIT | `LICENSE_APACHE-2.0`, `LICENSE_MIT`, `LICENSE.spdx` | [`vendor/tauri-plugin-notification/MYCEL_PATCH.md`](vendor/tauri-plugin-notification/MYCEL_PATCH.md) |
 
 Commits are the `.cargo_vcs_info.json` of each published crate.
@@ -40,7 +39,6 @@ Files changed or added by Mycel, relative to the published crate:
   and `UPSTREAM_ISSUE.md`.
 - **swarm-discovery**: `Cargo.toml`, `src/sender.rs`, `src/receiver.rs`. Added
   `MYCEL_PATCH.md`.
-- **swift-rs**: `src-rs/build.rs`. Added `MYCEL_PATCH.md`.
 - **tauri-plugin-notification**: `src/mobile.rs`,
   `ios/Sources/Notification.swift`, `ios/Sources/NotificationHandler.swift`,
   `ios/Sources/NotificationPlugin.swift`. Added `tests/` and `MYCEL_PATCH.md`.

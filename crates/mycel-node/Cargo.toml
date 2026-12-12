@@ -19,7 +19,7 @@ hex = "0.4.3"
 mycel-call = { version = "0.0.1", path = "../mycel-call" }
 mycel-video = { version = "0.0.1", path = "../mycel-video" }
 mycel-crypto = { version = "0.1.0", path = "../mycel-crypto" }
-mycel-kit-chat = { version = "0.0.1", path = "../mycel-kit-chat" }
+mycel-kit-chat = { version = "0.1.0", path = "../mycel-kit-chat" }
 mycel-link-awdl = { version = "0.1.0", path = "../mycel-link-awdl" }
 mycel-link-ble = { path = "../mycel-link-ble" }
 mycel-link-iface = { path = "../mycel-link-iface" }
