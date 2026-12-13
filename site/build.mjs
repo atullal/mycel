@@ -60,6 +60,7 @@ const markStill = (root, size, small) =>
   `<img class="pearl" src="${root}assets/mark/mark-512.${stillExt}" srcset="${root}assets/mark/mark-256.${stillExt} 256w, ${root}assets/mark/mark-512.${stillExt} 512w" sizes="(max-width: 640px) ${small}px, ${size}px" alt="" width="${size}" height="${size}">`;
 const repo = process.env.GITHUB_REPOSITORY || 'atullal/mycel';
 const repoUrl = `https://github.com/${repo}`;
+const siteUrl = 'https://mycel-chat.com/';
 
 // Whether the Mac app in the release is signed with a Developer ID and
 // notarised. Until it is, the page says how to open it.
@@ -269,7 +270,7 @@ function head({ root, title, description, image = 'assets/screens/mac-group-ligh
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(description)}">
 <meta property="og:type" content="website">
-<meta property="og:image" content="${root}${image}">
+<meta property="og:image" content="${esc(new URL(image, siteUrl).href)}">
 <link rel="icon" href="${root}assets/favicon.png" type="image/png" sizes="64x64">
 <link rel="apple-touch-icon" href="${root}assets/app-icon.png">
 <link rel="stylesheet" href="${root}tokens.css">

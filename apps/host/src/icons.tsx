@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import pearlMark from "../../../design/brand/mark-3d/stills/mark-256.webp";
 
 function Svg({ children, size = 22 }: { children: ReactNode; size?: number }) {
   return (
@@ -19,24 +20,8 @@ function Svg({ children, size = 22 }: { children: ReactNode; size?: number }) {
   );
 }
 
-/** The Mycel mark: three hyphae from one root. */
 export function MycelMark({ size = 28 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
-      <rect width="64" height="64" rx="18" fill="var(--accent)" />
-      <g fill="none" stroke="var(--accent-ink)" strokeWidth="3.4" strokeLinecap="round">
-        <path d="M32 52 C31 42 24 36 16 30 S9 20 10 13" />
-        <path d="M32 52 C33 41 40 35 48 30 S55 19 54 12" />
-        <path d="M32 52 C32 40 32 28 31 16" />
-      </g>
-      <g fill="var(--accent-ink)">
-        <circle cx="10" cy="13" r="3.8" />
-        <circle cx="54" cy="12" r="3.8" />
-        <circle cx="31" cy="16" r="3.8" />
-        <circle cx="32" cy="52" r="4.8" />
-      </g>
-    </svg>
-  );
+  return <img src={pearlMark} width={size} height={size} alt="" />;
 }
 
 export const Glyph = {
