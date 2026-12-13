@@ -256,7 +256,7 @@
   <ul class="status-list">
     <li class="warn">The cryptography and the trust layer haven’t had an outside audit. Don’t use Mycel yet for anything that must stay secret.</li>
     <li>Everyone you talk to must run the same version. The format on the wire still changes between versions.</li>
-    <li>Your device’s key is your account. If you lose the device, there’s no recovery.</li>
+    <li>Your device key is your identity. Before replacing a device, export an encrypted backup and save its recovery key separately.</li>
     <li>macOS and iPhone have run on real devices. Windows and Linux have only run in automated tests, and Android only in an emulator.</li>
     <li>In the preview, a sleeping iPhone or iPad receives nothing until Mycel is opened again.</li>
   </ul>
@@ -271,7 +271,7 @@
     <div class="question"><h3>Do I need a phone number or an account?</h3><p>No. Each device makes its own identity the first time it opens.</p></div>
     <div class="question"><h3>Does it work without the internet?</h3><p>Yes, between devices on the same network or, on Mac and iPhone, over Bluetooth. Reaching someone far away needs the internet on both ends, or a device that carries the message.</p></div>
     <div class="question"><h3>Has Mycel’s encryption been audited?</h3><p>Mycel is experimental and its cryptography and trust layer have not had an independent audit. The <a href="papers/security-model/">security model</a> explains what the software protects and where its protections end.</p></div>
-    <div class="question"><h3>Where can I get the native apps?</h3><p>Build Mycel from source for Mac, iPhone, Android or Linux. The <a href="#download">download section</a> links to release information and the build instructions.</p></div>
+    <div class="question"><h3>Where can I get the native apps?</h3><p>Check <a href="#download">app availability</a> for installers, supported systems, and instructions to build from source.</p></div>
     <div class="question"><h3>What if I lose my device?</h3><p>The key on it is your identity. Without a backup, there’s no way to recover it.</p></div>
     <div class="question"><h3>Does Mycel use servers?</h3><p>Mycel has no central message server. By default, it uses n0’s public relays and lookup service to find and connect devices over the internet. You can turn those services off. The <a href="papers/how-a-message-finds-its-way/">routing paper</a> explains what relays can see.</p></div>
   </div>
