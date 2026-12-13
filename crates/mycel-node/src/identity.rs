@@ -1,5 +1,5 @@
 //! Identity provisioning is a durable, fail-closed protocol. iOS uses the
-//! device-only Keychain; other platforms deliberately retain the file backend.
+//! device-only Keychain. Entitled native Mac and Android apps can install their platform vault.
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -7,6 +7,11 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use mycel_crypto::{DeviceKeys, random};
 use serde::{Deserialize, Serialize};
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::enable_desktop_keyring;
 
 const SEED: &str = "identity.key";
 const MARKER: &str = "identity-state.json";
@@ -33,6 +38,24 @@ const CANNOT_LOCK: &str = "cannot lock the Mycel profile folder (its file system
 pub(crate) struct ProfileLock(File);
 
 impl ProfileLock {
+    /// Borrow an older app's existing lease without provisioning or changing its directory.
+    /// Profiles predating this lease are protected by the database lock during import.
+    pub(crate) fn lock_existing(dir: &Path) -> Result<Option<Self>> {
+        let path = dir.join(LOCK);
+        reject_nonregular(&path)?;
+        let mut options = OpenOptions::new();
+        options.read(true);
+        private_options(&mut options);
+        let file = match options.open(path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e.into()),
+        };
+        anyhow::ensure!(file.metadata()?.is_file(), "invalid legacy profile lock");
+        lock_exclusive(&file)?;
+        Ok(Some(Self(file)))
+    }
+
     pub(crate) fn acquire(dir: &Path) -> Result<Self> {
         fs::create_dir_all(dir).context("create profile directory")?;
         let meta = fs::symlink_metadata(dir)?;
@@ -166,7 +189,7 @@ pub(crate) fn read_optional(path: &Path, limit: usize) -> Result<Option<Vec<u8>>
     Ok(Some(bytes))
 }
 
-fn sync_dir(dir: &Path) -> Result<()> {
+pub(crate) fn sync_dir(dir: &Path) -> Result<()> {
     #[cfg(unix)]
     File::open(dir)?.sync_all().context("persist profile directory")?;
     #[cfg(not(unix))]
@@ -314,11 +337,60 @@ struct Marker {
     public_key: [u8; 32],
 }
 
+/// Import is read-only, including for profiles from before identity markers.
+/// An unavailable or interrupted identity must never trigger provisioning.
+pub(crate) fn read_legacy_identity(dir: &Path) -> Result<DeviceKeys> {
+    let profile = DiskProfile(dir);
+    let file_seed = profile.read_seed()?;
+    match profile.read_marker()? {
+        None => Ok(DeviceKeys::from_seed(file_seed.context("legacy identity.key is missing")?)),
+        Some(marker) if marker.backend == Backend::File => {
+            marker.verify(file_seed.context("legacy identity.key is missing")?)
+        }
+        Some(marker) => {
+            anyhow::ensure!(marker.state == State::Committed, "finish identity migration in the older Mycel first");
+            #[cfg(target_os = "linux")]
+            if marker.backend == Backend::LinuxKeyring {
+                let account = marker.account.as_deref().context("missing desktop keyring reference")?;
+                let seed = linux::Keyring.read(account)?.context("Unlock the legacy desktop keyring first")?;
+                anyhow::ensure!(file_seed.is_none_or(|other| other == seed), "conflicting legacy identities");
+                return marker.verify(seed);
+            }
+            #[cfg(target_os = "android")]
+            if marker.backend == Backend::AndroidKeystore {
+                let vault = ANDROID_VAULT.get().context("Android Keystore is unavailable")?;
+                let account = marker.account.as_deref().context("missing key store reference")?;
+                let seed = vault.read(account)?.context("the legacy identity is unavailable in Android Keystore")?;
+                anyhow::ensure!(file_seed.is_none_or(|other| other == seed), "conflicting legacy identities");
+                return marker.verify(seed);
+            }
+            #[cfg(any(target_os = "ios", target_os = "macos"))]
+            {
+                anyhow::ensure!(
+                    marker.backend == ios::Keychain.backend(),
+                    "This profile requires its original device key store"
+                );
+                let account = marker.account.as_deref().context("missing identity account")?;
+                let seed = ios::Keychain
+                    .read(account)?
+                    .context("the legacy identity is unavailable in this device's Keychain")?;
+                anyhow::ensure!(file_seed.is_none_or(|other| other == seed), "conflicting legacy identities");
+                marker.verify(seed)
+            }
+            #[cfg(not(any(target_os = "ios", target_os = "macos")))]
+            bail!("this profile requires its original device key store");
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Backend {
     File,
     IosKeychain,
+    MacKeychain,
+    AndroidKeystore,
+    LinuxKeyring,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -335,11 +407,11 @@ impl Marker {
         }
         match (self.backend, self.state, self.account.as_deref()) {
             (Backend::File, State::Committed, None) => Ok(()),
-            (Backend::IosKeychain, _, Some(account))
-                if account.len() == 64 && account.bytes().all(|b| b.is_ascii_hexdigit()) =>
-            {
-                Ok(())
-            }
+            (
+                Backend::IosKeychain | Backend::MacKeychain | Backend::AndroidKeystore | Backend::LinuxKeyring,
+                _,
+                Some(account),
+            ) if account.len() == 64 && account.bytes().all(|b| b.is_ascii_hexdigit()) => Ok(()),
             _ => bail!("corrupt identity marker"),
         }
     }
@@ -360,11 +432,12 @@ trait ProfileStorage {
     fn is_pristine(&self) -> Result<bool>;
     fn write_seed(&mut self, seed: [u8; 32]) -> Result<()>;
     fn write_marker(&mut self, marker: &Marker, replace: bool) -> Result<()>;
-    #[cfg(any(target_os = "ios", test))]
+    #[cfg(any(target_os = "ios", target_os = "macos", target_os = "android", target_os = "linux", test))]
     fn remove_seed(&mut self) -> Result<()>;
     /// Move all profile state into a new folder (never deleting anything) and
     /// return it, leaving a pristine profile.
-    #[cfg(any(target_os = "ios", test))]
+    #[cfg(any(target_os = "ios", target_os = "macos", target_os = "android", target_os = "linux", test))]
+    #[cfg_attr(any(target_os = "android", target_os = "macos", target_os = "linux"), allow(dead_code))]
     fn set_aside(&mut self) -> Result<PathBuf>;
 }
 
@@ -464,13 +537,13 @@ impl ProfileStorage for DiskProfile<'_> {
     fn write_marker(&mut self, marker: &Marker, replace: bool) -> Result<()> {
         atomic_write(&self.0.join(MARKER), &serde_json::to_vec(marker)?, replace)
     }
-    #[cfg(any(target_os = "ios", test))]
+    #[cfg(any(target_os = "ios", target_os = "macos", target_os = "android", target_os = "linux", test))]
     fn remove_seed(&mut self) -> Result<()> {
         reject_nonregular(&self.0.join(SEED))?;
         fs::remove_file(self.0.join(SEED)).context("remove migrated file seed")?;
         sync_dir(self.0)
     }
-    #[cfg(any(target_os = "ios", test))]
+    #[cfg(any(target_os = "ios", target_os = "macos", target_os = "android", target_os = "linux", test))]
     fn set_aside(&mut self) -> Result<PathBuf> {
         let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         let kept = (0..)
@@ -513,6 +586,24 @@ pub(crate) fn load(dir: &Path, _lease: &ProfileLock) -> Result<Identity> {
     profile.recover()?;
     #[cfg(target_os = "ios")]
     return load_keychain(&mut profile, &mut ios::Keychain).map(|(keys, replaced)| Identity { keys, replaced });
+    #[cfg(target_os = "macos")]
+    if MAC_KEYCHAIN.load(std::sync::atomic::Ordering::Acquire) {
+        let keys = provision_keychain(&mut profile, &mut ios::Keychain)?
+            .context("This profile needs its original Mac Keychain or an encrypted Mycel backup")?;
+        return Ok(Identity { keys, replaced: None });
+    }
+    #[cfg(target_os = "linux")]
+    if profile.read_marker()?.is_some_and(|m| m.backend == Backend::LinuxKeyring) {
+        let keys = provision_keychain(&mut profile, &mut linux::Keyring)?
+            .context("Unlock the original desktop keyring or restore an encrypted Mycel backup")?;
+        return Ok(Identity { keys, replaced: None });
+    }
+    #[cfg(target_os = "android")]
+    if let Some(mut vault) = ANDROID_VAULT.get().copied() {
+        let keys = provision_keychain(&mut profile, &mut vault)?
+            .context("This profile needs its original Android Keystore or an encrypted Mycel backup")?;
+        return Ok(Identity { keys, replaced: None });
+    }
     #[cfg(not(target_os = "ios"))]
     load_file(&mut profile).map(|keys| Identity { keys, replaced: None })
 }
@@ -536,7 +627,7 @@ fn load_file(profile: &mut impl ProfileStorage) -> Result<DeviceKeys> {
     if let Some(marker) = profile.read_marker()? {
         marker.validate()?;
         if marker.backend != Backend::File {
-            bail!("this identity requires the iOS Keychain");
+            bail!("this identity requires its original device key store");
         }
         let seed = profile.read_seed()?.context("identity missing from existing profile")?;
         return marker.verify(seed);
@@ -556,13 +647,48 @@ fn load_file(profile: &mut impl ProfileStorage) -> Result<DeviceKeys> {
     Ok(keys)
 }
 
-#[cfg(any(target_os = "ios", test))]
+#[cfg(any(target_os = "ios", target_os = "macos", target_os = "android", target_os = "linux", test))]
 trait SecretStorage {
+    fn backend(&self) -> Backend {
+        Backend::IosKeychain
+    }
     /// Creates only. Duplicate slots must be read and compared, never updated.
     fn add(&mut self, account: &str, seed: [u8; 32]) -> Result<()>;
     /// `Ok(None)` only when the item definitely doesn't exist (not while the
     /// Keychain is merely unavailable, e.g. before the first unlock).
     fn read(&self, account: &str) -> Result<Option<[u8; 32]>>;
+}
+
+#[cfg(target_os = "android")]
+type VaultRead = fn(&str) -> Result<Option<[u8; 32]>>;
+
+#[cfg(target_os = "android")]
+#[derive(Clone, Copy)]
+struct AndroidVault {
+    read: VaultRead,
+    add: fn(&str, [u8; 32]) -> Result<()>,
+}
+
+#[cfg(target_os = "android")]
+static ANDROID_VAULT: std::sync::OnceLock<AndroidVault> = std::sync::OnceLock::new();
+
+/// Called by the native host after loading its application class in the Java VM.
+#[cfg(target_os = "android")]
+pub fn install_android_vault(read: VaultRead, add: fn(&str, [u8; 32]) -> Result<()>) {
+    ANDROID_VAULT.get_or_init(|| AndroidVault { read, add });
+}
+
+#[cfg(target_os = "android")]
+impl SecretStorage for AndroidVault {
+    fn backend(&self) -> Backend {
+        Backend::AndroidKeystore
+    }
+    fn read(&self, account: &str) -> Result<Option<[u8; 32]>> {
+        (self.read)(account)
+    }
+    fn add(&mut self, account: &str, seed: [u8; 32]) -> Result<()> {
+        (self.add)(account, seed)
+    }
 }
 
 /// Keychain items are device-only, so a profile restored onto another device
@@ -589,7 +715,7 @@ fn load_keychain(
 }
 
 /// `Ok(None)`: the identity this profile is bound to is definitely absent.
-#[cfg(any(target_os = "ios", test))]
+#[cfg(any(target_os = "ios", target_os = "macos", target_os = "android", target_os = "linux", test))]
 fn provision_keychain(
     profile: &mut impl ProfileStorage,
     secrets: &mut impl SecretStorage,
@@ -599,7 +725,8 @@ fn provision_keychain(
         marker.validate()?;
     }
     let mut marker = match existing {
-        Some(marker) if marker.backend == Backend::IosKeychain => marker,
+        Some(marker) if marker.backend == secrets.backend() => marker,
+        Some(marker) if marker.backend != Backend::File => bail!("This profile requires its original device key store"),
         file_marker => {
             let seed = if let Some(marker) = &file_marker {
                 let seed = profile.read_seed()?.context("identity missing from existing profile")?;
@@ -610,7 +737,7 @@ fn provision_keychain(
             };
             let marker = Marker {
                 version: 1,
-                backend: Backend::IosKeychain,
+                backend: secrets.backend(),
                 state: State::Pending,
                 account: Some(hex::encode(random::<32>())),
                 public_key: DeviceKeys::from_seed(seed).sign_pk().0,
@@ -661,7 +788,16 @@ fn provision_keychain(
     Ok(Some(keys))
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(target_os = "macos")]
+static MAC_KEYCHAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Called only by the native Mac client after checking its signed access group.
+#[cfg(target_os = "macos")]
+pub fn enable_mac_keychain() {
+    MAC_KEYCHAIN.store(true, std::sync::atomic::Ordering::Release);
+}
+
+#[cfg(any(target_os = "ios", target_os = "macos"))]
 mod ios {
     use super::*;
     use core_foundation::{base::TCFType, data::CFData, dictionary::CFDictionary, string::CFString};
@@ -678,11 +814,18 @@ mod ios {
 
     fn options(account: &str) -> PasswordOptions {
         let mut options = PasswordOptions::new_generic_password(SERVICE, account);
+        #[cfg(target_os = "macos")]
+        options.use_protected_keychain();
         options.set_access_synchronized(Some(false));
         options
     }
 
     impl SecretStorage for Keychain {
+        #[cfg(target_os = "macos")]
+        fn backend(&self) -> Backend {
+            Backend::MacKeychain
+        }
+
         fn add(&mut self, account: &str, seed: [u8; 32]) -> Result<()> {
             let mut options = options(account);
             options.set_access_control(
@@ -727,6 +870,7 @@ mod ios {
     /// Keep the profile out of iCloud and computer backups. Its identity is
     /// a device-only Keychain item that a restore never brings back, and its
     /// conversations are private. Failure is logged, never fatal.
+    #[cfg(target_os = "ios")]
     pub(super) fn exclude_from_backup(dir: &Path) {
         use core_foundation::{boolean::CFBoolean, error::CFError, url::CFURL};
         use core_foundation_sys::url::{CFURLSetResourcePropertyForKey, kCFURLIsExcludedFromBackupKey};

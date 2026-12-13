@@ -45,22 +45,13 @@ pub fn parse_mesh_addr(a: &CustomAddr) -> Option<(SignPk, SignPk)> {
     Some((SignPk(d[..32].try_into().ok()?), SignPk(d[32..].try_into().ok()?)))
 }
 
-pub fn truncate(s: &str, max: usize) -> String {
-    let mut out = String::new();
-    for c in s.chars() {
-        if out.len() + c.len_utf8() > max {
-            break;
-        }
-        out.push(c);
-    }
-    out
-}
-
-/// Our announcement, signed.
-pub fn sign_announce(keys: &DeviceKeys, o: Origination, name: &str) -> Announce {
-    let name = truncate(name, MAX_NAME);
+/// Our announcement, signed. Display names are no longer emitted in
+/// announcements (always empty on the wire) so multi-hop relays do not learn
+/// them; direct peers exchange names via link discovery and `Card`. The name
+/// field remains part of the v1 signature so existing peers still interoperate.
+pub fn sign_announce(keys: &DeviceKeys, o: Origination) -> Announce {
     let origin = keys.sign_pk();
-    let sig = keys.sign(OGM_CTX, &signed_parts(&origin, o.seq, o.flags, o.scope, o.uplink, &name).each());
+    let sig = keys.sign(OGM_CTX, &signed_parts(&origin, o.seq, o.flags, o.scope, o.uplink, "").each());
     Announce {
         hops: 0,
         cost: 0,
@@ -69,7 +60,7 @@ pub fn sign_announce(keys: &DeviceKeys, o: Origination, name: &str) -> Announce 
         flags: o.flags,
         scope: o.scope,
         uplink: o.uplink,
-        name: Arc::from(name),
+        name: Arc::from(""),
         sig,
     }
 }
@@ -273,8 +264,8 @@ mod tests {
     fn announcements_round_trip_and_verify() {
         let k = DeviceKeys::generate();
         let o = Origination { seq: 1_700_000_000_000, flags: 1, scope: 2, uplink: 345 };
-        let mut a = sign_announce(&k, o, "Alice’s MacBook Pro with a long name");
-        assert!(a.name.len() <= MAX_NAME);
+        let mut a = sign_announce(&k, o);
+        assert!(a.name.is_empty());
         a.hops = 3;
         a.cost = 1234;
         let b = decode_announce(&encode_announce(&a)).unwrap();
@@ -286,6 +277,9 @@ mod tests {
         let mut cheaper = b.clone();
         cheaper.uplink = 1;
         assert!(!verify_announce(&cheaper), "so is the uplink cost");
+        let mut renamed = b.clone();
+        renamed.name = Arc::from("Alice");
+        assert!(!verify_announce(&renamed), "tampering the wire name field still fails verification");
         let r = SeqReq { origin: k.sign_pk(), seq: 42, hops: 3 };
         assert_eq!(decode_seqreq(&encode_seqreq(&r)), Some(r));
     }
@@ -296,7 +290,7 @@ mod tests {
             .map(|i| {
                 let k = DeviceKeys::generate();
                 let o = Origination { seq: 1_700_000_000_000 + i, flags: 0, scope: 8, uplink: 0 };
-                let mut a = sign_announce(&k, o, &"n".repeat(i as usize % 9));
+                let mut a = sign_announce(&k, o);
                 a.hops = (i % 7) as u8;
                 a.cost = 100 * i as u32;
                 a

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Mycel
+Comment=Chat with friends
+Exec=mycel-gtk %u
+Icon=com.atullal.mycel.nativeapp
+Terminal=false
+DBusActivatable=true
+StartupNotify=true
+Categories=Network;InstantMessaging;
+MimeType=x-scheme-handler/mycel;x-scheme-handler/mycel-native;

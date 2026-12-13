@@ -50,6 +50,7 @@
 //! themselves.
 
 pub mod core;
+mod custody;
 pub mod directory;
 pub mod dtn;
 pub mod records;
@@ -66,7 +67,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use bytes::Bytes;
 use iroh::endpoint::transports::{CustomEndpoint, CustomSender, CustomTransport, RecvInfo, Transmit};
 use iroh::endpoint::{Connection, PathId};
@@ -496,11 +497,30 @@ impl Aqm {
     }
 }
 
+pub(crate) enum ReceiptEvent {
+    Signed { id: Hash32, dst: SignPk, sig: mycel_crypto::Sig },
+    Preimage(Hash32),
+}
+
+type ReceiptObserver = Arc<dyn Fn(ReceiptEvent) + Send + Sync>;
+
+pub(crate) enum BundleAck {
+    Reject,
+    Preimage([u8; 32]),
+    NoReceipt,
+    LegacySign,
+}
+
+/// Takes a bundle for us: `Reject` only for a temporary local storage failure
+/// so carriers offer again; otherwise acknowledges without delay (with a
+/// sealed preimage when `MYCEL/DTN/3`, nothing on corrupt DTN/3, or legacy
+/// signature when older formats).
+type BundleReceiver = Arc<dyn Fn(SignPk, Bytes) -> BundleAck + Send + Sync>;
+
 struct Driver {
     keys: Arc<DeviceKeys>,
     me: SignPk,
     opts: MeshOptions,
-    name: Mutex<String>,
     router: Mutex<Router>,
     hops: Mutex<HashMap<SignPk, Hop>>,
     base: Instant,
@@ -522,7 +542,8 @@ struct Driver {
     records_published: std::sync::atomic::AtomicU64,
     carrier: Option<Mutex<dtn::Carrier>>,
     /// Where bundles for us go (the node ingests them).
-    bundle_sink: Mutex<Option<mpsc::UnboundedSender<(SignPk, Bytes)>>>,
+    bundle_sink: Mutex<Option<BundleReceiver>>,
+    receipt_observer: Mutex<Option<ReceiptObserver>>,
     /// Bundles being handed to each neighbour now ([`SENDS_PER_NEIGHBOUR`]).
     sending: Mutex<HashMap<SignPk, HashSet<Hash32>>>,
     /// One of them ended: plan the next without waiting for the tick.
@@ -644,9 +665,8 @@ impl Driver {
                 }
                 Out::Resolve(peer) => self.resolve(peer),
                 Out::PublishReach { gateways } => self.publish_reach(gateways),
-                Out::RouteUp { dst, via, name } => {
-                    let name = (!name.is_empty()).then(|| name.to_string());
-                    self.send_event(LinkEvent::Found { peer: dst, addr: mesh_addr(&dst, &via), name });
+                Out::RouteUp { dst, via } => {
+                    self.send_event(LinkEvent::Found { peer: dst, addr: mesh_addr(&dst, &via), name: None });
                 }
                 Out::RouteDown { dst, via } => {
                     self.send_event(LinkEvent::Lost { peer: dst, addr: mesh_addr(&dst, &via) });
@@ -1134,19 +1154,18 @@ impl Driver {
         let idle = crate::resources::IDLE_TIMEOUT;
         let (bytes, _permit) = crate::resources::read_body(&mut rx, MAX_SUMMARY, true, permit, idle).await?;
         let Some((&K_SUMMARY, body)) = bytes.split_first() else { return Ok(()) };
-        let w: WireSummary = postcard::from_bytes(body)?;
-        let s = dtn::Summary {
-            full: w.full,
-            ids: w.ids,
-            receipts: w.receipts.into_iter().map(|(id, dst, sig)| dtn::Receipt { id, dst, sig }).collect(),
-            preds: w.preds,
-            free: w.free,
-            evictable: w.evictable,
-            wants: w.wants,
-        };
+        let s = decode_wire_summary(body)?;
         let now = self.now();
+        if let Some(observer) = self.receipt_observer.lock().clone() {
+            for r in s.receipts.iter().take(dtn::SUMMARY_RECEIPTS) {
+                observer(ReceiptEvent::Signed { id: r.id, dst: r.dst, sig: r.sig });
+            }
+            for secret in s.preimages.iter().take(dtn::SUMMARY_RECEIPTS) {
+                observer(ReceiptEvent::Preimage(crate::sealed_bundle::receipt_commit(secret)));
+            }
+        }
         if let Some(c) = &self.carrier {
-            c.lock().on_summary(from, s, now, verify_receipt);
+            c.lock().on_summary(from, s, now, verify_receipt, crate::sealed_bundle::receipt_commit);
         }
         Ok(())
     }
@@ -1164,17 +1183,7 @@ impl Driver {
         let frames = self.frames.peer(&from);
         let (head, _head_permit) = read_frame(&mut rx, MAX_OFFER, crate::resources::FIRST_FRAME, &frames).await?;
         let Some((&K_OFFER, body)) = head.split_first() else { return Ok(()) };
-        let w: WireOffer = postcard::from_bytes(body)?;
-        let o = dtn::Offer {
-            id: w.id,
-            src: w.src,
-            dst: w.dst,
-            size: w.size,
-            created: w.created,
-            lifetime: w.lifetime,
-            copies: w.copies,
-            sig: w.sig,
-        };
+        let o = decode_wire_offer(body)?;
         let answer = {
             let mut c = c.lock();
             c.set_clock(self.now(), wall_ms());
@@ -1222,31 +1231,52 @@ impl Driver {
         };
         if cut || payload.len() < want {
             if payload.len() as u64 > at {
-                c.lock().keep_partial(o.id, o.src, Bytes::from(payload), self.now());
+                c.lock().keep_partial(o.id, o.src, o.receipt, Bytes::from(payload), self.now());
             }
             return Ok(());
         }
+        let payload = Bytes::from(payload);
         let b = dtn::Bundle {
             id: o.id,
             src: o.src,
             dst: o.dst,
             created: o.created,
             lifetime: o.lifetime,
-            payload: Bytes::from(payload),
+            receipt: crate::sealed_bundle::receipt_commitment(&payload),
+            payload,
             sig: o.sig,
         };
         let now = self.now();
         let got = c.lock().accept(from, b, o.copies, now, verify_bundle);
-        let ok = !matches!(got, dtn::Accepted::Refused(_));
+        let ok = match got {
+            dtn::Accepted::ForMe(b) => {
+                let receiver = self.bundle_sink.lock().clone();
+                let id = b.id;
+                let ack = if let Some(receiver) = receiver {
+                    tokio::task::spawn_blocking(move || receiver(b.src, b.payload)).await?
+                } else {
+                    BundleAck::Reject
+                };
+                match ack {
+                    BundleAck::Reject => false,
+                    BundleAck::Preimage(secret) => {
+                        let commit = crate::sealed_bundle::receipt_commit(&secret);
+                        c.lock().add_preimage(None, commit, secret);
+                        true
+                    }
+                    BundleAck::NoReceipt => true,
+                    BundleAck::LegacySign => {
+                        let sig = self.keys.sign(RECEIPT_CTX, &[&id.0]);
+                        c.lock().add_receipt(dtn::Receipt { id, dst: self.me, sig });
+                        true
+                    }
+                }
+            }
+            dtn::Accepted::Refused(_) => false,
+            dtn::Accepted::Duplicate | dtn::Accepted::Stored => true,
+        };
         crate::resources::write_all(&mut tx, &[ok as u8]).await?;
         tx.finish()?;
-        if let dtn::Accepted::ForMe(b) = got {
-            let sig = self.keys.sign(RECEIPT_CTX, &[&b.id.0]);
-            c.lock().add_receipt(dtn::Receipt { id: b.id, dst: self.me, sig });
-            if let Some(sink) = self.bundle_sink.lock().as_ref() {
-                let _ = sink.send((b.src, b.payload));
-            }
-        }
         Ok(())
     }
 
@@ -1265,13 +1295,16 @@ impl Driver {
         let due = c.lock().summaries(now, &neighbours);
         for (k, s) in due {
             let wire = WireSummary {
-                full: s.full,
-                ids: s.ids,
-                receipts: s.receipts.into_iter().map(|r| (r.id, r.dst, r.sig)).collect(),
-                preds: s.preds,
-                free: s.free,
-                evictable: s.evictable,
-                wants: s.wants,
+                base: WireSummaryBase {
+                    full: s.full,
+                    ids: s.ids,
+                    receipts: s.receipts.into_iter().map(|r| (r.id, r.dst, r.sig)).collect(),
+                    preds: s.preds,
+                    free: s.free,
+                    evictable: s.evictable,
+                    wants: s.wants,
+                },
+                preimages: s.preimages,
             };
             let Ok(body) = crate::wire::encode_bounded(&wire, MAX_SUMMARY - 1) else { continue };
             let Some(conn) = self.conn(&k) else { continue };
@@ -1361,7 +1394,8 @@ impl Driver {
         let created = wall_ms();
         let lifetime = lifetime.as_millis() as u64;
         let sig = self.keys.sign(BUNDLE_CTX, &[&id.0, &created.to_be_bytes(), &lifetime.to_be_bytes()]);
-        let b = dtn::Bundle { id, src: self.me, dst, created, lifetime, payload, sig };
+        let receipt = crate::sealed_bundle::receipt_commitment(&payload);
+        let b = dtn::Bundle { id, src: self.me, dst, created, lifetime, payload, sig, receipt };
         c.lock().originate(b, self.now()).ok()?;
         Some(id)
     }
@@ -1422,7 +1456,6 @@ async fn run(d: Arc<Driver>) {
         let slow = Instant::now() >= next_slow;
         let internet = slow.then(|| d.internet_now());
         let uplink = slow.then(|| d.uplink_cost());
-        let name = d.name.lock().clone();
         let keys = d.keys.clone();
         d.with_router(|r, now| {
             if let Some(on) = internet {
@@ -1433,7 +1466,7 @@ async fn run(d: Arc<Driver>) {
             }
             if r.announce_due(now) {
                 let o = r.next_announce(wall_ms());
-                r.originate(wire::sign_announce(&keys, o, &name), now);
+                r.originate(wire::sign_announce(&keys, o), now);
             }
             r.tick(now);
         });
@@ -1470,7 +1503,7 @@ impl std::fmt::Debug for Mesh {
 }
 
 impl Mesh {
-    pub fn new(keys: Arc<DeviceKeys>, name: &str, opts: MeshOptions) -> Mesh {
+    pub fn new(keys: Arc<DeviceKeys>, _name: &str, opts: MeshOptions) -> Mesh {
         let (inbox, rx) = mpsc::channel(INBOX);
         let me = keys.sign_pk();
         let directory = opts.directory.clone();
@@ -1485,7 +1518,6 @@ impl Mesh {
         let d = Arc::new(Driver {
             me,
             keys,
-            name: Mutex::new(name.to_string()),
             router: Mutex::new(router),
             hops: Mutex::default(),
             base: Instant::now(),
@@ -1505,6 +1537,7 @@ impl Mesh {
             records_published: Default::default(),
             carrier,
             bundle_sink: Mutex::default(),
+            receipt_observer: Mutex::default(),
             sending: Mutex::default(),
             dtn_due: AtomicBool::new(false),
             frames: crate::resources::Frames::neighbours(),
@@ -1542,10 +1575,9 @@ impl Mesh {
     pub fn route_info(&self, addr: &CustomAddr) -> Option<MeshRoute> {
         let (dst, via) = parse_mesh_addr(addr)?;
         let r = self.d.router.lock();
-        let via_name = r.origin_name(&via).map(|n| n.to_string());
         match r.route_hops(&dst, &via) {
-            Some(hops) => Some(MeshRoute { via, via_name, hops, gateway: false }),
-            None => Some(MeshRoute { via, via_name, hops: 0, gateway: true }),
+            Some(hops) => Some(MeshRoute { via, via_name: None, hops, gateway: false }),
+            None => Some(MeshRoute { via, via_name: None, hops: 0, gateway: true }),
         }
     }
 
@@ -1571,8 +1603,45 @@ impl Mesh {
     }
 
     /// Where bundles for us go: `(source, payload)`.
+    ///
+    /// Returns `BundleAck::NoReceipt` for `MYCEL/DTN/3\0` payloads so carriers
+    /// do not learn a receipt preimage without opening the lockbox; callers
+    /// that need DTN/3 carrier clearing should use `Self::set_bundle_receiver`.
     pub fn set_bundle_sink(&self, tx: mpsc::UnboundedSender<(SignPk, Bytes)>) {
-        *self.d.bundle_sink.lock() = Some(tx);
+        self.set_bundle_receiver(Arc::new(move |peer, payload| {
+            let is_v3 = payload.starts_with(crate::sealed_bundle::PREFIX3);
+            if tx.send((peer, payload)).is_err() {
+                return BundleAck::Reject;
+            }
+            if is_v3 { BundleAck::NoReceipt } else { BundleAck::LegacySign }
+        }));
+    }
+
+    pub(super) fn set_receipt_observer(&self, observer: ReceiptObserver) {
+        *self.d.receipt_observer.lock() = Some(observer);
+    }
+
+    pub(super) fn set_bundle_receiver(&self, receiver: BundleReceiver) {
+        *self.d.bundle_sink.lock() = Some(receiver);
+    }
+
+    pub(super) fn open_custody(&self, path: &std::path::Path) -> Result<()> {
+        if let Some(carrier) = &self.d.carrier {
+            let mut c = carrier.lock();
+            if let Err(error) = c.open_custody(path, self.d.now(), wall_ms()) {
+                c.close_custody();
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn carrier_status(&self) -> dtn::CarrierStatus {
+        self.d.carrier.as_ref().map(|c| c.lock().participation()).unwrap_or_default()
+    }
+
+    pub fn set_carrier(&self, enabled: bool) -> Result<()> {
+        self.d.carrier.as_ref().context("nearby carriage is unavailable")?.lock().set_participation(enabled)
     }
 
     pub fn dtn_stats(&self) -> dtn::DtnStats {
@@ -1582,6 +1651,36 @@ impl Mesh {
     /// Whether this device holds bundle `id` (for others or its own).
     pub fn holds_bundle(&self, id: &Hash32) -> bool {
         self.d.carrier.as_ref().is_some_and(|c| c.lock().holds(id))
+    }
+
+    /// Inspect the isolated test radio's custody without bringing either runtime back online.
+    #[doc(hidden)]
+    #[cfg(feature = "courier-test")]
+    pub fn carries_test_envelope(&self, author: &DeviceKeys, reader: &DeviceKeys, id: Hash32, returning: bool) -> bool {
+        self.d.carrier.as_ref().is_some_and(|carrier| {
+            let c = carrier.lock();
+            c.held().into_iter().filter_map(|key| c.bundle(&key)).any(|b| {
+                if returning {
+                    b.dst == author.sign_pk()
+                        && b.src == reader.sign_pk()
+                        && crate::receipts::covers_test_envelope(author, reader.sign_pk(), &b.payload, id)
+                } else {
+                    b.src == author.sign_pk()
+                        && b.dst == reader.sign_pk()
+                        && (b.payload.starts_with(crate::sealed_bundle::PREFIX3)
+                            || b.payload.starts_with(crate::sealed_bundle::PREFIX))
+                        && !b.payload.windows(32).any(|w| w == id.0)
+                        && crate::sealed_bundle::open(reader, author.sign_pk(), &b.payload).is_ok_and(|opened| {
+                            match opened.inner {
+                                crate::sealed_bundle::Inner::Data { envelopes, .. } => {
+                                    envelopes.iter().any(|e| e.id() == id)
+                                }
+                                crate::sealed_bundle::Inner::Return { .. } => false,
+                            }
+                        })
+                }
+            })
+        })
     }
 
     /// Where records are published and looked up (the node sets the pkarr
@@ -1675,15 +1774,13 @@ impl Link for Mesh {
         Ok(())
     }
 
-    fn set_name(&self, name: &str) {
-        *self.d.name.lock() = name.to_string();
-    }
+    fn set_name(&self, _name: &str) {}
 
     fn status(&self) -> LinkStatus {
         let r = self.d.router.lock();
         let neighbours = r.neighbours().iter().filter(|(_, direct)| *direct).count();
         let relay = r.config().relay;
-        let gateway = r.my_gateways().first().map(|g| r.origin_name(g).map_or_else(|| g.short(), |n| n.to_string()));
+        let gateway = r.my_gateways().first().map(|g| g.short());
         let mut detail = match (neighbours, relay) {
             (0, _) => "No Mycel devices nearby to relay through".to_string(),
             (n, true) => format!("{n} nearby, relaying for others"),
@@ -1704,6 +1801,9 @@ impl Link for Mesh {
     }
 
     fn stop(&self) {
+        if let Some(c) = &self.d.carrier {
+            c.lock().close_custody();
+        }
         self.d.stopped.store(true, Ordering::SeqCst);
         for t in self.d.tasks.lock().drain(..) {
             t.abort();
@@ -1759,7 +1859,7 @@ const SENDS_PER_NEIGHBOUR: usize = 8;
 
 /// A bundle offered before its payload.
 #[derive(Serialize, Deserialize)]
-struct WireOffer {
+struct WireOfferBase {
     id: Hash32,
     src: SignPk,
     dst: SignPk,
@@ -1768,6 +1868,12 @@ struct WireOffer {
     lifetime: u64,
     sig: mycel_crypto::Sig,
     copies: u8,
+}
+
+#[derive(Serialize, Deserialize)]
+struct WireOffer {
+    base: WireOfferBase,
+    receipt: Option<Hash32>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -1789,7 +1895,7 @@ impl From<dtn::Answer> for WireAnswer {
 }
 
 #[derive(Serialize, Deserialize)]
-struct WireSummary {
+struct WireSummaryBase {
     /// `ids` are all it holds (else: what it took since its last summary).
     full: bool,
     ids: Vec<Hash32>,
@@ -1802,6 +1908,55 @@ struct WireSummary {
     wants: Vec<SignPk>,
 }
 
+#[derive(Serialize, Deserialize)]
+struct WireSummary {
+    base: WireSummaryBase,
+    preimages: Vec<[u8; 32]>,
+}
+
+fn decode_wire_offer(body: &[u8]) -> Result<dtn::Offer> {
+    let (base, rest) = postcard::take_from_bytes::<WireOfferBase>(body)?;
+    let receipt = if rest.is_empty() {
+        None
+    } else {
+        let (receipt, trailing) = postcard::take_from_bytes::<Option<Hash32>>(rest)?;
+        anyhow::ensure!(trailing.is_empty(), "trailing offer bytes");
+        receipt
+    };
+    Ok(dtn::Offer {
+        id: base.id,
+        src: base.src,
+        dst: base.dst,
+        size: base.size,
+        created: base.created,
+        lifetime: base.lifetime,
+        copies: base.copies,
+        sig: base.sig,
+        receipt,
+    })
+}
+
+fn decode_wire_summary(body: &[u8]) -> Result<dtn::Summary> {
+    let (base, rest) = postcard::take_from_bytes::<WireSummaryBase>(body)?;
+    let preimages = if rest.is_empty() {
+        Vec::new()
+    } else {
+        let (preimages, trailing) = postcard::take_from_bytes::<Vec<[u8; 32]>>(rest)?;
+        anyhow::ensure!(trailing.is_empty(), "trailing summary bytes");
+        preimages
+    };
+    Ok(dtn::Summary {
+        full: base.full,
+        ids: base.ids,
+        receipts: base.receipts.into_iter().map(|(id, dst, sig)| dtn::Receipt { id, dst, sig }).collect(),
+        preimages,
+        preds: base.preds,
+        free: base.free,
+        evictable: base.evictable,
+        wants: base.wants,
+    })
+}
+
 /// A bundle's id: the same data for the same destination is the same bundle.
 pub fn bundle_id(src: &SignPk, dst: &SignPk, payload: &[u8]) -> Hash32 {
     let mut h = mycel_crypto::Digest::new(BUNDLE_CTX);
@@ -1810,12 +1965,16 @@ pub fn bundle_id(src: &SignPk, dst: &SignPk, payload: &[u8]) -> Hash32 {
 }
 
 fn verify_bundle(b: &dtn::Bundle) -> bool {
-    b.id == bundle_id(&b.src, &b.dst, &b.payload)
-        && b.src.verify(BUNDLE_CTX, &[&b.id.0, &b.created.to_be_bytes(), &b.lifetime.to_be_bytes()], &b.sig).is_ok()
-        && b.created.saturating_add(b.lifetime) > wall_ms()
+    verify_bundle_signature(b) && b.created.saturating_add(b.lifetime) > wall_ms()
 }
 
-fn verify_receipt(r: &dtn::Receipt) -> bool {
+fn verify_bundle_signature(b: &dtn::Bundle) -> bool {
+    b.id == bundle_id(&b.src, &b.dst, &b.payload)
+        && b.receipt == crate::sealed_bundle::receipt_commitment(&b.payload)
+        && b.src.verify(BUNDLE_CTX, &[&b.id.0, &b.created.to_be_bytes(), &b.lifetime.to_be_bytes()], &b.sig).is_ok()
+}
+
+pub(super) fn verify_receipt(r: &dtn::Receipt) -> bool {
     r.dst.verify(RECEIPT_CTX, &[&r.id.0], &r.sig).is_ok()
 }
 
@@ -1843,14 +2002,17 @@ async fn send_bundle(
     frames: &crate::resources::PeerFrames,
 ) -> Result<Sent> {
     let offer = WireOffer {
-        id: b.id,
-        src: b.src,
-        dst: b.dst,
-        size: b.payload.len() as u64,
-        created: b.created,
-        lifetime: b.lifetime,
-        sig: b.sig,
-        copies,
+        base: WireOfferBase {
+            id: b.id,
+            src: b.src,
+            dst: b.dst,
+            size: b.payload.len() as u64,
+            created: b.created,
+            lifetime: b.lifetime,
+            sig: b.sig,
+            copies,
+        },
+        receipt: b.receipt,
     };
     let mut msg = vec![K_OFFER];
     msg.extend_from_slice(&crate::wire::encode_bounded(&offer, MAX_OFFER - 1)?);
@@ -2039,5 +2201,59 @@ impl CustomSender for MeshSender {
         }
         // Like UDP: sent means handed on, not delivered.
         Poll::Ready(Ok(()))
+    }
+}
+
+#[cfg(test)]
+mod wire_compat_tests {
+    use super::*;
+
+    #[test]
+    fn wire_offer_and_summary_accept_legacy_base_and_trailing_dtn3_fields() {
+        let keys = mycel_crypto::DeviceKeys::generate();
+        let src = keys.sign_pk();
+        let dst = mycel_crypto::DeviceKeys::generate().sign_pk();
+        let id = Hash32([1u8; 32]);
+        let sig = mycel_crypto::Sig([2u8; 64]);
+        let commit = Hash32([3u8; 32]);
+        let preimage = [4u8; 32];
+
+        let offer_base = WireOfferBase { id, src, dst, size: 3232, created: 10, lifetime: 20, sig, copies: 1 };
+        let legacy_offer_bytes = crate::wire::encode_bounded(&offer_base, MAX_OFFER - 1).unwrap();
+        let decoded_legacy_offer = decode_wire_offer(&legacy_offer_bytes).unwrap();
+        assert_eq!(decoded_legacy_offer.id, id);
+        assert_eq!(decoded_legacy_offer.receipt, None);
+
+        let dtn3_offer = WireOffer { base: offer_base, receipt: Some(commit) };
+        let dtn3_offer_bytes = crate::wire::encode_bounded(&dtn3_offer, MAX_OFFER - 1).unwrap();
+        let decoded_dtn3_offer = decode_wire_offer(&dtn3_offer_bytes).unwrap();
+        assert_eq!(decoded_dtn3_offer.receipt, Some(commit));
+
+        let mut bad_offer = dtn3_offer_bytes.clone();
+        bad_offer.push(0x99);
+        assert!(decode_wire_offer(&bad_offer).is_err());
+
+        let summary_base = WireSummaryBase {
+            full: true,
+            ids: vec![id],
+            receipts: vec![(id, dst, sig)],
+            preds: vec![(dst, 0.5)],
+            free: 4096,
+            evictable: vec![(100, 3232)],
+            wants: vec![dst],
+        };
+        let legacy_summary_bytes = crate::wire::encode_bounded(&summary_base, MAX_SUMMARY - 1).unwrap();
+        let decoded_legacy_summary = decode_wire_summary(&legacy_summary_bytes).unwrap();
+        assert!(decoded_legacy_summary.full);
+        assert!(decoded_legacy_summary.preimages.is_empty());
+
+        let dtn3_summary = WireSummary { base: summary_base, preimages: vec![preimage] };
+        let dtn3_summary_bytes = crate::wire::encode_bounded(&dtn3_summary, MAX_SUMMARY - 1).unwrap();
+        let decoded_dtn3_summary = decode_wire_summary(&dtn3_summary_bytes).unwrap();
+        assert_eq!(decoded_dtn3_summary.preimages, vec![preimage]);
+
+        let mut bad_summary = dtn3_summary_bytes.clone();
+        bad_summary.push(0x99);
+        assert!(decode_wire_summary(&bad_summary).is_err());
     }
 }

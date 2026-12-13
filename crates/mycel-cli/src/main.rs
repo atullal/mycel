@@ -137,6 +137,7 @@ async fn open(dev: &DeviceArgs, keeper: bool) -> Result<Arc<Runtime>> {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    mycel_node::install_default_crypto_provider();
     match Cli::parse().cmd {
         Cmd::Serve { dev, http, ui } => serve(dev, http, ui).await,
         Cmd::Keeper { dev } => keeper(dev).await,
@@ -162,7 +163,7 @@ async fn keeper(dev: DeviceArgs) -> Result<()> {
     let rt = open(&dev, true).await?;
     let p = rt.profile();
     println!("Mycel keeper running ({:?}).", rt.network_status().mode);
-    println!("Add it to a conversation with this contact code:\n\n{}\n", p.contact_code);
+    println!("Full signed keeper code for Mycel settings:\n\n{}\n", p.contact_code_full);
     let mut events = rt.subscribe();
     loop {
         tokio::select! {

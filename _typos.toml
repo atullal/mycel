@@ -15,6 +15,8 @@ extend-exclude = [
   "*.svg",
   "bench/results/",
   "crates/mycel-sync/src/fixtures/",
+  # A signed invite card fixture (base64).
+  "apps/apple/Tests/invite.txt",
 ]
 
 [default.extend-identifiers]
@@ -24,6 +26,8 @@ anc = "anc"
 numer = "numer"
 # buffers a and b (tests)
 ba = "ba"
+# scipy.ndimage imported as nd (design/brand/cutout2.py)
+nd = "nd"
 
 [default.extend-words]
 # retransmission timeout
@@ -36,3 +40,7 @@ sur = "sur"
 ines = "ines"
 # zlib's DEFLATE crates (flate2)
 flate = "flate"
+# level of detail, the low-poly 3D mark (design/brand/mark-3d)
+lod = "lod"
+# GObject introspection packages, gir1.2-* (scripts/package-native-linux.sh)
+gir = "gir"

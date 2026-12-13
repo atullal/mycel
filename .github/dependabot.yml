@@ -36,6 +36,12 @@ updates:
       # same minor version: update them together, by hand.
       - dependency-name: "tauri*"
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      # libc 0.2.190 defines in6_ifreq for macOS only, and netdev 0.46 (through
+      # iroh's netwatch) uses it on every Apple target, so the iOS build fails.
+      # Stay on 0.2.189 until one of them is fixed; check with
+      # `cargo build -p netdev@0.46.3 --target aarch64-apple-ios`.
+      - dependency-name: libc
+        versions: [">= 0.2.190"]
 
   - package-ecosystem: npm
     directory: "/"

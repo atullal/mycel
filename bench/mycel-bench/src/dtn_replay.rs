@@ -49,11 +49,25 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 use bytes::Bytes;
 use mycel_crypto::{Hash32, Sig, SignPk};
 use mycel_net::mesh::core::{Time, Toward};
-use mycel_net::mesh::dtn::{Accepted, Answer, Bundle, Carrier, DtnConfig, Offer, Receipt, Why};
+use mycel_net::mesh::dtn::{Accepted, Answer, Bundle, Carrier, DtnConfig, Offer, Why};
 
 /// Payload bytes: bundles only need the right length.
 static ZERO: [u8; 4 << 20] = [0; 4 << 20];
 const SUMMARY_EVERY: Time = 5_000;
+
+/// Matches `mycel_net`'s crate-private sealed-bundle receipt commitment
+/// (`BLAKE3("mycel/v2/dtn-receipt-commit", secret)`). Every bundle carries the
+/// commitment, and the destination reveals the preimage on delivery, exactly as
+/// `mycel-sim` does, so carriers clear held copies by commitment.
+fn receipt_commit(secret: &[u8; 32]) -> Hash32 {
+    Hash32::digest("mycel/v2/dtn-receipt-commit", secret)
+}
+
+/// The receipt secret for a bundle, derived deterministically from its id
+/// (the same derivation `mycel-sim` uses), so the destination can reveal it.
+fn receipt_secret(id: &Hash32) -> [u8; 32] {
+    Hash32::digest("mycel/sim/dtn-receipt", &id.0).0
+}
 
 fn key(i: usize) -> SignPk {
     let mut k = [0u8; 32];
@@ -200,6 +214,7 @@ struct Transfer {
     id: Hash32,
     src: SignPk,
     copies: u8,
+    receipt: Option<Hash32>,
     /// Bytes the receiver had before this transfer (a resume).
     have: u64,
     size: u64,
@@ -320,7 +335,13 @@ impl Sim {
                     // what arrived stays with the receiver, as on the node
                     let got = (tr.have + t.saturating_sub(tr.started) * self.a.speed / 1000).min(tr.size);
                     if got > tr.have {
-                        self.nodes[tr.to].keep_partial(tr.id, tr.src, Bytes::from_static(&ZERO[..got as usize]), t);
+                        self.nodes[tr.to].keep_partial(
+                            tr.id,
+                            tr.src,
+                            tr.receipt,
+                            Bytes::from_static(&ZERO[..got as usize]),
+                            t,
+                        );
                     }
                 }
                 self.nodes[tr.from].transferred(key(tr.to), tr.id, tr.copies, false, t);
@@ -344,7 +365,8 @@ impl Sim {
             match self.nodes[tr.to].accept(key(tr.from), b, tr.copies, t, |_| true) {
                 Accepted::ForMe(b) => {
                     self.delivered.entry(b.id).or_insert((t, h));
-                    self.nodes[tr.to].add_receipt(Receipt { id: b.id, dst: b.dst, sig: Sig([0; 64]) });
+                    let secret = receipt_secret(&b.id);
+                    self.nodes[tr.to].add_preimage(None, receipt_commit(&secret), secret);
                 }
                 Accepted::Stored => {
                     self.hops.insert((tr.to, tr.id), h);
@@ -369,7 +391,7 @@ impl Sim {
                 let due = self.last_summary.get(&(i, j)).is_none_or(|at| t.saturating_sub(*at) >= SUMMARY_EVERY);
                 if due {
                     let s = s.get_or_insert_with(|| self.nodes[i].summary(t)).clone();
-                    self.nodes[j].on_summary(key(i), s, t, |_| true);
+                    self.nodes[j].on_summary(key(i), s, t, |_| true, receipt_commit);
                     self.last_summary.insert((i, j), t);
                 }
             }
@@ -434,6 +456,7 @@ impl Sim {
                             id: tr.id,
                             src: offer.src,
                             copies: tr.copies,
+                            receipt: offer.receipt,
                             have: from,
                             size: offer.size,
                             started: t,
@@ -508,6 +531,7 @@ fn main() {
                 lifetime: sim.a.ttl_ms,
                 payload: Bytes::from_static(&ZERO[..m.size.min(ZERO.len())]),
                 sig: Sig([0; 64]),
+                receipt: Some(receipt_commit(&receipt_secret(&id))),
             };
             sim.meta.insert(id, (mi, m.at));
             sim.nodes[m.src].originate(b, t).expect("originate");

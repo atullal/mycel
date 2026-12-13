@@ -1064,9 +1064,9 @@ mod tests {
     use std::time::Duration;
 
     use mycel_crypto::DeviceKeys;
-    use mycel_net::iroh::endpoint::{Connection, presets};
+    use mycel_net::iroh::endpoint::Connection;
     use mycel_net::iroh::protocol::{AcceptError, ProtocolHandler, Router};
-    use mycel_net::iroh::{Endpoint, EndpointAddr, RelayMode, SecretKey, TransportAddr};
+    use mycel_net::iroh::{EndpointAddr, RelayMode, SecretKey, TransportAddr};
     use mycel_net::link::LinkEvent;
     use tokio::sync::mpsc;
 
@@ -1114,7 +1114,7 @@ mod tests {
     }
 
     fn endpoint(d: &Dev) -> mycel_net::iroh::endpoint::Builder {
-        Endpoint::builder(presets::Minimal)
+        mycel_net::endpoint_builder()
             .secret_key(SecretKey::from_bytes(&d.keys.seed()))
             .relay_mode(RelayMode::Disabled)
             .clear_ip_transports()

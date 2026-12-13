@@ -134,7 +134,9 @@ on going to the background the app asks iOS for its usual grace period so
 that sends finish. After that, messages arrive when Mycel is opened again,
 from their senders, from a keeper, or from devices that carried them
 (store-and-forward). Waking a suspended iPhone needs Apple's push service,
-which needs a server, and Mycel has none.
+so it only happens when you self-host the wake service
+([`services/wake`](../services/wake/README.md)), which relays a hint through
+APNs.
 
 ### Notifications
 

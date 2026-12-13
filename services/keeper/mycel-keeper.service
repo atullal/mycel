@@ -1,0 +1,21 @@
+[Unit]
+Description=Mycel private chat keeper
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=mycel-keeper
+StateDirectoryMode=0700
+EnvironmentFile=/etc/mycel/keeper.env
+ExecStart=/usr/local/bin/mycel keeper --data /var/lib/mycel-keeper --net internet
+Restart=on-failure
+RestartSec=10s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

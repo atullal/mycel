@@ -28,6 +28,7 @@ use chacha20poly1305::{
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 use hpke::{Deserializable, Kem as _, OpModeR, OpModeS, Serializable};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use sha2::{Digest as _, Sha256};
 /// A buffer that is wiped when dropped, for callers that hold key material
 /// outside the types here.
 pub use zeroize::Zeroizing;
@@ -492,6 +493,85 @@ impl SymKey {
     }
 }
 
+// ─────────────────────── anonymous wake tokens ───────────────────────
+
+/// Domain prefix for hashing a 32-byte wake capability token into its broker
+/// lookup digest (`SHA-256(len(domain) ‖ domain ‖ token)`).
+pub const WAKE_TOKEN_HASH_DOMAIN: &str = "mycel/v2/wake-token";
+
+/// BLAKE3 `derive_key` context for deriving per-contact wake tokens.
+pub const WAKE_TOKEN_DERIVE_CTX: &str = "mycel/v2/wake-token-derive";
+
+/// Domain prefix for signed wake account management requests (`PRAGMA v2`).
+pub const WAKE_ACCOUNT_DOMAIN: &str = "mycel/v2/os-wake-account";
+
+/// Hash a 32-byte wake capability token for storage on a wake broker.
+/// Uses SHA-256 over `len(WAKE_TOKEN_HASH_DOMAIN) ‖ WAKE_TOKEN_HASH_DOMAIN ‖ token`
+/// so the Python wake broker can verify tokens with stdlib `hashlib`.
+pub fn wake_token_hash(token: &[u8; 32]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(framed(WAKE_TOKEN_HASH_DOMAIN, &[token]));
+    hasher.finalize().into()
+}
+
+/// Deterministically derive a 32-byte wake capability token for `peer` at
+/// `generation` from a per-broker secret `root`.
+pub fn wake_token_derive(root: &[u8; 32], peer: &SignPk, generation: u64) -> [u8; 32] {
+    let mut h = blake3::Hasher::new_derive_key(WAKE_TOKEN_DERIVE_CTX);
+    h.update(root);
+    h.update(&peer.0);
+    h.update(&generation.to_le_bytes());
+    *h.finalize().as_bytes()
+}
+
+/// Deterministic 32-byte decoy hash for padding uploaded wake grant lists to a
+/// fixed bucket size without exposing which entries are real contacts.
+pub fn wake_dummy_hash(seed: &[u8; 32], index: u32) -> [u8; 32] {
+    let mut h = blake3::Hasher::new_derive_key("mycel/v2/wake-dummy-hash");
+    h.update(seed);
+    h.update(&index.to_le_bytes());
+    *h.finalize().as_bytes()
+}
+
+/// Dedicated per-broker Ed25519 keypair for anonymous v2 wake accounts,
+/// unlinkable to the device's `DeviceKeys` identity (`SignPk`).
+#[derive(ZeroizeOnDrop)]
+pub struct WakeAccountKey {
+    seed: [u8; 32],
+    #[zeroize(skip)]
+    sign: SigningKey,
+    #[zeroize(skip)]
+    pk: SignPk,
+}
+
+impl WakeAccountKey {
+    pub fn generate() -> Self {
+        let mut seed = random::<32>();
+        let key = Self::from_seed(seed);
+        seed.zeroize();
+        key
+    }
+
+    pub fn from_seed(seed: [u8; 32]) -> Self {
+        let sign = SigningKey::from_bytes(&seed);
+        let pk = SignPk(sign.verifying_key().to_bytes());
+        WakeAccountKey { seed, sign, pk }
+    }
+
+    /// The raw 32-byte seed, for sealed local storage only.
+    pub fn seed(&self) -> [u8; 32] {
+        self.seed
+    }
+
+    pub fn pk(&self) -> SignPk {
+        self.pk
+    }
+
+    pub fn sign(&self, ctx: &str, msg: &[&[u8]]) -> Sig {
+        Sig(self.sign.sign(&framed(ctx, msg)).to_bytes())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -725,5 +805,49 @@ mod tests {
         let bytes = postcard::to_allocvec(&s).unwrap();
         let back: Sig = postcard::from_bytes(&bytes).unwrap();
         assert_eq!(s, back);
+    }
+
+    #[test]
+    fn wake_token_hash_matches_golden_sha256_vector() {
+        let token = [0x42u8; 32];
+        assert_eq!(
+            hex::encode(wake_token_hash(&token)),
+            "0f6738931841da1141fce85f925161436367da9e2bc3625602dd949a6ae2358b"
+        );
+        let mut other = token;
+        other[0] ^= 1;
+        assert_ne!(wake_token_hash(&other), wake_token_hash(&token));
+    }
+
+    #[test]
+    fn wake_token_derive_and_dummy_hash_domains_are_distinct() {
+        let root = [0x11u8; 32];
+        let other_root = [0x12u8; 32];
+        let alice = DeviceKeys::generate().sign_pk();
+        let bob = DeviceKeys::generate().sign_pk();
+
+        let t0 = wake_token_derive(&root, &alice, 0);
+        assert_eq!(t0, wake_token_derive(&root, &alice, 0));
+        assert_ne!(t0, wake_token_derive(&root, &alice, 1));
+        assert_ne!(t0, wake_token_derive(&root, &bob, 0));
+        assert_ne!(t0, wake_token_derive(&other_root, &alice, 0));
+
+        let d0 = wake_dummy_hash(&root, 0);
+        assert_eq!(d0, wake_dummy_hash(&root, 0));
+        assert_ne!(d0, wake_dummy_hash(&root, 1));
+        assert_ne!(d0, wake_dummy_hash(&other_root, 0));
+        assert_ne!(d0, wake_token_hash(&t0));
+    }
+
+    #[test]
+    fn wake_account_key_signs_domain_separated_and_roundtrips() {
+        let k = WakeAccountKey::generate();
+        let restored = WakeAccountKey::from_seed(k.seed());
+        assert_eq!(k.pk(), restored.pk());
+
+        let msg = b"{\"action\":\"enroll\"}";
+        let sig = k.sign(WAKE_ACCOUNT_DOMAIN, &[msg]);
+        assert!(k.pk().verify(WAKE_ACCOUNT_DOMAIN, &[msg], &sig).is_ok());
+        assert_eq!(k.pk().verify("mycel/v1/os-wake", &[msg], &sig), Err(CryptoError::BadSignature));
     }
 }

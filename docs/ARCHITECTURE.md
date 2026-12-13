@@ -145,8 +145,10 @@ link.
 
 ### Connections and protocols
 
-Connections are QUIC, dialled by public key. Iroh tries hole punching first
-and falls back to a relay server, which sees only encrypted QUIC traffic.
+Connections are QUIC with TLS 1.3 (preferring hybrid post-quantum
+`X25519MLKEM768` with classical `X25519` fallback), dialled by public key.
+Iroh tries hole punching first and falls back to a relay server, which sees only
+encrypted QUIC traffic.
 The remote node ID is a device key, so every connection is authenticated
 to a device, and L2 maps that device to its roles.
 
@@ -594,8 +596,9 @@ Carol gets no mesh addresses for her.
 
 Routing is distance vector with signed announcements, after B.A.T.M.A.N.,
 with Babel's loop freedom and timing (`mesh/core.rs`). Every device
-announces itself about every 16 seconds, and each device passes an
-announcement on once with its own hop cost added. Most announcements travel
+announces itself about every 16 seconds (with empty display names and 60 s
+phase-shifted coarse sequence numbers on current builds), and each device passes
+an announcement on once with its own hop cost added. Most announcements travel
 2 hops, and every eighth the full 10. Costs are measured, not assumed: a
 hop costs its RTT, plus the time to move 64 KiB at the rate its congestion
 window allows, plus 2 ms. No medium is ranked by type.
@@ -679,14 +682,20 @@ and keepers, and devices that share nothing with the sender carry it too
 (`mesh/dtn.rs`).
 
 A sync to a member that fails, or is not through within 10 seconds, is
-also handed to carriers as a **bundle**: the envelopes the member may lack,
-still signed and encrypted, under a header signed by the source. A bundle
-moves along any part of the route that is live, hop by hop with custody.
-While a device holds spare copies it gives half to the likeliest neighbour
-without one, and a single copy climbs toward neighbours more likely to
-meet the internet. A bundle that reaches one of the destination's gateways
-waits there, in a mailbox, until the destination appears. The destination
-signs a receipt, and every carrier that hears of it drops its copy.
+also handed to carriers as a **bundle**: on current builds, the `SpaceId`,
+membership ops and envelopes the member may lack are sealed end to end to the
+recipient's key (`sealed_bundle.rs`), padded to five fixed size buckets, and
+carried under an ID signed by the source. A bundle moves along any part of the
+route that is live, hop by hop with custody. While a device holds spare copies
+it gives half to the likeliest neighbour without one, and a single copy climbs
+toward neighbours more likely to meet the internet (devices do not broadcast
+their physical encounter history; a neighbour only answers keys named in
+`wants`). A bundle that reaches one of the destination's gateways waits there,
+in a mailbox, until the destination appears. When done with the bundle, the
+destination reveals the sealed 32-byte receipt preimage in summaries (leaving no
+public destination signature behind), and every carrier verifying the matching
+commitment drops its copy; the end-to-end delivery receipt returned to the
+sender (`Inner::Return`) travels sealed and padded the same way.
 
 Carriers bound what they hold: 64 MiB of other devices' bundles, 4 MiB per
 source, 256 KiB per bundle, and 7 days at most (a sync bundle asks for 3).
@@ -712,8 +721,10 @@ determinism. The UI is TypeScript.
 Packaging is host-first. One native shell holds the keys, the network and
 the runtime, and apps reach them only through the SDK.
 
-There is no push service. Waking a suspended phone needs the OS vendor's
-push service, which needs a server, and Mycel runs none.
+Mycel runs no hosted push service. An optional, self-hosted wake broker
+([`services/wake`](../services/wake/README.md)) can wake a suspended phone
+through the OS vendor's push service (APNs or FCM); without one, a suspended
+phone is unreachable until Mycel is opened again.
 
 For multiplexing and path aggregation the network layer reuses QUIC and
 Iroh, and adds a stream kind byte and a path selector. Three Iroh
@@ -802,8 +813,10 @@ today.
   ([PLATFORMS.md](PLATFORMS.md)).
 - A suspended iPhone or iPad does not receive messages until Mycel is
   opened again, or gets them later from a keeper or through
-  store-and-forward. Calls continue in the background, and Android keeps
-  running in the background.
+  store-and-forward, unless you self-host the wake service
+  ([`services/wake`](../services/wake/README.md)), which asks the OS to wake
+  it. Calls continue in the background, and Android keeps running in the
+  background.
 - Every device must run the same build. A space does not carry its own
   rules bundle: every runtime runs the chat rules built into it, and the
   wire format still changes between builds.

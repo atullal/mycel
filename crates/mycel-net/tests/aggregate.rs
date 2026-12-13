@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use mycel_crypto::DeviceKeys;
 use mycel_net::iroh::endpoint::Connection;
 use mycel_net::iroh::protocol::{AcceptError, ProtocolHandler, Router};
-use mycel_net::iroh::{Endpoint, EndpointAddr, SecretKey, TransportAddr, endpoint::presets};
+use mycel_net::iroh::{Endpoint, EndpointAddr, SecretKey, TransportAddr};
 use mycel_net::link::{Link, MemNet, MycelPathSelector, PathKind};
 
 /// Both tests measure throughput: side by side they starve each other of
@@ -50,7 +50,7 @@ struct Pair {
 async fn pair(nets: &[&MemNet]) -> Pair {
     let (ka, kb) = (DeviceKeys::generate(), DeviceKeys::generate());
     let ep = |k: &DeviceKeys| {
-        let mut b = Endpoint::builder(presets::Minimal)
+        let mut b = mycel_net::endpoint_builder()
             .secret_key(SecretKey::from_bytes(&k.seed()))
             .relay_mode(mycel_net::iroh::RelayMode::Disabled)
             .clear_ip_transports()
@@ -146,20 +146,25 @@ fn link(n: u64, kind: PathKind, rate: u64, latency_ms: u64) -> MemNet {
 
 const TOTAL: u64 = 40 * MB;
 
-/// Two 10 MB/s links carry about twice what one does, on one stream.
+/// Two comparable links carry about twice what one does, on one stream.
 #[tokio::test(flavor = "multi_thread")]
 async fn two_links_add_up() {
     let _measuring = MEASURING.lock().await;
-    eprintln!("one 10 MB/s link:");
-    let one = link(1, PathKind::PeerWifi, 10 * MB, 5);
+    // Each shaped packet competes for CPU with QUIC on these in-memory radios.
+    // Leave headroom on Windows hosted runners so the two-link measurement
+    // exercises the link limits instead of hitting the runner's pacing limit.
+    let rate = if cfg!(windows) { 4 * MB } else { 10 * MB };
+    let total = if cfg!(windows) { 24 * MB } else { TOTAL };
+    eprintln!("one {} MB/s link:", rate / MB);
+    let one = link(1, PathKind::PeerWifi, rate, 5);
     let p = pair(&[&one]).await;
-    let single = transfer(&p.conn, TOTAL, None).await;
+    let single = transfer(&p.conn, total, None).await;
     p.router.shutdown().await.unwrap();
 
-    eprintln!("two 10 MB/s links:");
-    let (l1, l2) = (link(2, PathKind::PeerWifi, 10 * MB, 5), link(3, PathKind::PeerWifi, 10 * MB, 5));
+    eprintln!("two {} MB/s links:", rate / MB);
+    let (l1, l2) = (link(2, PathKind::PeerWifi, rate, 5), link(3, PathKind::PeerWifi, rate, 5));
     let p = pair(&[&l1, &l2]).await;
-    let both = transfer(&p.conn, TOTAL, None).await;
+    let both = transfer(&p.conn, total, None).await;
     eprintln!("aggregate / single = {:.2}x", both / single);
     assert!(both > 1.6 * single, "two links: {both:.1} MB/s vs one: {single:.1} MB/s");
     let per = sent_per_path(&p.conn);
@@ -171,7 +176,7 @@ async fn two_links_add_up() {
     eprintln!("two links, one cut at 25 %:");
     let cut = l1.clone();
     let start = Instant::now();
-    transfer(&p.conn, TOTAL, Some((0.25, Box::new(move || cut.cut())))).await;
+    transfer(&p.conn, total, Some((0.25, Box::new(move || cut.cut())))).await;
     eprintln!("  (with the cut: {:.1} s)", start.elapsed().as_secs_f64());
     p.router.shutdown().await.unwrap();
 }

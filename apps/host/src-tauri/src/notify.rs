@@ -445,26 +445,50 @@ fn android_notify(title: &str, body: &str) -> jni::errors::Result<()> {
     use jni::objects::{JObject, JValue};
     let ctx = ndk_context::android_context();
     // SAFETY: tao keeps the process's JavaVM and application Context alive.
-    let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }?;
-    let mut env = vm.attach_current_thread()?;
-    // SAFETY: a global reference to the application Context, borrowed.
-    let context = unsafe { JObject::from_raw(ctx.context().cast()) };
-    let loader = env.call_method(&context, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?.l()?;
-    let name = env.new_string("dev.mycel.host.MycelService")?;
-    let class = env
-        .call_method(&loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;", &[JValue::Object(&name)])?
-        .l()?;
-    let (title, body) = (env.new_string(title)?, env.new_string(body)?);
-    let res = env.call_static_method(
-        jni::objects::JClass::from(class),
-        "notify",
-        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)V",
-        &[JValue::Object(&context), JValue::Object(&title), JValue::Object(&body)],
-    );
-    if res.is_err() {
-        let _ = env.exception_clear();
-    }
-    res.map(|_| ())
+    let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) };
+    vm.attach_current_thread(|env| {
+        let raw = env.get_raw();
+        // SAFETY: tao owns this process-wide Context. NewLocalRef borrows the
+        // global and creates a separate local owned by this attached thread's frame.
+        let local = unsafe { ((**raw).v1_2.NewLocalRef)(raw, ctx.context().cast()) };
+        if local.is_null() {
+            env.exception_clear();
+            return Err(jni::errors::Error::NullPtr("application context"));
+        }
+        // SAFETY: NewLocalRef just returned this non-null, unwrapped local.
+        let context = unsafe { JObject::from_raw(env, local) };
+        let res = (|| {
+            let loader = env
+                .call_method(
+                    &context,
+                    jni::jni_str!("getClassLoader"),
+                    jni::jni_sig!("()Ljava/lang/ClassLoader;"),
+                    &[],
+                )?
+                .l()?;
+            let name = env.new_string("dev.mycel.host.MycelService")?;
+            let class = env
+                .call_method(
+                    &loader,
+                    jni::jni_str!("loadClass"),
+                    jni::jni_sig!("(Ljava/lang/String;)Ljava/lang/Class;"),
+                    &[JValue::Object(&name)],
+                )?
+                .l()?;
+            let (title, body) = (env.new_string(title)?, env.new_string(body)?);
+            env.call_static_method(
+                env.cast_local::<jni::objects::JClass>(class)?,
+                jni::jni_str!("notify"),
+                jni::jni_sig!("(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)V"),
+                &[JValue::Object(&context), JValue::Object(&title), JValue::Object(&body)],
+            )?;
+            Ok(())
+        })();
+        if res.is_err() {
+            env.exception_clear();
+        }
+        res
+    })
 }
 
 #[cfg(test)]

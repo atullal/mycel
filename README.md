@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="apps/host/public/mycel.svg" width="88" height="88" alt="">
+  <img src="design/brand/mark-3d/stills/mark-256.png" width="88" height="88" alt="">
 </p>
 <h1 align="center">Mycel</h1>
 <p align="center">Private messaging with no server.</p>
@@ -14,14 +14,16 @@ checks everything it receives. When two devices have no direct path, other
 devices running Mycel carry the traffic between them without being able to
 read it, and hold messages for someone who is offline.
 
-It runs on macOS, Windows, Linux, Android, iPhone and iPad.
+The native messenger uses SwiftUI on iPhone, iPad and Mac, Android Views on Android and GTK on Linux. Its Apple Watch companion reads recent chats and queues replies through the paired iPhone. Build and install these clients using the [native guide](apps/README.md). The [native roadmap](docs/NATIVE_PRODUCTION_ROADMAP.md) records the current beta evidence and remaining release gates.
+
+The original Tauri client also supports Windows and includes an encrypted handover for people moving to the native app.
 
 > [!WARNING]
 > Mycel is experimental. Its cryptography and trust layer have not had an
 > outside audit. Do not rely on it yet to keep anything secret or safe.
 
 <p align="center">
-  <img src="docs/screenshots/01-chat.png" width="840" alt="Mycel on a desktop: a conversation with a shared photo, a quoted reply, read receipts and the Encrypted badge, beside a list of chats that shows who is nearby and who is online.">
+  <img src="site/assets/screens/mac-chat-light.png" width="840" alt="Mycel on a Mac: the Chats list and nearby contacts alongside a chat with a file, a voice note, replies and reactions.">
 </p>
 
 ## What it does
@@ -54,7 +56,7 @@ the [status](#status) section below say which.
 
 ## Install
 
-The [website](https://atullal.xyz/mycel/) offers the build for your system.
+The [website](https://mycel-chat.com/) offers the build for your system.
 Every build, for macOS, Windows, Linux and Android, is also on the
 [releases page](https://github.com/atullal/mycel/releases), with a
 `SHA256SUMS` file and a build provenance attestation:
@@ -148,8 +150,10 @@ ready to be relied on.
   in CI, and Android only in an emulator.
 - Relaying between devices over the internet and lookups through the DHT have
   been tested between processes on one computer, not across real routers.
-- A suspended iPhone or iPad receives nothing until Mycel is opened again:
-  waking it would need a push server, and Mycel has none.
+- A suspended iPhone or iPad receives nothing until Mycel is opened again,
+  unless you self-host the optional wake service
+  ([`services/wake`](services/wake/README.md)), which wakes it through APNs or
+  FCM.
 
 The [changelog](CHANGELOG.md) records what each version contains and its
 known limitations.

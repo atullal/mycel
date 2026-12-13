@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use mycel_crypto::{Hash32, KexSecret, SymKey, Zeroizing};
+use mycel_crypto::{DeviceKeys, Hash32, KexSecret, SymKey, Zeroizing};
 use mycel_trust::{EpochId, Role, SignedOp};
 use serde::{Deserialize, Serialize};
 
@@ -208,11 +208,7 @@ impl Replica {
     /// replica then holds only what its seed opens, and says so with its
     /// next reader key.
     pub(crate) fn load_secrets(&mut self, sealed: &[u8]) {
-        let Ok(plain) = self.me.open_stored(PURPOSE, &self.space_id().0, sealed).map(Zeroizing::new) else {
-            return;
-        };
-        let Some((&VERSION, body)) = plain.split_first() else { return };
-        let Ok(mut stored) = postcard::from_bytes::<Stored>(body) else { return };
+        let Some(mut stored) = Self::decode_stored_secrets(&self.me, &self.space_id(), sealed) else { return };
         for r in &stored.readers {
             self.keys.readers.push(Reader {
                 secret: KexSecret::from_seed(&r.seed),
@@ -226,6 +222,18 @@ impl Replica {
         }
         self.keys.last_alive = stored.last_alive;
         self.keys.saved_alive = stored.last_alive;
+    }
+
+    fn decode_stored_secrets(keys: &DeviceKeys, space: &Hash32, sealed: &[u8]) -> Option<Stored> {
+        let plain = Zeroizing::new(keys.open_stored(PURPOSE, &space.0, sealed).ok()?);
+        let (&VERSION, body) = plain.split_first()? else { return None };
+        let (stored, rest) = postcard::take_from_bytes(body).ok()?;
+        rest.is_empty().then_some(stored)
+    }
+
+    /// Verify a transferred profile's encrypted reader keys before switching identity.
+    pub fn can_restore_secrets(keys: &DeviceKeys, space: &Hash32, sealed: &[u8]) -> bool {
+        Self::decode_stored_secrets(keys, space, sealed).is_some()
     }
 
     /// This device's secrets for the space, sealed under a key derived from

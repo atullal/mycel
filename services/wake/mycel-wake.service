@@ -1,0 +1,21 @@
+[Unit]
+Description=Mycel private mobile wake service
+After=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=mycel-wake
+Environment=MYCEL_WAKE_DB=/var/lib/mycel-wake/leases.sqlite
+EnvironmentFile=/etc/mycel/wake.env
+WorkingDirectory=/opt/mycel/wake
+ExecStart=/opt/mycel/wake/.venv/bin/gunicorn --workers 2 --threads 4 --bind 127.0.0.1:8091 broker:create_app()
+Restart=on-failure
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

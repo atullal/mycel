@@ -1,0 +1,85 @@
+plugins { id "com.android.application" version "8.11.0" }
+// A build opts into a project-owned FCM app and wake endpoint. Standard builds contain no Firebase SDK.
+def fcmEnabled = providers.gradleProperty("mycelFcm").orElse("false").get().toBoolean()
+def wakeFields = [WAKE_ENDPOINT:"mycelWakeEndpoint", FIREBASE_APP_ID:"mycelFirebaseAppId", FIREBASE_API_KEY:"mycelFirebaseApiKey", FIREBASE_PROJECT_ID:"mycelFirebaseProjectId", FIREBASE_SENDER_ID:"mycelFirebaseSenderId"]
+android {
+    namespace "com.atullal.mycel.nativeapp"
+    sourceSets.main.res.srcDir("../../artwork")
+    sourceSets.main.java.srcDir(fcmEnabled ? "src/fcm/java" : "src/local/java")
+    buildFeatures.buildConfig = true
+    if (!fcmEnabled) {
+        def endpoint = providers.gradleProperty("mycelWakeEndpoint").orElse("").get()
+        if (endpoint) {
+            def uri = new URI(endpoint)
+            if (uri.scheme != "https" || !uri.host || uri.userInfo || uri.query || uri.fragment || !(uri.path in ["", "/"])) throw new GradleException("The wake broker must have a fixed HTTPS origin")
+        }
+        defaultConfig.buildConfigField "String", "WAKE_ENDPOINT", groovy.json.JsonOutput.toJson(endpoint)
+    }
+    if (fcmEnabled) {
+        ["debug", "release"].each { sourceSets[it].manifest.srcFile "src/fcm/AndroidManifest.xml" }
+        wakeFields.each { field, property ->
+            def value = providers.gradleProperty(property).orElse("").get()
+            if (value.isEmpty() || value.find(/["\\\s]/)) throw new GradleException("A valid -P${property} is required for the FCM build")
+            if (field == "WAKE_ENDPOINT") {
+                def endpoint = new URI(value)
+                if (endpoint.scheme != "https" || !endpoint.host || endpoint.userInfo || endpoint.query || endpoint.fragment || !(endpoint.path in ["", "/"])) throw new GradleException("The wake broker must have a fixed HTTPS origin")
+            }
+            defaultConfig.buildConfigField "String", field, groovy.json.JsonOutput.toJson(value)
+        }
+    }
+    def signingValues = [store:"MYCEL_ANDROID_KEYSTORE", storePassword:"MYCEL_ANDROID_STORE_PASSWORD", alias:"MYCEL_ANDROID_KEY_ALIAS", keyPassword:"MYCEL_ANDROID_KEY_PASSWORD"]
+        .collectEntries { key, envName -> [(key): providers.environmentVariable(envName).orNull] }
+    if (signingValues.values().any { it }) {
+        if (!signingValues.values().every { it }) throw new GradleException("Complete all four MYCEL_ANDROID signing settings")
+        signingConfigs {
+            nativeRelease {
+                storeFile file(signingValues.store)
+                storePassword signingValues.storePassword
+                keyAlias signingValues.alias
+                keyPassword signingValues.keyPassword
+            }
+        }
+        buildTypes.release.signingConfig = signingConfigs.nativeRelease
+    }
+    compileSdk 36
+    defaultConfig {
+        applicationId "com.atullal.mycel.nativeapp"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        minSdk 26
+        targetSdk 36
+        versionCode providers.gradleProperty("mycelVersionCode").orElse("2").get().toInteger()
+        versionName "0.1.0"
+        ndk { abiFilters "arm64-v8a" }
+    }
+}
+
+dependencies {
+    implementation "com.journeyapps:zxing-android-embedded:4.3.0"
+    implementation "androidx.core:core:1.13.1"
+    if (fcmEnabled) implementation "com.google.firebase:firebase-messaging:24.1.2"
+    testImplementation "junit:junit:4.13.2"
+    androidTestImplementation "androidx.test:runner:1.7.0"
+    androidTestImplementation "androidx.test.ext:junit:1.3.0"
+}
+
+["debug", "release"].each { mode ->
+    def output = layout.buildDirectory.dir("generated/native/" + mode + "/jniLibs").get().asFile
+    android.sourceSets[mode].jniLibs.srcDir output
+    def core = tasks.register("buildMycelCore" + mode.capitalize(), Exec) {
+        workingDir rootProject.file("../..")
+        def staging = layout.buildDirectory.dir("intermediates/cargo/" + mode).get().asFile
+        outputs.dir output
+        // Cargo owns the Rust dependency graph. Declare its generated output so AGP invalidates
+        // the JNI input snapshot whenever the shared library changes during this invocation.
+        outputs.upToDateWhen { false }
+        commandLine "cargo", "ndk", "-t", "arm64-v8a", "-P", "26", "-o", staging, "build",
+            "--locked", "-p", "mycel-native", "--lib"
+        if (mode == "release") args "--release"
+        doLast {
+            def sharedLibrary = new File(staging, "arm64-v8a/libmycel_native.so")
+            if (!sharedLibrary.isFile()) throw new GradleException("Cargo did not emit the Mycel Android library")
+            project.copy { from sharedLibrary; into new File(output, "arm64-v8a") }
+        }
+    }
+    tasks.matching { it.name == "merge" + mode.capitalize() + "JniLibFolders" }.configureEach { dependsOn core }
+}

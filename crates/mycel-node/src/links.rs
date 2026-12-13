@@ -4,8 +4,8 @@
 //! | link         | what                                                     | where          |
 //! |--------------|----------------------------------------------------------|----------------|
 //! | `awdl`       | Apple peer-to-peer Wi-Fi                                  | macOS, iOS     |
-//! | `ble`        | Bluetooth LE (CoreBluetooth / BlueZ, wire-compatible)     | macOS, iOS,    |
-//! |              |                                                           | Linux          |
+//! | `ble`        | Bluetooth LE (CoreBluetooth, BlueZ and Android GATT)      | Apple, Linux,  |
+//! |              |                                                           | Android        |
 //! | `iface`      | any other network interface: UWB / 802.15.4, Thread,      | Unix (incl.    |
 //! |              |                                                           | iOS, Android)  |
 //! |              | Wi-Fi Direct and mesh groups, cables, a second NIC        |                |
@@ -55,6 +55,8 @@ pub fn mesh_options() -> Option<MeshOptions> {
 /// Links this platform has, in the order they start.
 const PLATFORM: &[&str] = if cfg!(any(target_os = "macos", target_os = "ios")) {
     &["awdl", "ble", "iface"]
+} else if cfg!(target_os = "android") {
+    &["ble", "iface"]
 } else if cfg!(target_os = "linux") {
     &["ble", "iface", "wifidirect"]
 } else if cfg!(unix) {

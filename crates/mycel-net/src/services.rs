@@ -21,7 +21,6 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use iroh::Endpoint;
-use iroh::endpoint::presets;
 use mycel_crypto::DeviceKeys;
 
 use crate::NetMode;
@@ -93,7 +92,7 @@ impl Services {
 /// own record isn't Iroh's to publish: [`OwnRecord`] does, so one record
 /// says everything (addresses, relays) wherever it is published.
 pub(crate) fn internet_builder(services: &Services) -> Result<iroh::endpoint::Builder> {
-    let mut b = Endpoint::builder(presets::Minimal);
+    let mut b = crate::tls::endpoint_builder();
     if services.n0_dns {
         b = b
             .address_lookup(iroh::address_lookup::PkarrResolver::n0_dns())

@@ -1,0 +1,159 @@
+import Foundation
+#if os(macOS)
+import Security
+#endif
+
+private struct Response<Value: Decodable>: Decodable {
+    let value: Value?
+    let error: String?
+}
+
+// A slow transfer or a microphone prompt must not block event or call controls.
+// Detached reads retain the owner until the thread-safe Rust call returns.
+private final class NodeHandle: @unchecked Sendable {
+    let pointer: OpaquePointer
+    init(_ pointer: OpaquePointer) { self.pointer = pointer }
+    deinit { mycel_native_close(pointer) }
+}
+actor Engine {
+    private var node: NodeHandle?
+    private var restarting = false
+    private let wakeQueue = DispatchQueue(label: "mycel.wake-enrollment")
+    private var activeDirectory: URL?
+
+    func profileLocation() async throws -> URL {
+        if let activeDirectory { return activeDirectory }
+        let path: String = try await call("native_profile_path")
+        let location = URL(fileURLWithPath: path, isDirectory: true)
+        activeDirectory = location
+        return location
+    }
+
+    nonisolated static func profileDirectory() throws -> URL {
+        let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                                  appropriateFor: nil, create: true)
+        var directory = support.appendingPathComponent("MycelNative", isDirectory: true)
+        #if DEBUG
+        if let path = ProcessInfo.processInfo.environment["MYCEL_DATA_DIR"] {
+            directory = path.hasPrefix("/") ? URL(fileURLWithPath: path) : support.appendingPathComponent(path, isDirectory: true)
+        }
+        if let testID = ProcessInfo.processInfo.environment["MYCEL_TEST_PROFILE"], UUID(uuidString: testID) != nil {
+            directory = FileManager.default.temporaryDirectory.appendingPathComponent(testID)
+        }
+        #endif
+        return directory
+    }
+
+    private func open() throws -> NodeHandle {
+        if let node { return node }
+        if restarting { throw MycelError("Mycel is restarting.") }
+        #if os(macOS)
+        if Bundle.main.object(forInfoDictionaryKey: "MycelMacKeychain") as? String == "YES" {
+            guard let task = SecTaskCreateFromSelf(nil),
+                  let groups = SecTaskCopyValueForEntitlement(task, "keychain-access-groups" as CFString, nil) as? [String],
+                  let group = Bundle.main.object(forInfoDictionaryKey: "MycelKeychainGroup") as? String,
+                  !group.isEmpty, groups.contains(group) else {
+                throw MycelError("This build needs its signed Mycel Keychain access group to open your identity.")
+            }
+            mycel_native_enable_mac_keychain()
+        }
+        #endif
+        var directory = try Self.profileDirectory()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        #if os(iOS)
+        var attributes = URLResourceValues()
+        attributes.isExcludedFromBackup = true
+        try directory.setResourceValues(attributes)
+        #endif
+        var pointer: OpaquePointer?
+        let _: Bool = try Self.decode(mycel_native_open(directory.path, &pointer), as: Bool.self)
+        guard let pointer else { throw MycelError("Mycel couldn't open your chats.") }
+        let handle = NodeHandle(pointer)
+        node = handle
+        return handle
+    }
+
+    /// Stops Mycel's connections and starts them again from the saved settings, inside the
+    /// running app (SCREENS.md §6, Restart Mycel on iPhone). Waits for the old node to shut
+    /// down (calls in flight keep it alive until they return) before opening a new one.
+    func restart() async throws {
+        guard !restarting else { return }
+        restarting = true
+        defer { restarting = false }
+        weak var old = node
+        node = nil
+        for _ in 0..<150 where old != nil {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        guard old == nil else { throw MycelError("Mycel couldn’t restart. Close it and open it again.") }
+        restarting = false
+        _ = try open()
+    }
+
+    func revision() throws -> UInt64 { mycel_native_revision(try open().pointer) }
+
+    func call<T: Decodable>(_ command: String, _ args: [String: Any] = [:], as: T.Type = T.self) async throws -> T {
+        let handle = try open()
+        let data = try JSONSerialization.data(withJSONObject: args)
+        let input = String(decoding: data, as: UTF8.self)
+        switch command {
+        case "send_message", "fetch_attachment", "start_call", "accept_call", "preview_invite", "set_camera", "export_backup", "restore_backup", "import_legacy_profile", "link_confirm", "link_revoke", "link_retry", "direct_share_offer", "direct_share_confirm", "direct_share_retry", "set_default_keeper":
+            return try await Task.detached(priority: .userInitiated) {
+                try Self.decode(mycel_native_call(handle.pointer, command, input), as: T.self)
+            }.value
+        default:
+            return try Self.decode(mycel_native_call(handle.pointer, command, input), as: T.self)
+        }
+    }
+
+    nonisolated private static func decode<T: Decodable>(_ pointer: UnsafeMutablePointer<CChar>?, as: T.Type) throws -> T {
+        guard let pointer else { throw MycelError("Mycel couldn't complete that action.") }
+        defer { mycel_native_free(pointer) }
+        let data = Data(bytes: pointer, count: strlen(pointer))
+        let result = try JSONDecoder().decode(Response<T>.self, from: data)
+        if let error = result.error { throw MycelError(error) }
+        guard let value = result.value else { throw MycelError("Mycel returned an empty result.") }
+        return value
+    }
+
+    func videoFrames(for call: String) throws -> [Data] {
+        let handle = try open()
+        var frames: [Data] = []
+        for _ in 0..<20 {
+            var size = 0
+            guard let pointer = mycel_native_video_next(handle.pointer, call, &size) else { break }
+            frames.append(Data(bytes: pointer, count: size))
+            mycel_native_video_free(pointer, size)
+        }
+        return frames
+    }
+
+    func markRead(_ id: String) throws { try action("mark_read", ["id": id]) }
+    func discardRequest(_ id: String, block: Bool = false) throws { try action("decline_request", ["id": id, "block": block]) }
+
+    func action(_ command: String, _ arguments: [String: Any]) throws {
+        let handle = try open()
+        let args = try JSONSerialization.data(withJSONObject: arguments)
+        try Self.executeAction(handle, command, String(decoding: args, as: UTF8.self))
+    }
+
+    // HTTP enrollment is serialized, while local call authentication and the
+    // UI remain free to use the runtime during a broker timeout.
+    func wakeAction(_ command: String, _ arguments: [String: Any]) async throws {
+        let handle = try open()
+        let input = String(decoding: try JSONSerialization.data(withJSONObject: arguments), as: UTF8.self)
+        try await withCheckedThrowingContinuation { continuation in
+            wakeQueue.async { continuation.resume(with: Result { try Self.executeAction(handle, command, input) }) }
+        }
+    }
+    nonisolated private static func executeAction(_ handle: NodeHandle, _ command: String, _ input: String) throws {
+        guard let pointer = mycel_native_call(handle.pointer, command, input) else {
+            throw MycelError("Mycel couldn't complete that action.")
+        }
+        defer { mycel_native_free(pointer) }
+        struct CommandStatus: Decodable { let error: String? }
+        let result = try JSONDecoder().decode(CommandStatus.self, from: Data(bytes: pointer, count: strlen(pointer)))
+        if let error = result.error { throw MycelError(error) }
+    }
+
+}

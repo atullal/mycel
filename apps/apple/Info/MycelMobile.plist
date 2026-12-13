@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string>Mycel</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.atullal.mycel.native.invite</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>mycel</string>
+				<string>mycel-native</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>MycelAPNSEnvironment</key>
+	<string>$(MYCEL_APNS_ENVIRONMENT)</string>
+	<key>MycelWakeEndpoint</key>
+	<string>$(MYCEL_WAKE_ENDPOINT)</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Mycel uses Bluetooth to deliver messages when friends are nearby.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_mycel._udp</string>
+		<string>_mycel-p2p._udp</string>
+	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Mycel uses the camera for video calls, photos and scanning a friend’s QR code.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Mycel uses local Wi-Fi to deliver messages to your friends.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Mycel uses the microphone for voice calls and voice notes.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>remote-notification</string>
+	</array>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+		<key>UIImageName</key>
+		<string>LaunchMark</string>
+		<key>UIImageRespectsSafeAreaInsets</key>
+		<true/>
+	</dict>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+</dict>
+</plist>

@@ -1,0 +1,18 @@
+/*
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+  Content-Security-Policy: {{PUBLIC_POLICY}}
+  Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), geolocation=(), microphone=(), payment=(), usb=()
+
+/invite/
+  ! Cache-Control
+  Cache-Control: no-store, no-transform
+  ! Content-Security-Policy
+  Content-Security-Policy: {{INVITE_POLICY}}
+  X-Robots-Tag: noindex, nofollow
+
+/.well-known/apple-app-site-association
+  Content-Type: application/json

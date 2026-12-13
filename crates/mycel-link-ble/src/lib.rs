@@ -18,8 +18,8 @@
 //!   connection state machine, routing, the Iroh custom transport).
 //! - `macos`: CoreBluetooth backend; `linux`: BlueZ backend (via `bluer`),
 //!   wire-compatible with it, so Macs and Linux machines link with each
-//!   other. Windows, iOS and Android backends implement the same small
-//!   `Backend` trait.
+//!   other. iOS shares the CoreBluetooth backend. Android uses the same
+//!   state machine and framing through its native Java GATT/L2CAP driver.
 
 // Without a backend the shared machinery is unused (until one is written).
 #![cfg_attr(not(any(target_os = "macos", target_os = "ios", target_os = "linux")), allow(dead_code))]
@@ -33,6 +33,8 @@ use mycel_net::link::transports::CustomTransport;
 use mycel_net::link::{Link, LinkEvent, LinkStatus, PathKind};
 use tokio::sync::mpsc;
 
+#[cfg(any(target_os = "android", test))]
+pub mod android;
 pub mod core;
 mod hub;
 mod transport;
@@ -75,7 +77,8 @@ pub(crate) trait Backend: Send + Sync + 'static {
 /// Bluetooth use); a command-line tool uses its terminal's Bluetooth
 /// permission. On Linux it uses BlueZ (`bluetoothd`); the user needs to be
 /// allowed to advertise (the `bluetooth` group on most distributions). On
-/// other platforms the link reports itself unavailable.
+/// Android the host drives GATT and L2CAP after Nearby devices consent.
+/// Other platforms report the link unavailable.
 pub fn link(me: SignPk, name: &str) -> Arc<dyn Link> {
     BleLink::new(me, name, platform_backend())
 }
@@ -90,7 +93,12 @@ fn platform_backend() -> Box<dyn Backend> {
     Box::new(linux::Linux::new())
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
+#[cfg(target_os = "android")]
+fn platform_backend() -> Box<dyn Backend> {
+    Box::new(android::Android::default())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux", target_os = "android")))]
 fn platform_backend() -> Box<dyn Backend> {
     Box::new(Unsupported)
 }
@@ -128,6 +136,8 @@ fn radio_detail(r: &Radio, in_app: bool) -> Option<String> {
         Radio::On => return None,
         Radio::NotStarted => "Bluetooth link not started".into(),
         Radio::Starting => "Starting Bluetooth…".into(),
+        Radio::AwaitingPermission if cfg!(target_os = "android") => "Waiting for Nearby devices permission".into(),
+        Radio::Unauthorized if cfg!(target_os = "android") => "Allow Nearby devices in Android settings to use Bluetooth".into(),
         Radio::AwaitingPermission if in_app => {
             "Waiting for Bluetooth permission: answer the macOS prompt, or allow Mycel in System Settings > Privacy & Security > Bluetooth".into()
         }

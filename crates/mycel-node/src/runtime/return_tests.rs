@@ -1,0 +1,120 @@
+//! Exercise the same Runtime, redb, command dispatcher and delivery view as the native apps.
+use super::*;
+use mycel_net::{
+    MeshOptions,
+    link::{Link, MemNet},
+    mesh::directory::MemDirectory,
+};
+use serde_json::{Value, json};
+
+async fn radio_profile(
+    dir: &Path,
+    name: &str,
+    radio: &MemNet,
+    directory: &MemDirectory,
+    carrying: bool,
+) -> Arc<Runtime> {
+    Runtime::open_configured(
+        RuntimeOptions {
+            data_dir: dir.to_owned(),
+            name: Some(name.to_string()),
+            default_name: None,
+            mode: NetworkMode::Local,
+            keeper: false,
+            port: 0,
+        },
+        |pk, options| {
+            options.ip = false;
+            options.links = vec![radio.link(pk) as Arc<dyn Link>];
+            let mut mesh = MeshOptions {
+                announce_every: Duration::from_millis(450),
+                internet: Some(false),
+                directory: Some(Arc::new(directory.clone())),
+                ..MeshOptions::default()
+            };
+            mesh.store_and_forward.as_mut().unwrap().carry = carrying;
+            options.mesh = Some(mesh);
+        },
+    )
+    .await
+    .unwrap()
+}
+
+async fn until(label: &str, mut f: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(50);
+    while !f() {
+        assert!(Instant::now() < end, "timed out: {label}");
+        tokio::time::sleep(Duration::from_millis(65)).await;
+    }
+}
+async fn command(r: &Arc<Runtime>, name: &str, args: Value) -> Value {
+    crate::dispatch::dispatch(r, name, args).await.unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn native_chat_gets_durable_delivered_through_the_returning_courier() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (a, b, c) = (tmp.path().join("A"), tmp.path().join("B"), tmp.path().join("C"));
+    let directory = MemDirectory::new();
+    let here = MemNet::radio(901, PathKind::Bluetooth);
+    let there = MemNet::radio(902, PathKind::Bluetooth);
+    let alice = radio_profile(&a, "Alice", &here, &directory, false).await;
+    let bob = radio_profile(&b, "Bob", &there, &directory, false).await;
+    let bob_contact = command(&alice, "add_contact", json!({"code":bob.profile().contact_code_full})).await;
+    command(&bob, "add_contact", json!({"code":alice.profile().contact_code_full})).await;
+    let reader = bob.keys.clone();
+    let author = alice.keys.clone();
+    bob.shutdown().await.unwrap();
+    drop(bob);
+    let courier = radio_profile(&c, "Courier", &here, &directory, true).await;
+    let room = command(&alice, "create_conversation", json!({"title":null,"members":[bob_contact["id"]]})).await;
+    let id = room["id"].as_str().unwrap().to_owned();
+    let sent = command(&alice, "send_message", json!({"id":id,"body":"Across both partitions"})).await;
+    let msg = sent["id"].as_str().unwrap().to_owned();
+    let delivery =
+        |rt: &Runtime| rt.messages(id.clone(), None, None).unwrap().into_iter().find(|m| m.id == msg).unwrap().delivery;
+    let envelope = parse_hash(&msg).unwrap();
+    until("courier holds this message", || {
+        courier.node.mesh().unwrap().carries_test_envelope(&author, &reader, envelope, false)
+    })
+    .await;
+    assert_eq!(delivery(&alice), Delivery::Local);
+    assert!(courier.conversations().is_empty());
+    alice.shutdown().await.unwrap();
+    drop(alice);
+    courier.shutdown().await.unwrap();
+    drop(courier);
+
+    let courier = radio_profile(&c, "Courier", &there, &directory, true).await;
+    let bob = radio_profile(&b, "Bob", &there, &directory, false).await;
+    until("Bob commits the message", || {
+        bob.messages(id.clone(), None, None).is_ok_and(|v| v.iter().any(|m| m.id == msg))
+    })
+    .await;
+    until("courier accepts the sealed response", || {
+        courier.node.mesh().unwrap().carries_test_envelope(&author, &reader, envelope, true)
+    })
+    .await;
+    assert!(courier.conversations().is_empty());
+    bob.shutdown().await.unwrap();
+    drop(bob);
+    courier.shutdown().await.unwrap();
+    drop(courier);
+
+    let courier = radio_profile(&c, "Courier", &here, &directory, true).await;
+    let alice = radio_profile(&a, "Alice", &here, &directory, false).await;
+    until("returning courier supplies the original recipient's durable evidence", || {
+        delivery(&alice) == Delivery::Delivered
+    })
+    .await;
+    let rows = command(&alice, "list_messages", json!({"id":id})).await;
+    assert_eq!(rows.as_array().unwrap().len(), 1);
+    assert_eq!(rows[0]["delivery"], "delivered");
+    courier.shutdown().await.unwrap();
+    drop(courier);
+    alice.shutdown().await.unwrap();
+    drop(alice);
+    let alone = radio_profile(&a, "Alice", &here, &directory, false).await;
+    assert_eq!(delivery(&alone), Delivery::Delivered);
+    alone.shutdown().await.unwrap();
+}

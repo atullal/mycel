@@ -71,6 +71,9 @@ leaves out. [§10] lists the limitations in full.
   removal.
 - Metadata is visible to keepers: membership public keys, envelope authors,
   sizes and timing.
+- Store-and-forward carriers see a bundle's outer source key, destination key,
+  padded bucket size and timing; the space ID, membership ops and envelope
+  headers are sealed inside the bundle to the recipient (`[§8c]`).
 - Keepers can withhold data. The mitigation is several keepers. Withholding
   cannot be detected.
 - There is no forward secrecy within an epoch, only post-compromise security on
@@ -120,8 +123,9 @@ broken. A quantum computer breaks X25519; ML-KEM is the newer and less studied
 of the two.
 
 Every lockbox is hybrid, so every epoch key and every keyring handed to a new
-member is. Signatures (Ed25519) and the transport handshake (TLS 1.3 with
-X25519, [§8]) are still classical; [§10] says what that exposes. The symmetric
+member is. The transport handshake prefers hybrid post-quantum `X25519MLKEM768`
+with classical `X25519` fallback for older peers ([§8], [§10]). Signatures
+(`Ed25519`) are still classical; [§10] says what that exposes. The symmetric
 parts are unchanged: 256-bit keys, which Grover's algorithm does not bring
 within reach.
 
@@ -939,8 +943,10 @@ and nothing is trusted because of who sent it.
 One connection per pair of devices carries everything, under the ALPN `mycel/2`.
 Sync sessions, contact cards, ephemeral messages, blob requests and chunk
 requests are QUIC streams on it, each labelled by a stream-kind byte. Iroh
-authenticates the remote node ID, which equals the remote `sign_pk`. The
-handshake is TLS 1.3 with X25519 ([§10]).
+authenticates the remote node ID, which equals the remote `sign_pk`. Under
+default builds (`pq-tls`), the TLS 1.3 handshake prefers hybrid post-quantum
+`X25519MLKEM768` (via `aws-lc-rs`) and falls back to classical `X25519` when an
+older peer does not support it ([§10]).
 
 - Membership gate. A responder serves a space only to its current members,
   keepers included. Requests from non-members are refused. A device that was
@@ -999,10 +1005,15 @@ A relay learns metadata:
   devices on the path.
 - When, how often and how much. Packet sizes and timing reveal activity
   patterns: a call is a steady 50 packets/s, a file is a burst.
-- Who is around. An announcement carries its origin's device key and display
-  name, the same name already shown over Bluetooth, peer-to-peer Wi-Fi and the
-  LAN. It travels 2 hops in most periods and up to 10 hops in every 8th, and
-  every device in that range receives it.
+- Who is around. An announcement from a current-build device carries only
+  its origin's device key (no display name; the wire name field is empty, while
+  direct peers learn each other's display names from direct link discovery).
+  Earlier builds' announcements still carry a signed display name, which relays
+  forward unchanged so the signature remains valid. An announcement travels 2
+  hops in most periods and up to 10 hops in every 8th, and every device in
+  that range receives it. Its sequence number is coarsened to 60 s buckets with
+  a random per-boot phase so relays cannot fingerprint sub-minute wall-clock
+  skew.
 
 ### What a malicious relay can do
 
@@ -1169,21 +1180,91 @@ patterns and drop its incoming connections on that path.
 
 ### Store-and-forward carriers
 
-Carriers hold **bundles**: already-signed, already-encrypted envelopes for a
-destination key.
+Carriers hold **bundles**: signed, padded, end-to-end sealed payloads for a
+destination key (`crates/mycel-net/src/sealed_bundle.rs`).
 
-- They learn the destination key, the source key, sizes, and when bundles were
-  created and moved.
-- They cannot read a bundle. They cannot alter one: the source signs the bundle,
-  and the envelopes inside are signed. They cannot fake delivery: receipts are
-  signed by the destination.
+```text
+payload = "MYCEL/DTN/3\0" ‖ commit ‖ postcard(Lockbox)
+commit  = BLAKE3("mycel/v2/dtn-receipt-commit", receipt_secret)   [32 B]
+Lockbox = seal_lockbox(dst.kex_pk, info, padded)
+info    = "mycel/v2/dtn-bundle" ‖ src ‖ dst ‖ commit
+padded  = postcard(Sealed) ‖ 0x00* up to {2, 8, 32, 128, 200} KiB
+Sealed  = { receipt_secret: [u8; 32], inner: Inner }
+Inner   = Data { space, ops, envelopes, want_return } | Return { body, sig }
+```
+
+- Carriers learn the outer destination key, the outer source key, the padded
+  size bucket (five fixed wire sizes from 3,232 B to 205,985 B), and when
+  bundles were created and moved. They cannot see the `SpaceId`, membership
+  ops or envelope headers. The inner variant (`Data` or `Return`) is
+  unlabelled on the wire, though a 1-ID returning receipt lands in the 2 KiB
+  bucket (3,232 B) and travels from recipient back to sender shortly after
+  delivery (identifying returns in practice), and the bucket coarsely reveals
+  op-history size.
+- Binding `src ‖ dst ‖ commit` into the HKDF `info` binds the ciphertext to the
+  signed outer endpoints and receipt commitment, preventing a carrier or third
+  party from re-signing Alice's ciphertext under its own source key or
+  swapping the receipt commitment. Opening checks that the decrypted plaintext
+  ends on a bucket boundary and that all padding bytes are zero; for
+  `MYCEL/DTN/3\0` it releases `receipt_secret` only when its commitment matches
+  the outer `commit`.
+- Bundles are sealed to `dst.kex_pk` (derived from `dst`'s identity seed),
+  because a recipient cannot know which space's reader key to try before
+  opening. Consequently, someone holding `dst`'s seed plus recorded bundles
+  can open this wrapper metadata (`SpaceId`, ops, envelope headers), while
+  message plaintexts inside envelopes remain protected by epoch and reader
+  keys ([§6]).
+- Carriers cannot alter a bundle: the source signs the outer bundle ID (a hash
+  of `src`, `dst`, and the sealed payload covering `"MYCEL/DTN/3\0" ‖ commit ‖ Lockbox`),
+  HPKE Base mode provides confidentiality and integrity with `src ‖ dst ‖ commit`
+  bound in `info`, and envelopes and ops inside carry their own signatures.
+  End-recipient application receipts (`Inner::Return`) are signed by the original
+  recipient and travel inside the same sealed, bucket-padded format.
+- Transition compatibility (until 2027-02): senders emit only `MYCEL/DTN/3\0`
+  (except legacy `MYCEL/SEALED/RX/1\0` answers to legacy `DtnPayload + WANT`
+  requests). Older builds cannot open `MYCEL/DTN/3\0` bundles or return
+  receipts: an older receiver treats the decode failure as a permanent refusal
+  and signs a legacy `dtn::Receipt` (clearing carriers right away) and catches
+  up via live sync, while an older carrier ignores `preimages` (and updated
+  receivers never sign `dtn::Receipt` for `MYCEL/DTN/3\0`) so older carriers
+  hold delivered `MYCEL/DTN/3\0` bundles until expiry. Updated receivers still
+  decode `MYCEL/DTN/2\0` and legacy unencrypted `DtnPayload` bundles as well as
+  `MYCEL/SEALED/RX/1\0` receipts. Wire `Offer` and `Summary` frames place
+  `receipt: Option<Hash32>` and `preimages: Vec<[u8; 32]>` as trailing fields so
+  older peers remain decodable during transition.
 - A destination applies a bundle only if its source is a member of the space it
-  is for.
+  is for. A bundle it refuses for good (it doesn't open, the sender isn't a
+  member, the invitation is declined) is still acknowledged and receipted, so
+  carriers drop it rather than offer it for days; only a failure of the
+  destination's own storage leaves it with carriers to offer again.
 - Abuse is limited by a 64 MiB store, 256 KiB bundles, 4 MiB per source,
   lifetimes of up to 7 days, and per-neighbour rate limits. A bundle is never
   sent back to the device that gave it.
-- Receipts are tiny and public. They reveal that D received something from S,
-  which is the same metadata the bundle already showed carriers.
+- Under the default `Gradient::Internet`, carrier summaries send only the
+  internet predictability plus predictabilities for keys a neighbour explicitly
+  named in `wants` (full and delta summaries alike), so devices do not
+  broadcast their physical encounter history to passers-by. A nearby device
+  can still query a specific key by naming it in `wants`.
+- Mesh carrier-clearing acknowledgements use hash preimages for `MYCEL/DTN/3\0`:
+  when accepting or terminally rejecting a bundle, `dst` releases the
+  sealed 32-byte `receipt_secret` (`preimages`) in summaries rather than
+  signing a public receipt. Any carrier checks
+  `BLAKE3("mycel/v2/dtn-receipt-commit", preimage) == commit` against the outer
+  `commit` carried in the bundle payload and offers, and drops held or partial
+  copies whose commitment matches. Because the sender chose `receipt_secret` and
+  `dst` publishes only an unsigned 32-byte hash preimage, carriers and passive
+  observers collect no third-party cryptographic signature proving `dst`
+  received a bundle (a carrier cannot fake a match because preimage resistance
+  protects `commit`, though the source itself also knows `receipt_secret`).
+- Carriers separate `preimages` into a matched tier (entered only when clearing
+  a bundle this carrier held, originated, or delivered locally) and a bounded
+  unmatched tier (per-neighbour FIFO plus global cap), so an attacker flooding
+  bogus preimages or unauthenticated offers cannot evict matched
+  acknowledgements or suppress delivery clearing.
+- For legacy `MYCEL/DTN/2\0` and unsealed `DtnPayload` bundles during
+  transition, `dtn::Receipt { id, dst, sig }` still spreads in summaries:
+  carriers keep the first signed receipt learned for an id, replacing it only
+  if the held bundle proves another `dst` or the carrier itself is that `dst`.
 
 ## 8d. Resource limits
 
@@ -1355,7 +1436,7 @@ Vulnerabilities always fail. So do unmaintained and unsound crates, unless
 date. `.cargo/audit.toml` mirrors the list for
 `cargo audit --deny unsound --deny unmaintained`.
 
-As of 2026-11-17 `deny.toml` accepts the following, each on one platform or at
+As of 2026-12-11 `deny.toml` accepts the following, each on one platform or at
 build time only:
 
 - RUSTSEC-2024-0429, unsound `glib::VariantStrIter` in glib 0.18, which comes
@@ -1369,6 +1450,11 @@ build time only:
 - RUSTSEC-2026-0543, `chrono` "unmaintained": on Windows only, where it comes
   with `wmi`, which Iroh's network monitor uses. Neither has a release without
   it, and nothing in this repository uses it.
+- RUSTSEC-2026-0574 to 0582, unsound types in `heapless` 0.7 (`IndexMap`,
+  `Deque`, `Spsc`, `SortedLinkedList`, the pool's Treiber stack, and drops
+  during unwinding). It comes with `postcard` 1.2.0, the latest release,
+  through the default features `iroh-relay` turns on. `postcard` uses it only
+  for its `heapless::Vec` output, which neither Mycel nor Iroh calls.
 
 The lockfile is past these advisories, with no vendored code changed:
 
@@ -1384,6 +1470,17 @@ The lockfile is past these advisories, with no vendored code changed:
 - `rustix` 1.1.6, for RUSTSEC-2026-0486: unsound extended-attribute reads into
   an empty buffer.
 - `async-executor` 1.14.1: its authors withdrew 1.14.0.
+- `curve25519-dalek` 5.1.0, for RUSTSEC-2026-0620: wrong scalar
+  multiplication results in the AVX-512 backend.
+- `serde_json` 1.0.157, for RUSTSEC-2026-0649/0650/0659: skipped validation
+  of `RawValue`, stack overflow on deeply nested input, and non-UTF-8 error
+  text.
+- `url` 2.5.9, for RUSTSEC-2026-0592: stack overflow in `Url::origin()` on
+  nested `blob:` URLs.
+- `cookie` 0.18.4, for RUSTSEC-2026-0594: repeated private-cookie nonces after
+  `fork()` (Tauri's webview stack).
+- `wasmi` 2.0.5, `serde` 1.0.230 and `pin-project-lite` 0.2.19: their authors
+  withdrew the earlier versions.
 
 ## 9b. Hardening
 
@@ -1467,26 +1564,40 @@ Signatures are Ed25519: someone with a quantum computer could forge membership
 ops, envelopes and cards from then on. A forgery needs the quantum computer at
 the time of the attack, not later.
 
-The transport handshake is X25519 only: recorded traffic could be decrypted
-later. That exposes what [§8b] lists as metadata, and the envelopes and
-lockboxes inside, which are encrypted again under epoch keys and hybrid
-lockboxes.
+Under the default `pq-tls` feature (`crates/mycel-net/src/tls.rs`, building Iroh
+with `tls-aws-lc-rs`), `endpoint_builder()` configures both peer QUIC TLS 1.3
+handshakes and Iroh's relay, pkarr, and net-report/QAD clients to prefer hybrid
+post-quantum `X25519MLKEM768` while keeping classical groups (`X25519`,
+`SECP256R1`, `SECP384R1`) so connections with older builds or HTTPS servers
+without ML-KEM keep working (DNS lookups themselves are unencrypted UDP).
+Between upgraded peers—even when packets pass through a relay—this protects
+live sync exchanges (including signed unencrypted membership ops inside
+`mycel/2`) against harvest-now-decrypt-later attacks; TLS 1.3 authenticates the
+negotiated key exchange so an active attacker cannot silently downgrade two
+upgraded peers. Older peers that only offer `X25519`, builds compiled with
+`--no-default-features` (`ring` instead of `aws-lc-rs`), and HTTPS servers that
+do not offer ML-KEM fall back to classical TLS 1.3. The opt-in wake HTTPS client
+(`crates/mycel-native/src/wake.rs`) also uses `transport_crypto()` when
+`pq-tls` is enabled.
 
-A hybrid handshake exists in the stack Mycel builds on but is not used. The
-rustls version in the lockfile offers X25519MLKEM768 only with its `aws-lc-rs`
-provider, Iroh takes that provider behind its `tls-aws-lc-rs` feature
-(`Builder::crypto_provider`), and noq has a test for such a handshake. Mycel
-builds Iroh with `ring`, which has no ML-KEM, and switching means building
-AWS-LC (C and assembly) for every platform.
-
-ML-KEM-768 and its Rust implementation (`ml-kem`) are also much younger than
-X25519. The hybrid is there so that a flaw in them costs nothing today.
+Both ML-KEM-768 lockboxes (`ml-kem` inside X-Wing) and TLS 1.3 handshakes
+(`aws-lc-rs` `X25519MLKEM768`) pair ML-KEM-768 with classical `X25519`, so a
+flaw in either component alone does not break secrecy today.
 
 ### Metadata
 
 Keepers see membership keys, authors, sizes and timing. Mesh relays and gateways
-see who talks to whom, sizes and timing ([§8b], [§8c]). Transport encryption
-does not hide IP addresses or local discovery names, and there is no anonymity.
+see who talks to whom, sizes and timing ([§8b], [§8c]). Store-and-forward
+carriers see bundle outer endpoints, timing and padded bucket size, and nearby
+devices can query a named key's delivery predictability via summary `wants`
+([§8c]). When no relay server is connected, client mode ([`mesh/relay.rs`])
+publishes chosen relay keys (picked from contacts, chat members and keepers) in
+the device's public reachability record. Opting into the wake service shares the
+device's push token, public key and approved sender allowlist with that
+operator ([services/wake/README.md](../services/wake/README.md)). Transport
+encryption does not hide IP addresses or local discovery names, and there is no
+anonymity. See [PRIVACY_ROUTING.md](PRIVACY_ROUTING.md) for the planned
+follow-on designs.
 
 `NeedInvite` as opposed to `Denied` reveals whether a node holds a space whose
 256-bit ID the asker already knows. mDNS and the card protocol reveal device
@@ -1500,9 +1611,25 @@ if it is lost.
 
 ### Keys at rest
 
-- iOS keeps the device key in the Keychain. The other platforms keep
-  `identity.key` as a file: owner-only on Unix; on Windows, under the user
-  profile's permissions.
+- iOS keeps the device key in a device-only Keychain item. The native Android
+  app encrypts its device seed under a per-profile Android Keystore key. The
+  signed Mac app can use the Data Protection Keychain when provisioned for its
+  access group. Linux can move the identity into the signed-in user’s Secret
+  Service keyring. Profiles using file storage rely on owner-only permissions
+  on Unix or the user profile’s permissions on Windows.
+- The portable backup contains the identity, history and included attachment
+  files. Possessing the backup and its separate recovery key permits acting as
+  that device. Close the old installation before using a restored copy. Link
+  another device to give it separately revocable keys.
+- Opting into the wake service shares the device’s push token, public device
+  ID, approved senders and wake timing with the operator. A contact can trigger
+  a sync hint. Incoming-call data is sealed for the intended device. See the
+  [wake protocol and retention](../services/wake/README.md).
+- Consenting carriers retain bounded, expiring ciphertext. A readable delivery
+  receipt binds the receiving device to the original message. A keeper or
+  courier cannot produce a recipient’s signed receipt. Revoking a linked
+  device changes future access when membership and key updates converge.
+  Previously decrypted content remains available to its holder.
 - Downloaded attachments are plaintext in the app's files folder.
 - Reader keys and opened epoch keys are in the database, sealed under a key
   derived from the device key ([§6]). The rest of the database is not encrypted:

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { isMobile } from "@mycel/sdk";
+import { isMobile, isTauri } from "@mycel/sdk";
+import { invoke } from "@tauri-apps/api/core";
 import { useProfile } from "@mycel/sdk/react";
 import { Glyph } from "../icons.tsx";
 import { applyTheme, readTheme, type ThemeChoice } from "../theme.ts";
@@ -23,6 +24,8 @@ export function ProfilePanel({ notifications }: { notifications?: NotificationsS
 
   if (!profile) return loadError ? <p className="p-error">{errorText(loadError)}</p> : null;
 
+  const compact = profile.compactCode ?? profile.contactCode;
+
   const save = async () => {
     const name = editing?.trim();
     if (!name || name === profile.name) return setEditing(null);
@@ -37,7 +40,7 @@ export function ProfilePanel({ notifications }: { notifications?: NotificationsS
 
   const copy = async (which: "short" | "full") => {
     try {
-      await navigator.clipboard.writeText(which === "full" ? (profile.contactCodeFull ?? profile.contactCode) : profile.contactCode);
+      await navigator.clipboard.writeText(which === "full" ? (profile.contactCodeFull ?? profile.contactCode) : compact);
     } catch {
       // Clipboard API unavailable: fall back to selecting the text.
       const el = document.getElementById("contact-code");
@@ -95,10 +98,10 @@ export function ProfilePanel({ notifications }: { notifications?: NotificationsS
           Share it so people can add you. Show the QR code to someone in the room, or send the text another way.
         </p>
         <div className="p-qr">
-          <Qr value={profile.contactCode} label={`QR code for ${profile.name}'s contact code`} />
+          <Qr value={compact} label={`QR code for ${profile.name}'s contact code`} />
         </div>
         <div className="p-code">
-          <code id="contact-code">{profile.contactCode}</code>
+          <code id="contact-code">{compact}</code>
           <button
             className={`h-btn h-btn-quiet${copied === "short" ? " is-done" : ""}`}
             onClick={() => void copy("short")}
@@ -126,6 +129,8 @@ export function ProfilePanel({ notifications }: { notifications?: NotificationsS
         )}
       </section>
 
+      {isTauri() && <HandoverCard />}
+
       {notifications?.native && <NotificationsCard notifications={notifications} />}
 
       <section className="p-card">
@@ -139,6 +144,34 @@ export function ProfilePanel({ notifications }: { notifications?: NotificationsS
         </div>
       </section>
     </div>
+  );
+}
+
+function HandoverCard() {
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  const exportBackup = async () => {
+    setBusy(true);
+    setStatus("");
+    try {
+      if (await invoke<boolean>("export_native_handover")) {
+        setStatus("Backup saved. Close this client, then open Backup and recovery in native Mycel and choose Restore.");
+      }
+    } catch (error) {
+      setStatus(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="p-card">
+      <h4>Move to native Mycel</h4>
+      <p className="p-help">Keep your identity, chats and available files. Save an encrypted backup and keep its recovery key separately.</p>
+      <button className="h-btn h-btn-quiet" disabled={busy} onClick={() => void exportBackup()}>
+        {busy ? "Exporting…" : "Export encrypted backup"}
+      </button>
+      {status && <p className="p-help" role="status">{status}</p>}
+    </section>
   );
 }
 

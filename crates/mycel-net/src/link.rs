@@ -722,6 +722,7 @@ struct Packet {
 #[derive(Default)]
 struct MemNetInner {
     inboxes: HashMap<SignPk, mpsc::Sender<Packet>>,
+    names: HashMap<SignPk, String>,
     started: Vec<(SignPk, mpsc::UnboundedSender<LinkEvent>)>,
 }
 
@@ -840,9 +841,10 @@ impl MemNet {
         self.down.store(false, Ordering::SeqCst);
         let inner = self.inner.lock();
         for (pk, _) in &inner.started {
+            let name = inner.names.get(pk).cloned();
             for (other, tx) in &inner.started {
                 if other != pk {
-                    let _ = tx.send(LinkEvent::Found { peer: *pk, addr: self.addr_of(pk), name: None });
+                    let _ = tx.send(LinkEvent::Found { peer: *pk, addr: self.addr_of(pk), name: name.clone() });
                 }
             }
         }
@@ -890,12 +892,28 @@ impl Link for MemLink {
 
     fn start(&self, events: mpsc::UnboundedSender<LinkEvent>) -> Result<()> {
         let mut inner = self.net.inner.lock();
+        let my_name = inner.names.get(&self.me).cloned();
         for (pk, tx) in &inner.started {
-            let _ = events.send(LinkEvent::Found { peer: *pk, addr: self.net.addr_of(pk), name: None });
-            let _ = tx.send(LinkEvent::Found { peer: self.me, addr: self.net.addr_of(&self.me), name: None });
+            let peer_name = inner.names.get(pk).cloned();
+            let _ = events.send(LinkEvent::Found { peer: *pk, addr: self.net.addr_of(pk), name: peer_name });
+            let _ =
+                tx.send(LinkEvent::Found { peer: self.me, addr: self.net.addr_of(&self.me), name: my_name.clone() });
         }
         inner.started.push((self.me, events));
         Ok(())
+    }
+
+    fn set_name(&self, name: &str) {
+        let name = (!name.is_empty()).then(|| name.to_string());
+        let mut inner = self.net.inner.lock();
+        match name {
+            Some(n) => {
+                inner.names.insert(self.me, n);
+            }
+            None => {
+                inner.names.remove(&self.me);
+            }
+        }
     }
 
     fn status(&self) -> LinkStatus {
@@ -1103,5 +1121,47 @@ mod tests {
         assert!(cost(ms(2), PathKind::PeerWifi.prior_rate()) < cost(ms(9), PathKind::Ethernet.prior_rate()));
         // labels for every medium
         assert!(PathKind::ALL.iter().all(|k| !k.label().is_empty()));
+    }
+
+    #[test]
+    fn memlink_set_name_propagates_to_found_events_on_start_and_restore() {
+        let net = MemNet::new(9, PathKind::PeerWifi);
+        let a_pk = mycel_crypto::DeviceKeys::generate().sign_pk();
+        let b_pk = mycel_crypto::DeviceKeys::generate().sign_pk();
+        let a = net.link(a_pk);
+        let b = net.link(b_pk);
+        a.set_name("Alice");
+        b.set_name("Bob");
+
+        let (a_tx, mut a_rx) = mpsc::unbounded_channel();
+        let (b_tx, mut b_rx) = mpsc::unbounded_channel();
+        a.start(a_tx).unwrap();
+        b.start(b_tx).unwrap();
+
+        match b_rx.try_recv().unwrap() {
+            LinkEvent::Found { peer, name, .. } => {
+                assert_eq!(peer, a_pk);
+                assert_eq!(name.as_deref(), Some("Alice"));
+            }
+            other => panic!("expected Found for Alice, got {other:?}"),
+        }
+        match a_rx.try_recv().unwrap() {
+            LinkEvent::Found { peer, name, .. } => {
+                assert_eq!(peer, b_pk);
+                assert_eq!(name.as_deref(), Some("Bob"));
+            }
+            other => panic!("expected Found for Bob, got {other:?}"),
+        }
+
+        net.cut();
+        while a_rx.try_recv().is_ok() {}
+        net.restore();
+        match a_rx.try_recv().unwrap() {
+            LinkEvent::Found { peer, name, .. } => {
+                assert_eq!(peer, b_pk);
+                assert_eq!(name.as_deref(), Some("Bob"));
+            }
+            other => panic!("expected Found on restore, got {other:?}"),
+        }
     }
 }
