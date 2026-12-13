@@ -42,7 +42,7 @@ Wrangler. The project uses static assets and needs no Worker runtime secrets.
 
 ```sh
 SITE_SOURCE_REF="$(git rev-parse HEAD)" node site/build.mjs
-wrangler deploy --config site/wrangler.jsonc --message "$(git rev-parse --short HEAD)"
+wrangler deploy --config site/wrangler.jsonc
 ```
 
 Cloudflare manages HTTPS for `mycel-chat.com` and serves the security headers
