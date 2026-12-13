@@ -646,7 +646,8 @@ while B is offline and then quit: B gets the messages from the keeper later.
 ### Phones in the background
 
 A suspended iPhone or iPad does not receive messages until Mycel is opened
-again. Waking it would need Apple's push service, which needs a server.
+again, unless you self-host the wake service
+([`services/wake`](../services/wake/README.md)), which asks Apple to wake it.
 Calls continue in the background.
 
 Android keeps Mycel running in the background.

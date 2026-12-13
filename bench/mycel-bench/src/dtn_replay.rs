@@ -55,6 +55,14 @@ use mycel_net::mesh::dtn::{Accepted, Answer, Bundle, Carrier, DtnConfig, Offer, 
 static ZERO: [u8; 4 << 20] = [0; 4 << 20];
 const SUMMARY_EVERY: Time = 5_000;
 
+/// Matches `mycel_net`'s crate-private sealed-bundle receipt commitment
+/// (`BLAKE3("mycel/v2/dtn-receipt-commit", secret)`). The bench's bundles are
+/// unsealed and carry `receipt: None`, so this runs only if a carrier ever
+/// advertises a preimage.
+fn receipt_commit(secret: &[u8; 32]) -> Hash32 {
+    Hash32::digest("mycel/v2/dtn-receipt-commit", secret)
+}
+
 fn key(i: usize) -> SignPk {
     let mut k = [0u8; 32];
     k[..4].copy_from_slice(&(i as u32).to_be_bytes());
@@ -320,7 +328,7 @@ impl Sim {
                     // what arrived stays with the receiver, as on the node
                     let got = (tr.have + t.saturating_sub(tr.started) * self.a.speed / 1000).min(tr.size);
                     if got > tr.have {
-                        self.nodes[tr.to].keep_partial(tr.id, tr.src, Bytes::from_static(&ZERO[..got as usize]), t);
+                        self.nodes[tr.to].keep_partial(tr.id, tr.src, None, Bytes::from_static(&ZERO[..got as usize]), t);
                     }
                 }
                 self.nodes[tr.from].transferred(key(tr.to), tr.id, tr.copies, false, t);
@@ -369,7 +377,7 @@ impl Sim {
                 let due = self.last_summary.get(&(i, j)).is_none_or(|at| t.saturating_sub(*at) >= SUMMARY_EVERY);
                 if due {
                     let s = s.get_or_insert_with(|| self.nodes[i].summary(t)).clone();
-                    self.nodes[j].on_summary(key(i), s, t, |_| true);
+                    self.nodes[j].on_summary(key(i), s, t, |_| true, receipt_commit);
                     self.last_summary.insert((i, j), t);
                 }
             }
@@ -508,6 +516,7 @@ fn main() {
                 lifetime: sim.a.ttl_ms,
                 payload: Bytes::from_static(&ZERO[..m.size.min(ZERO.len())]),
                 sig: Sig([0; 64]),
+                receipt: None,
             };
             sim.meta.insert(id, (mi, m.at));
             sim.nodes[m.src].originate(b, t).expect("originate");

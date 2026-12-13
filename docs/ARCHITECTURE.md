@@ -721,8 +721,10 @@ determinism. The UI is TypeScript.
 Packaging is host-first. One native shell holds the keys, the network and
 the runtime, and apps reach them only through the SDK.
 
-There is no push service. Waking a suspended phone needs the OS vendor's
-push service, which needs a server, and Mycel runs none.
+Mycel runs no hosted push service. An optional, self-hosted wake broker
+([`services/wake`](../services/wake/README.md)) can wake a suspended phone
+through the OS vendor's push service (APNs or FCM); without one, a suspended
+phone is unreachable until Mycel is opened again.
 
 For multiplexing and path aggregation the network layer reuses QUIC and
 Iroh, and adds a stream kind byte and a path selector. Three Iroh
@@ -811,8 +813,10 @@ today.
   ([PLATFORMS.md](PLATFORMS.md)).
 - A suspended iPhone or iPad does not receive messages until Mycel is
   opened again, or gets them later from a keeper or through
-  store-and-forward. Calls continue in the background, and Android keeps
-  running in the background.
+  store-and-forward, unless you self-host the wake service
+  ([`services/wake`](../services/wake/README.md)), which asks the OS to wake
+  it. Calls continue in the background, and Android keeps running in the
+  background.
 - Every device must run the same build. A space does not carry its own
   rules bundle: every runtime runs the chat rules built into it, and the
   wire format still changes between builds.
