@@ -93,7 +93,8 @@ function scrollSpy() {
 
 pickBuild();
 // The opening's mark: Safari gets HEVC with alpha, other browsers VP9 with
-// alpha (design/brand/mark-3d/README.md). Reduced motion keeps the poster.
+// alpha (design/brand/mark-3d/README.md). Play once and hold the last frame.
+// Reduced motion keeps the poster.
 function heroMark() {
   const video = document.querySelector('video.hero-mark');
   if (!video || navigator.connection?.saveData) return;
@@ -106,7 +107,8 @@ function heroMark() {
       video.load();
       return;
     }
-    if (!video.getAttribute('src')) video.src = safari ? video.dataset.hevc : video.dataset.webm;
+    if (video.hasAttribute('src')) return;
+    video.src = safari ? video.dataset.hevc : video.dataset.webm;
     video.play().catch(() => {});
   };
   update();

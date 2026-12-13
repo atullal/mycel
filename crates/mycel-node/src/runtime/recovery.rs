@@ -111,8 +111,9 @@ impl ActiveProfile {
         let mut header = vec![0; MAGIC.len()];
         input.read_exact(&mut header)?;
         ensure!(header == MAGIC, "unsupported Mycel backup format");
-        let mut nonce = [0; 24];
-        input.read_exact(&mut nonce)?;
+        let mut stored_nonce = Vec::with_capacity(24);
+        Read::by_ref(&mut input).take(24).read_to_end(&mut stored_nonce)?;
+        let nonce: [u8; 24] = stored_nonce.try_into().map_err(|_| anyhow!("backup nonce is incomplete"))?;
 
         let mut zip_file = tempfile_in(&self.base)?;
         let mut output = BackupReader { identity: Zeroizing::new(Vec::with_capacity(64)), archive: &mut zip_file };

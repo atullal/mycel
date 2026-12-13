@@ -2,7 +2,7 @@
 
 This folder turns the Meshy export of the Mycel mark into production assets:
 runtime models for the web, Android and Apple, rendered stills, the loader
-tumble in every format the apps and the site need, and a calmer hero loop
+tumble in every format the apps and the site need, and a short hero video
 for the website. It is for whoever wires the mark into an app or page, and
 for whoever has to regenerate it. `preview.html` shows everything playing;
 the scripts in `scripts/` rebuild it all from the source file.
@@ -113,11 +113,10 @@ pixels (`scripts/check_hevc_alpha.swift`).
 
 ### Hero (`hero/`)
 
-One full turn about the mark's own vertical axis with the tilt breathing
-between 8° and 14°, 10 s at 30 fps, 480 px: `mark-hero-480.webm` (VP9 with
-alpha, 1027 KB), `mark-hero-480.mp4` (HEVC with alpha, 1397 KB), and the
-first frame as `mark-hero-480-poster.png` (256 KB) and `.webp` (41 KB).
-The frames are in `hero/frames-480/`.
+The render in `hero/frames-480/` covers a full turn. The website clip uses the
+last 24° of that turn with a decelerating move. The clip is 1.4 seconds at
+30 fps and is delivered as `mark-hero-480.webm` (VP9 with alpha) and
+`mark-hero-480.mp4` (HEVC with alpha). The PNG and WebP posters use its first frame.
 
 ### Checks
 
@@ -143,7 +142,7 @@ frame 0 and animate opacity 1 → 0.6 → 1 over 1.6 s. For the 96 px launch
 loader the WebM (Chrome, Firefox, Edge) or HEVC (Safari) is less than half
 the sprite's weight if those bytes matter.
 
-**Web hero.** `<video muted loop autoplay playsinline>` with the poster.
+**Web hero.** Play the muted, inline video once and hold the last frame.
 Give Safari the HEVC file and every other browser the WebM; `preview.html`
 chooses in script. Under reduced motion do not play; leave the poster.
 `mark.glb` also works in three.js or `<model-viewer>` if the hero should be

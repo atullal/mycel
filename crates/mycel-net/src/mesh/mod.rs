@@ -1604,9 +1604,9 @@ impl Mesh {
 
     /// Where bundles for us go: `(source, payload)`.
     ///
-    /// Returns [`BundleAck::NoReceipt`] for `MYCEL/DTN/3\0` payloads so carriers
+    /// Returns `BundleAck::NoReceipt` for `MYCEL/DTN/3\0` payloads so carriers
     /// do not learn a receipt preimage without opening the lockbox; callers
-    /// that need DTN/3 carrier clearing should use [`Self::set_bundle_receiver`].
+    /// that need DTN/3 carrier clearing should use `Self::set_bundle_receiver`.
     pub fn set_bundle_sink(&self, tx: mpsc::UnboundedSender<(SignPk, Bytes)>) {
         self.set_bundle_receiver(Arc::new(move |peer, payload| {
             let is_v3 = payload.starts_with(crate::sealed_bundle::PREFIX3);

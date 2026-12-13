@@ -15,6 +15,7 @@ python3 -m http.server -d site/dist # http://localhost:8000
 `SITE_RELEASE_JSON=<file>` if provided and shows direct downloads for a full
 release with published checksums. Without a qualifying release it links to
 the releases page. CI reads the release list from GitHub before building.
+Set `MYCEL_NATIVE_BETA_TAG` to the exact native prerelease to offer it.
 
 | File | What it is |
 |---|---|
@@ -24,7 +25,7 @@ the releases page. CI reads the release list from GitHub before building.
 | `globe.js`, `coastlines.json` | the turning globe in “Three ways a message reaches someone” |
 | `features/index.md` | the features page, if present: `headline`, `description`, `lede` and `note` front matter; each `##` is a group, each `###` a feature, and a `::art <name>` line puts that group's panel from `art.mjs` above its features |
 | `papers/<slug>.md` | white papers, if present, with `title`, `description`, `lede`, `summary`, `updated`, `based` and `order` front matter; `>` lines are callouts, tables work, a line with only `![alt](src "caption")` is a figure, and `::figure <name> "caption"` draws a diagram from `art.mjs` |
-| `assets/mark/` (built) | copied by `build.mjs` from `design/brand/mark-3d/`: the opening's hero loop (`mark-hero-480.webm`, VP9 with alpha; `.mp4`, HEVC with alpha for Safari, chosen in `site.js`; poster `.webp`, all that shows under reduced motion) and the 256 and 512 stills for the features head |
+| `assets/mark/` (built) | copied by `build.mjs` from `design/brand/mark-3d/`: the opening's video plays once and holds its last frame (`mark-hero-480.webm`, VP9 with alpha; `.mp4`, HEVC with alpha for Safari, chosen in `site.js`). The WebP poster is shown under reduced motion. The features page uses the 256 and 512 stills. |
 | `art.mjs` | the features page panels, built from the apps' own elements, and the white paper diagrams, as inline HTML and SVG in token colours; used at build time only |
 | `invite/` | the page an invite link opens |
 | `site.js` | offers the build for the visitor's system, opens the phone menu and runs the globe |
@@ -43,6 +44,7 @@ Wrangler. The project uses static assets and needs no Worker runtime secrets.
 mycel_releases="$(mktemp)"
 gh api 'repos/atullal/mycel/releases?per_page=30' > "$mycel_releases"
 SITE_RELEASE_JSON="$mycel_releases" SITE_SOURCE_REF="$(git rev-parse HEAD)" \
+  MYCEL_NATIVE_BETA_TAG="$(gh variable get MYCEL_NATIVE_BETA_TAG --repo atullal/mycel)" \
   MYCEL_WEB_ANALYTICS_TOKEN="$(gh variable get MYCEL_WEB_ANALYTICS_TOKEN --repo atullal/mycel)" \
   node site/build.mjs
 wrangler deploy --config site/wrangler.jsonc

@@ -64,15 +64,8 @@ EOF
 done
 
 # --- hero -------------------------------------------------------------------
-# 300 frames, 10 s, 30 fps, 480 px.
 if [[ -n ${SKIP_HERO:-} ]]; then exit 0; fi
-h=hero; s=480
-ffmpeg -v error -y -framerate 30 -i "$h/frames-$s/f%03d.png" -c:v libvpx-vp9 -pix_fmt yuva420p \
-  -crf 34 -b:v 0 -row-mt 1 -auto-alt-ref 0 -deadline good -cpu-used 1 -an "$h/mark-hero-$s.webm"
-ffmpeg -v error -y -framerate 30 -i "$h/frames-$s/f%03d.png" -c:v hevc_videotoolbox -allow_sw 1 \
-  -pix_fmt bgra -alpha_quality 0.7 -q:v 35 -tag:v hvc1 -movflags +faststart -an "$h/mark-hero-$s.mp4"
-cp "$h/frames-$s/f000.png" "$h/mark-hero-$s-poster.png"
-cwebp -quiet -q 92 -alpha_q 100 -m 6 -exact "$h/mark-hero-$s-poster.png" -o "$h/mark-hero-$s-poster.webp"
+zsh scripts/package-hero.sh
 
 echo "packaged:"
 ls -l stills loader hero | grep -v frames

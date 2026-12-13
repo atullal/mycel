@@ -63,9 +63,12 @@ if (!/^(main|[0-9a-f]{40})$/.test(sourceRef)) throw new Error('SITE_SOURCE_REF m
 const sourceTree = `${repoUrl}/tree/${sourceRef}`;
 const sourceFile = `${repoUrl}/blob/${sourceRef}`;
 const siteUrl = 'https://mycel-chat.com/';
+const nativeBetaTag = process.env.MYCEL_NATIVE_BETA_TAG || '';
+if (nativeBetaTag && !/^native-beta-[0-9][0-9.-]*$/.test(nativeBetaTag)) throw new Error('Invalid native beta tag');
 const analyticsToken = process.env.MYCEL_WEB_ANALYTICS_TOKEN || '';
 if (analyticsToken && !/^[0-9a-f]{32}$/.test(analyticsToken)) throw new Error('Invalid Cloudflare Web Analytics site token');
 const analyticsScript = 'https://static.cloudflareinsights.com/beacon.min.js';
+const analyticsEndpoint = 'https://cloudflareinsights.com/cdn-cgi/rum';
 const socialImagePath = 'assets/screens/mac-group-light.png';
 const socialImage = new URL(socialImagePath, siteUrl).href;
 const siteDescription = 'Mycel is an open-source, end-to-end encrypted messenger. Chat over local Wi-Fi, Bluetooth on supported Apple devices, or the internet without a phone number.';
@@ -108,6 +111,11 @@ const SYSTEMS = [
     files: [[/_android\.apk$/, 'APK']],
   },
 ];
+const NATIVE_SYSTEMS = [
+  { id: 'mac', name: 'macOS', needs: 'macOS 14 or later', files: [[/^mycel-native[-_].*\.dmg$/, 'Disk image']] },
+  { id: 'linux', name: 'Linux', needs: 'Ubuntu 24.04, x86-64', files: [[/^mycel-native[-_].*\.deb$/, '.deb']] },
+  { id: 'android', name: 'Android', needs: 'Android 8 or later, arm64', files: [[/^mycel-native[-_].*\.apk$/, 'APK']] },
+];
 
 const esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -122,12 +130,13 @@ async function availableReleases() {
 }
 
 /** The builds in a release, by system. */
-function buildsIn(release) {
+function buildsIn(release, systems) {
   const found = [];
-  for (const system of SYSTEMS) {
+  for (const system of systems) {
     const files = [];
     for (const [pattern, label] of system.files) {
-      const asset = release?.assets?.find((a) => !a.name.startsWith('mycel-native') && pattern.test(a.name) && isReleaseAsset(a));
+      const asset = release?.assets?.find((a) =>
+        a.name.startsWith('mycel-native') === (systems === NATIVE_SYSTEMS) && pattern.test(a.name) && isReleaseAsset(a));
       if (asset) files.push({ label, url: asset.browser_download_url, size: asset.size });
     }
     if (files.length) found.push({ ...system, files });
@@ -164,7 +173,7 @@ const dateOf = (release) =>
 function heroDownload(builds, version) {
   if (!builds.length) {
     return `<div class="actions">
-      <a class="button" href="${repoUrl}/releases">See the releases</a>
+      <a class="button" href="#download">Check app availability</a>
       <a class="all-platforms" href="${sourceFile}/apps/README.md">Build from source</a>
     </div>
     <p class="fine">Experimental preview. <a href="#status">Read what that means first.</a></p>`;
@@ -189,10 +198,10 @@ const iosRow = () => `<li class="build" data-system="ios">
       <a class="text-link" href="${sourceFile}/apps/README.md">Platform notes</a>
     </li>`;
 
-function downloads(release, builds, version, nativeReleased) {
+function downloads(release, builds, version, isNative) {
   if (!builds.length) {
     return `<div class="split-intro">
-    <h2 id="download-title" class="h-display">Download</h2>
+    <h2 id="download-title" class="h-display">App availability</h2>
     <p>The native apps shown here can be built from source. Earlier experimental builds are listed on GitHub.</p>
     <p class="intro-links"><a class="text-link" href="${repoUrl}/releases">Releases</a><a class="text-link" href="${sourceFile}/apps/README.md">Build from source</a></p>
   </div>
@@ -211,11 +220,13 @@ function downloads(release, builds, version, nativeReleased) {
     )
     .join('\n    ');
   const sums = releaseChecksums(release);
-  const native = nativeReleased ? '' : ' The native apps shown on this page aren’t in a release yet.';
+  const description = isNative
+    ? `${release.prerelease ? 'Native beta' : 'Native release'} for ${builds.map(build => build.name).join(' and ')}. Other platforms can be built from source.`
+    : 'The native apps shown on this page aren’t in a release yet.';
   return `<div class="split-intro">
     <h2 id="download-title" class="h-display">Download</h2>
-    <p>Version ${esc(version)}, ${esc(dateOf(release))}.${native}</p>
-    <p class="intro-links"><a class="text-link" href="${esc(releaseUrl(release.html_url, 'tag/') || repoUrl + '/releases')}">Release notes</a><a class="text-link" href="${repoUrl}/releases">Older versions</a></p>
+    <p>Version ${esc(version)}, ${esc(dateOf(release))}. ${esc(description)}</p>
+    <p class="intro-links"><a class="text-link" href="${esc(releaseUrl(release.html_url, 'tag/') || repoUrl + '/releases')}">Release notes</a><a class="text-link" href="${sourceFile}/apps/README.md">Build from source</a></p>
   </div>
   <div class="builds">
     <ul class="build-list">
@@ -237,15 +248,12 @@ async function globePoster() {
 }
 
 const releases = await availableReleases();
-const release = releases.find(r => !r.prerelease && releaseChecksums(r)) ?? null;
-const builds = buildsIn(release);
+const nativeRelease = releases.find(r => (!r.prerelease || r.tag_name === nativeBetaTag) &&
+  releaseChecksums(r) && buildsIn(r, NATIVE_SYSTEMS).length);
+const release = nativeRelease || releases.find(r => !r.prerelease && releaseChecksums(r)) || null;
+const builds = buildsIn(release, nativeRelease ? NATIVE_SYSTEMS : SYSTEMS);
 const version = versionOf(release);
-const nativeKinds = [
-  [/^mycel-native[-_].*\.apk$/i, 'Install on Android'],
-  [/^mycel-native[-_].*\.dmg$/i, 'Install on Mac'],
-  [/^mycel-native[-_].*\.deb$/i, 'Install on Linux'],
-];
-const nativeRelease = releases.find(r => !r.prerelease && releaseChecksums(r) && r.assets.some(asset => isReleaseAsset(asset) && nativeKinds.some(([pattern]) => pattern.test(asset.name))));
+const downloadLabel = builds.length ? 'Download' : 'App availability';
 
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
@@ -308,7 +316,6 @@ function nav({ root, current }) {
     featuresSource ? ['features', `${root}features/`, 'Features'] : ['features-section', `${root}#features`, 'Features'],
     papers.length && ['papers', `${root}papers/`, 'White papers'],
     ['privacy', `${root}#privacy`, 'Privacy'],
-    ['download', `${root}#download`, 'Download'],
     ['github', repoUrl, 'GitHub'],
   ].filter(Boolean);
   return `<header class="top wrap-wide">
@@ -317,7 +324,7 @@ function nav({ root, current }) {
       <nav id="site-nav" class="site-nav" aria-label="Main">
         ${links.map(([id, href, label]) => `<a href="${href}"${id === current ? ' aria-current="page"' : ''}>${label}</a>`).join('\n        ')}
       </nav>
-      <a class="pill-download" href="${root}#download">Download</a>
+      <a class="pill-download" href="${root}#download">${downloadLabel}</a>
       <button class="menu-button" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Menu">
         <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 6h16M3 11h16M3 16h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
       </button>
@@ -328,7 +335,7 @@ function nav({ root, current }) {
 function footer({ root, scripts = [] }) {
   const mycel = [
     featuresSource ? [`${root}features/`, 'Features'] : [`${root}#features`, 'Features'],
-    [`${root}#download`, 'Download'],
+    [`${root}#download`, downloadLabel],
     [`${root}#status`, 'Status'],
   ].filter(Boolean);
   const column = (title, items) =>
@@ -706,11 +713,8 @@ for (const file of ['style.css', 'site.js', 'globe.js']) await cp(join(here, fil
 await cp(join(root, 'design', 'tokens.css'), join(out, 'tokens.css'));
 const inviteDir = join(out, 'invite');
 await mkdir(inviteDir, {recursive: true});
-const verifiedDownloads = (nativeRelease?.assets || []).flatMap((asset) => {
-  const label = nativeKinds.find(([pattern]) => pattern.test(asset.name))?.[1];
-  if (!label || !isReleaseAsset(asset)) return [];
-  return [`<p><a href="${esc(asset.browser_download_url)}">${label} · ${esc(asset.name)}</a></p>`];
-});
+const verifiedDownloads = nativeRelease ? builds.map(build =>
+  `<p><a href="${esc(build.files[0].url)}">Install for ${esc(build.name)}</a></p>`) : [];
 const appleInstall = process.env.MYCEL_IOS_INSTALL_URL;
 if (appleInstall) {
   const url = new URL(appleInstall);
@@ -727,7 +731,7 @@ const bootHash = `'sha256-${createHash('sha256').update(bootScript).digest('base
 const basePolicy = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'; style-src 'self'; img-src 'self'; upgrade-insecure-requests";
 const headers = await readFile(join(here, '_headers'), 'utf8');
 await writeFile(join(out, '_headers'), fillPage(headers, {
-  PUBLIC_POLICY: `${basePolicy}; script-src 'self' ${bootHash}${analyticsToken ? ' ' + analyticsScript : ''}; media-src 'self'; connect-src 'self'`,
+  PUBLIC_POLICY: `${basePolicy}; script-src 'self' ${bootHash}${analyticsToken ? ' ' + analyticsScript : ''}; media-src 'self'; connect-src 'self'${analyticsToken ? ' ' + analyticsEndpoint : ''}`,
   INVITE_POLICY: `${basePolicy}; script-src 'self'`,
 }));
 // Android and Apple validate at the origin root, which is the site's own domain (mycel-chat.com).

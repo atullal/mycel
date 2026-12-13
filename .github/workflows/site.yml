@@ -57,6 +57,7 @@ jobs:
       - run: node site/build.mjs
         env:
           SITE_RELEASE_JSON: ${{ runner.temp }}/mycel-releases.json
+          MYCEL_NATIVE_BETA_TAG: ${{ vars.MYCEL_NATIVE_BETA_TAG }}
           MYCEL_ANDROID_CERT_SHA256: ${{ vars.MYCEL_ANDROID_CERT_SHA256 }}
           MYCEL_APPLE_APP_ID: ${{ vars.MYCEL_APPLE_APP_ID }}
           MYCEL_IOS_INSTALL_URL: ${{ vars.MYCEL_IOS_INSTALL_URL }}
