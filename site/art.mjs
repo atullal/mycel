@@ -73,11 +73,11 @@ const voice = (time = '0:14') => `<div class="voice">
   <span class="voice-time">${time}</span>
 </div>`;
 
-const fileCard = (kind, name, state, progress) => `<div class="file-card">
+const fileCard = (kind, name, state, showProgress = false) => `<div class="file-card">
   <span class="file-kind">${kind}</span>
   <div class="file-text">
     <p class="file-top"><span class="file-name">${name}</span><span class="file-state">${state}</span></p>
-    ${progress == null ? '' : `<span class="progress"><span style="width:${progress}%"></span></span>`}
+    ${showProgress ? '<span class="progress"><span></span></span>' : ''}
   </div>
 </div>`;
 
@@ -155,7 +155,7 @@ export const featureArt = {
     'files',
     `<div class="ui-col ui-thread">
   <div class="msg"><span class="bubble tide ui-photo-bubble">${photo}</span></div>
-  <div class="msg">${fileCard('PDF', 'field-notes.pdf', '31 of 48 MB', 64)}</div>
+  <div class="msg">${fileCard('PDF', 'field-notes.pdf', '31 of 48 MB', true)}</div>
 </div>
 <div class="ui-col">
   <p class="ui-title small">Shared media and files</p>

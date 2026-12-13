@@ -1,7 +1,7 @@
 # The Mycel website
 
-One static page: what Mycel is, the downloads of the newest release, and its
-status. Its colours, type and motion come from the shared design tokens
+The static Mycel website, including the homepage, features, white papers,
+website privacy and invitations. Its colours, type and motion come from the shared design tokens
 (`design/tokens.css`, copied in at build time), the same ones the native apps
 use, and it follows the brand rules in `design/DESIGN.md`. It loads nothing
 from other sites.
@@ -11,9 +11,10 @@ node site/build.mjs                 # writes site/dist
 python3 -m http.server -d site/dist # http://localhost:8000
 ```
 
-`build.mjs` has no dependencies (Node 22 or later). It asks GitHub for the
-newest release and writes the download links into the page; without network
-access the page links to the releases list instead. `SITE_RELEASE_JSON=<file>`
+`build.mjs` has no dependencies (Node 22 or later). It asks GitHub for a full
+release with published checksums before showing direct download links. When
+no release qualifies or GitHub is unavailable, it links to the releases page.
+`SITE_RELEASE_JSON=<file>`
 builds from a saved release.
 
 | File | What it is |
@@ -28,8 +29,23 @@ builds from a saved release.
 | `art.mjs` | the features page panels, built from the apps' own elements, and the white paper diagrams, as inline HTML and SVG in token colours; used at build time only |
 | `invite/` | the page an invite link opens |
 | `site.js` | offers the build for the visitor's system, opens the phone menu and runs the globe |
-| `build.mjs` | the build; `MAC_SIGNED` says whether to show how to open an unsigned Mac app |
+| `build.mjs` | page generator, release links, canonical metadata, sitemap, crawler instructions and security headers |
+| `_headers` | Cloudflare security headers and the invitation page’s cache and indexing policy |
+| `privacy/` | what the website and its host process |
+| `security.txt` | vulnerability reporting location and policy, served from `/.well-known/` |
+| `wrangler.jsonc` | production static assets and domain for Cloudflare Workers |
 
-The Site workflow (`.github/workflows/site.yml`) builds the page on pull
-requests and publishes it to GitHub Pages from `main` and when a release
-changes.
+## Production deployment
+
+Build from the commit being shipped and deploy the generated files with
+Wrangler. The project uses static assets and needs no Worker runtime secrets.
+
+```sh
+SITE_SOURCE_REF="$(git rev-parse HEAD)" node site/build.mjs
+wrangler deploy --config site/wrangler.jsonc --message "$(git rev-parse --short HEAD)"
+```
+
+Cloudflare manages HTTPS for `mycel-chat.com` and serves the security headers
+from the build. The Site workflow also maintains the legacy GitHub Pages
+address. Public pages point search engines to their canonical URLs on the
+custom domain.

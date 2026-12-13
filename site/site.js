@@ -96,7 +96,7 @@ pickBuild();
 // alpha (design/brand/mark-3d/README.md). Reduced motion keeps the poster.
 function heroMark() {
   const video = document.querySelector('video.hero-mark');
-  if (!video) return;
+  if (!video || navigator.connection?.saveData) return;
   const ua = navigator.userAgent;
   const safari = /safari/i.test(ua) && !/chrome|chromium|crios|fxios|android|edg/i.test(ua);
   const update = () => {
@@ -114,7 +114,7 @@ function heroMark() {
 }
 
 menu();
-heroMark();
+window.addEventListener('load', heroMark, { once: true });
 scrollSpy();
 const globe = document.querySelector('.globe');
 if (globe && typeof routeDemo === 'function') routeDemo(globe);

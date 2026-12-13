@@ -3,7 +3,7 @@ title: Features
 headline: Everything Mycel does, and what it doesn’t yet
 description: What Mycel does today, from chats and calls to delivery while you’re away, and what isn’t there yet.
 lede: Mycel sends messages, voice notes, files and calls from one device to another. There is no account to make and no Mycel server in the middle. This page lists what it does today and where each part stands.
-note: **Which app this page describes.** The native apps for Mac, iPhone, Android and Linux are the ones shown here. They aren’t in a release yet. The downloads on this site are preview builds of the earlier Mycel app from October 2026. Where a feature works differently in those builds, or exists only there, the line says so.
+note: **Which app this page describes.** The native apps shown here are available to build from source. GitHub also lists earlier preview builds from October 2026. Where a feature works differently in those builds, or exists only there, the line says so.
 ---
 <!-- sources: see the comments beside each claim; copy from features.md -->
 
