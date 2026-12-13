@@ -328,7 +328,13 @@ impl Sim {
                     // what arrived stays with the receiver, as on the node
                     let got = (tr.have + t.saturating_sub(tr.started) * self.a.speed / 1000).min(tr.size);
                     if got > tr.have {
-                        self.nodes[tr.to].keep_partial(tr.id, tr.src, None, Bytes::from_static(&ZERO[..got as usize]), t);
+                        self.nodes[tr.to].keep_partial(
+                            tr.id,
+                            tr.src,
+                            None,
+                            Bytes::from_static(&ZERO[..got as usize]),
+                            t,
+                        );
                     }
                 }
                 self.nodes[tr.from].transferred(key(tr.to), tr.id, tr.copies, false, t);

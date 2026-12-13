@@ -11,11 +11,10 @@ node site/build.mjs                 # writes site/dist
 python3 -m http.server -d site/dist # http://localhost:8000
 ```
 
-`build.mjs` has no dependencies (Node 22 or later). It asks GitHub for a full
-release with published checksums before showing direct download links. When
-no release qualifies or GitHub is unavailable, it links to the releases page.
-`SITE_RELEASE_JSON=<file>`
-builds from a saved release.
+`build.mjs` has no dependencies (Node 22 or later). It reads
+`SITE_RELEASE_JSON=<file>` if provided and shows direct downloads for a full
+release with published checksums. Without a qualifying release it links to
+the releases page. CI reads the release list from GitHub before building.
 
 | File | What it is |
 |---|---|
@@ -41,11 +40,18 @@ Build from the commit being shipped and deploy the generated files with
 Wrangler. The project uses static assets and needs no Worker runtime secrets.
 
 ```sh
-SITE_SOURCE_REF="$(git rev-parse HEAD)" node site/build.mjs
+mycel_releases="$(mktemp)"
+gh api 'repos/atullal/mycel/releases?per_page=30' > "$mycel_releases"
+SITE_RELEASE_JSON="$mycel_releases" SITE_SOURCE_REF="$(git rev-parse HEAD)" \
+  MYCEL_WEB_ANALYTICS_TOKEN="$(gh variable get MYCEL_WEB_ANALYTICS_TOKEN --repo atullal/mycel)" \
+  node site/build.mjs
 wrangler deploy --config site/wrangler.jsonc
 ```
 
 Cloudflare manages HTTPS for `mycel-chat.com` and serves the security headers
-from the build. The Site workflow also maintains the legacy GitHub Pages
+from the build. The Web Analytics site token is public and enables the
+cookieless beacon on public pages. The invitation page loads its own
+stylesheet and script and has no analytics beacon.
+The Site workflow also maintains the legacy GitHub Pages
 address. Public pages point search engines to their canonical URLs on the
 custom domain.

@@ -848,9 +848,6 @@ mod tests {
         let msg = b"{\"action\":\"enroll\"}";
         let sig = k.sign(WAKE_ACCOUNT_DOMAIN, &[msg]);
         assert!(k.pk().verify(WAKE_ACCOUNT_DOMAIN, &[msg], &sig).is_ok());
-        assert_eq!(
-            k.pk().verify("mycel/v1/os-wake", &[msg], &sig),
-            Err(CryptoError::BadSignature)
-        );
+        assert_eq!(k.pk().verify("mycel/v1/os-wake", &[msg], &sig), Err(CryptoError::BadSignature));
     }
 }

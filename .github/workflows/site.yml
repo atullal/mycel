@@ -48,10 +48,15 @@ jobs:
           # Nothing is installed (the build has no dependencies), and a
           # workflow that publishes shouldn't restore a cache.
           package-manager-cache: false
-      # The download links come from the newest release (site/build.mjs).
+      - name: Read published releases
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" > "$RUNNER_TEMP/mycel-releases.json" ||
+            printf '[]\n' > "$RUNNER_TEMP/mycel-releases.json"
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: node site/build.mjs
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          SITE_RELEASE_JSON: ${{ runner.temp }}/mycel-releases.json
           MYCEL_ANDROID_CERT_SHA256: ${{ vars.MYCEL_ANDROID_CERT_SHA256 }}
           MYCEL_APPLE_APP_ID: ${{ vars.MYCEL_APPLE_APP_ID }}
           MYCEL_IOS_INSTALL_URL: ${{ vars.MYCEL_IOS_INSTALL_URL }}

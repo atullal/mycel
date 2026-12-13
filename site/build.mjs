@@ -3,11 +3,8 @@
 //
 //   node site/build.mjs
 //
-// Direct downloads require a full GitHub release with published checksums.
-// GITHUB_TOKEN, if set,
-// is used for that one request; GITHUB_REPOSITORY names the repository.
-// SITE_RELEASE_JSON=<file> reads a saved release instead of asking GitHub
-// (for working on the page offline).
+// SITE_RELEASE_JSON=<file> supplies the GitHub release list. Direct downloads
+// require a full release with published checksums.
 
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -66,6 +63,9 @@ if (!/^(main|[0-9a-f]{40})$/.test(sourceRef)) throw new Error('SITE_SOURCE_REF m
 const sourceTree = `${repoUrl}/tree/${sourceRef}`;
 const sourceFile = `${repoUrl}/blob/${sourceRef}`;
 const siteUrl = 'https://mycel-chat.com/';
+const analyticsToken = process.env.MYCEL_WEB_ANALYTICS_TOKEN || '';
+if (analyticsToken && !/^[0-9a-f]{32}$/.test(analyticsToken)) throw new Error('Invalid Cloudflare Web Analytics site token');
+const analyticsScript = 'https://static.cloudflareinsights.com/beacon.min.js';
 const socialImagePath = 'assets/screens/mac-group-light.png';
 const socialImage = new URL(socialImagePath, siteUrl).href;
 const siteDescription = 'Mycel is an open-source, end-to-end encrypted messenger. Chat over local Wi-Fi, Bluetooth on supported Apple devices, or the internet without a phone number.';
@@ -115,21 +115,10 @@ const esc = (s) =>
 const megabytes = (bytes) => `${Math.max(1, Math.round(bytes / 1e6))} MB`;
 
 async function availableReleases() {
-  if (process.env.SITE_RELEASE_JSON) {
-    const saved = JSON.parse(await readFile(process.env.SITE_RELEASE_JSON, 'utf8'));
-    return Array.isArray(saved) ? saved : saved ? [saved] : [];
-  }
-  const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'mycel-site-build' };
-  if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
-  try {
-    const res = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=30`, { headers });
-    if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
-    const releases = (await res.json()).filter((r) => !r.draft);
-    return releases;
-  } catch (e) {
-    console.warn(`no release information (${e.message}): the page will link to the releases list`);
-    return [];
-  }
+  if (!process.env.SITE_RELEASE_JSON) return [];
+  const saved = JSON.parse(await readFile(process.env.SITE_RELEASE_JSON, 'utf8'));
+  const releases = Array.isArray(saved) ? saved : [saved];
+  return releases.filter(release => !release?.draft && typeof release?.tag_name === 'string');
 }
 
 /** The builds in a release, by system. */
@@ -147,7 +136,15 @@ function buildsIn(release) {
 }
 
 function isReleaseAsset(asset) {
-  return typeof asset.browser_download_url === 'string' && asset.browser_download_url.startsWith(repoUrl + '/releases/download/');
+  return releaseUrl(asset.browser_download_url, 'download/');
+}
+
+function releaseUrl(value, prefix) {
+  if (typeof value !== 'string') return null;
+  const url = URL.parse(value);
+  if (!url || url.origin !== 'https://github.com' || url.username || url.password ||
+      !url.pathname.startsWith(`/${repo}/releases/${prefix}`)) return null;
+  return url.href;
 }
 
 const releaseChecksums = (release) => release?.assets?.find((asset) => asset.name === 'SHA256SUMS' && isReleaseAsset(asset));
@@ -218,7 +215,7 @@ function downloads(release, builds, version, nativeReleased) {
   return `<div class="split-intro">
     <h2 id="download-title" class="h-display">Download</h2>
     <p>Version ${esc(version)}, ${esc(dateOf(release))}.${native}</p>
-    <p class="intro-links"><a class="text-link" href="${esc(release.html_url)}">Release notes</a><a class="text-link" href="${repoUrl}/releases">Older versions</a></p>
+    <p class="intro-links"><a class="text-link" href="${esc(releaseUrl(release.html_url, 'tag/') || repoUrl + '/releases')}">Release notes</a><a class="text-link" href="${repoUrl}/releases">Older versions</a></p>
   </div>
   <div class="builds">
     <ul class="build-list">
@@ -353,6 +350,7 @@ function footer({ root, scripts = [] }) {
   </div>
 </footer>
 ${scripts.map((src) => `<script src="${root}${src}" defer></script>\n`).join('')}<script src="${root}site.js" defer></script>
+${analyticsToken ? `<script type="module" src="${analyticsScript}" crossorigin="anonymous" referrerpolicy="no-referrer" data-cf-beacon="${esc(JSON.stringify({ token: analyticsToken }))}"></script>` : ''}
 </body>
 </html>
 `;
@@ -690,6 +688,9 @@ await writePage('privacy/index.html', fillPage(await readFile(join(here, 'privac
   NAV: nav({ root: '../', current: 'privacy-page' }),
   FOOTER: footer({ root: '../' }),
   REPO_URL: repoUrl,
+  WEB_ANALYTICS_PRIVACY: analyticsToken
+    ? '<p>Public pages use <a href="https://developers.cloudflare.com/web-analytics/data-metrics/data-origin-and-collection/">Cloudflare Web Analytics</a> to measure visits, page views and performance. It uses no cookies and does not run on the invitation page.</p>'
+    : '',
 }));
 
 const sitemap = indexablePages.map(({ url, updated }) =>
@@ -721,14 +722,13 @@ const invitePage = await readFile(join(here,'invite','index.html'), 'utf8');
 const fallback = verifiedDownloads.length ? verifiedDownloads.join('\n') :
   `<p>This release has no native installer. Keep this invitation and ask the person who sent it how to join the Mycel test.</p>`;
 await writeFile(join(inviteDir, 'index.html'), invitePage.replace(/<!-- native-install -->[\s\S]*?<!-- \/native-install -->/, fallback));
-const inviteScript = /<script>([\s\S]*?)<\/script>/.exec(invitePage)?.[1];
-const inviteStyle = /<style>([\s\S]*?)<\/style>/.exec(invitePage)?.[1];
-if (!inviteScript || !inviteStyle) throw new Error('Invite page script or stylesheet is missing');
-const cspHash = (content) => `'sha256-${createHash('sha256').update(content).digest('base64')}'`;
+for (const file of ['invite.css', 'invite.js']) await cp(join(here, 'invite', file), join(inviteDir, file));
+const bootHash = `'sha256-${createHash('sha256').update(bootScript).digest('base64')}'`;
+const basePolicy = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'; style-src 'self'; img-src 'self'; upgrade-insecure-requests";
 const headers = await readFile(join(here, '_headers'), 'utf8');
 await writeFile(join(out, '_headers'), fillPage(headers, {
-  SCRIPT_HASHES: [bootScript, inviteScript].map(cspHash).join(' '),
-  INVITE_STYLE_HASH: cspHash(inviteStyle),
+  PUBLIC_POLICY: `${basePolicy}; script-src 'self' ${bootHash}${analyticsToken ? ' ' + analyticsScript : ''}; media-src 'self'; connect-src 'self'`,
+  INVITE_POLICY: `${basePolicy}; script-src 'self'`,
 }));
 // Android and Apple validate at the origin root, which is the site's own domain (mycel-chat.com).
 const associations = join(out, '.well-known');

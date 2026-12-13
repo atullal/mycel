@@ -378,4 +378,3 @@ Devices that relay or carry your messages, and delivery devices, can see which t
 
 They are planned after linked devices.
 <!-- NATIVE_PRODUCTION_ROADMAP.md §Milestones ("Later product scope") -->
-

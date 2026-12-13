@@ -161,5 +161,3 @@ final class AppleAlerts: NSObject, UNUserNotificationCenterDelegate {
         completionHandler([.banner, .sound])
     }
 }
-
-
