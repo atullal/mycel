@@ -348,7 +348,7 @@ video.pearl { object-fit: contain; background: transparent; }
 }
 .preview { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nearby-dot { flex-shrink: 0; width: 7px; height: 7px; border-radius: var(--r-full); background: var(--tone-ochre); }
-.nearby-word { color: var(--tone-ochre); }
+.nearby-word { color: var(--ink-2); }
 .nearby-caption { display: none; }
 
 .art-group { gap: 8px; }

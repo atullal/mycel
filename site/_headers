@@ -1,5 +1,6 @@
 /*
-  Content-Security-Policy: default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'; script-src 'self' {{SCRIPT_HASHES}}; style-src 'self' {{INVITE_STYLE_HASH}}; img-src 'self'; media-src 'self'; upgrade-insecure-requests
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+  Content-Security-Policy: default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'; script-src 'self' {{SCRIPT_HASHES}}; style-src 'self' {{INVITE_STYLE_HASH}}; img-src 'self'; media-src 'self'; connect-src 'self'; upgrade-insecure-requests
   Strict-Transport-Security: max-age=31536000
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
@@ -7,7 +8,8 @@
   Permissions-Policy: camera=(), geolocation=(), microphone=(), payment=(), usb=()
 
 /invite/
-  Cache-Control: no-store
+  ! Cache-Control
+  Cache-Control: no-store, no-transform
   X-Robots-Tag: noindex, nofollow
 
 /.well-known/apple-app-site-association
