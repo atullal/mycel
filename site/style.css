@@ -209,7 +209,6 @@ video.pearl { object-fit: contain; background: transparent; }
 }
 .button:hover { background: var(--band-accent-hover); }
 .button .v {
-  color: color-mix(in srgb, var(--band-accent-ink) 70%, transparent);
   font-size: 14px;
   line-height: 20px;
   font-weight: 400;
@@ -599,7 +598,7 @@ video.pearl { object-fit: contain; background: transparent; }
 .file-button:hover { background: color-mix(in srgb, var(--accent-soft), var(--accent) 12%); }
 /* The visitor's system leads with a filled button (site.js). */
 .build.yours .file-button:first-child { background: var(--accent); color: var(--accent-ink); }
-.build.yours .file-button:first-child .size { color: color-mix(in srgb, var(--accent-ink) 75%, transparent); }
+.build.yours .file-button:first-child .size { color: inherit; }
 .build.yours .file-button:first-child:hover { background: var(--accent-hover); }
 .build-notes { display: flex; flex-direction: column; gap: 10px; padding-top: 20px; color: var(--ink-2); font-size: 14px; line-height: 21px; }
 
