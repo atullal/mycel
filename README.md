@@ -150,8 +150,10 @@ ready to be relied on.
   in CI, and Android only in an emulator.
 - Relaying between devices over the internet and lookups through the DHT have
   been tested between processes on one computer, not across real routers.
-- A suspended iPhone or iPad receives nothing until Mycel is opened again:
-  waking it would need a push server, and Mycel has none.
+- A suspended iPhone or iPad receives nothing until Mycel is opened again,
+  unless you self-host the optional wake service
+  ([`services/wake`](services/wake/README.md)), which wakes it through APNs or
+  FCM.
 
 The [changelog](CHANGELOG.md) records what each version contains and its
 known limitations.
