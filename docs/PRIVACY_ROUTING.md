@@ -1,6 +1,7 @@
 # Privacy routing and metadata minimisation roadmap
 
-Status: proposed, not implemented.
+Status: partially implemented — Phase 2 ships (2.2–2.4 implemented, 2.1
+implemented broker-side with the client still on v1); Phase 3 is proposed.
 
 This document specifies the post-Phase-1 designs for reducing metadata
 visibility across Mycel's relays, wake service, and transport connections.
@@ -16,38 +17,51 @@ and standard TLS 1.3).
 
 ## Phase 2: Independent incremental improvements (one PR each)
 
-### 2.1 Anonymous wake tokens (`services/wake/`, `crates/mycel-node/`)
+### 2.1 Anonymous wake tokens (`services/wake/`, `crates/mycel-native/`, `crates/mycel-crypto/`)
 
-Today, `services/wake/broker.py` stores each enrolled device's `sign_pk`, its
+Status: partially implemented — the broker's v2 account paths and the token
+primitives are in; the client still enrolls and wakes through v1.
+
+Today, `services/wake/broker.py` `/v1/request` and
+`crates/mycel-native/src/wake.rs` store each enrolled device's `sign_pk`, its
 platform push token, and an `allow` list of up to 2,048 approved contact
-`sign_pk`s, and every wake request reveals `(sender, recipient, time)` to the
-wake operator.
+`sign_pk`s; every wake request reveals `(sender, recipient, time)` to the wake
+operator.
 
-Design:
+The anonymous account scheme is implemented broker-side:
 
-1. Each device generates a dedicated random wake account keypair
-   (`wake_sk, wake_pk`) stored locally, unrelated to `sign_pk`, and registers
-   `(wake_pk, push_token)` with the broker.
-2. For each approved contact, the device generates a random 32-byte capability
-   token `tok` (`mycel_crypto::random::<32>()`) and sends `(tok, wake_endpoint)`
-   to that contact over its normal end-to-end encrypted `mycel/2` sync channel
-   (or sealed under the contact's `kex_pk`).
-3. Instead of `allow: [SignPk]`, the device uploads
-   `[BLAKE3("mycel/v2/wake-token", tok)]` to its `wake_pk` account, with a
-   per-token rate limit (for example, 1 wake per 30 s, burst 3). Revoking a
-   contact deletes that token hash from the broker's list.
-4. A sender wakes a contact via `POST /v1/wake` with
-   `{ "token": hex(tok), "box"?: sealed_voip_notice }` — no sender ID, no
-   recipient `sign_pk`, and no sender signature. The broker hashes `tok`, looks
-   up the matching account, enforces the per-token rate limit, and delivers the
-   OS push.
+1. `WakeAccountKey` (`crates/mycel-crypto`) is a dedicated per-broker Ed25519
+   keypair, unrelated to the device's `DeviceKeys` identity. A device registers
+   `(account_pk, push_token)` via `POST /v2/account`, signed over
+   `mycel/v2/os-wake-account`.
+2. Per-contact capability tokens are derived, not random:
+   `wake_token_derive(root, peer, generation)` (`BLAKE3` `derive_key`
+   `mycel/v2/wake-token-derive`) from a per-broker secret `root`, so a contact
+   can be re-tokened by bumping `generation`. The token travels over the normal
+   end-to-end encrypted `mycel/2` sync channel (or sealed under the contact's
+   `kex_pk`).
+3. Instead of `allow: [SignPk]`, `POST /v2/account` op `grants` replaces the
+   account's grant set with a list (≤ 2,048) of `wake_token_hash(token)` —
+   `SHA-256(len("mycel/v2/wake-token") ‖ "mycel/v2/wake-token" ‖ token)`, so the
+   Python broker verifies with stdlib `hashlib` rather than BLAKE3 — padded with
+   `wake_dummy_hash(seed, index)` decoys to a fixed bucket size. Revoking a
+   contact deletes its token hash from the list.
+4. A sender wakes a contact via `POST /v2/wake` (or `POST /v2/call` for a
+   sealed VoIP notice) with `{ "token": hex(tok), "box"?: sealed_voip_notice }`
+   — no sender ID, no recipient `sign_pk`, no sender signature. The broker
+   hashes `tok`, looks up the matching grant, enforces per-grant cooldowns
+   (30 s wakes, 8 s calls) and a per-account cap of 300 pushes/hour, and
+   delivers the OS push. It answers 202 whether or not the token matches, to
+   avoid a grant-membership oracle.
 
-This hides `sign_pk` identities from the wake operator. However, because each
-contact receives a distinct token, the operator can still link repeated wakes
-from the same unnamed contact via its token hash, can count enrolled contacts
-from the size of the token-hash list, and still sees sender IP addresses on
-`POST` (unless routed through an OHTTP relay or two-hop tunnel) and wake
-timestamps per push token.
+This hides `sign_pk` identities from the wake operator and turns revocation
+into a grant-list deletion. Remaining gaps: the native client still speaks v1,
+so no deployed client uses the v2 path yet; because each contact holds a
+distinct token, the operator can still link repeated wakes from the same
+unnamed contact via its token hash (the `wake_dummy_hash` padding exists but
+isn't wired into a client), and it still sees sender IP addresses on `POST`
+(unless routed through an OHTTP relay or two-hop tunnel) and per-token wake
+timestamps.
 
 ### 2.2 Hash-preimage DTN delivery receipts (`crates/mycel-net/src/mesh/dtn.rs`, `sealed_bundle.rs`, `receipts.rs`, `mesh/mod.rs`)
 
