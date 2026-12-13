@@ -91,32 +91,65 @@ function scrollSpy() {
   }
 }
 
-pickBuild();
-// The opening's mark: Safari gets HEVC with alpha, other browsers VP9 with
-// alpha (design/brand/mark-3d/README.md). Play once and hold the last frame.
-// Reduced motion keeps the poster.
+// Start the splash without waiting for the screenshots or analytics to load.
 function heroMark() {
-  const video = document.querySelector('video.hero-mark');
-  if (!video || navigator.connection?.saveData) return;
-  const ua = navigator.userAgent;
-  const safari = /safari/i.test(ua) && !/chrome|chromium|crios|fxios|android|edg/i.test(ua);
-  const update = () => {
+  const mark = document.querySelector('.hero-mark');
+  if (!mark) return;
+  const video = mark.querySelector('video');
+  if (motionPreference.matches || navigator.connection?.saveData) {
+    mark.classList.add('is-still');
+    return;
+  }
+
+  const showStill = () => {
+    if (mark.classList.contains('is-still')) return;
+    clearTimeout(startup);
+    document.removeEventListener('visibilitychange', start);
+    motionPreference.removeEventListener('change', onMotionChange);
+    mark.classList.add('is-still');
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+  };
+  const onMotionChange = ({ matches }) => {
+    if (matches) showStill();
+  };
+  const play = (url, next) => {
+    const fail = () => {
+      if (video.getAttribute('src') !== url) return;
+      video.onerror = null;
+      next();
+    };
+    video.onerror = fail;
+    video.src = url;
+    video.play().catch(error => {
+      if (error.name === 'NotAllowedError') showStill();
+      else fail();
+    });
+  };
+  function start() {
+    if (document.hidden) return;
+    document.removeEventListener('visibilitychange', start);
     if (motionPreference.matches) {
-      video.pause();
-      video.removeAttribute('src');
-      video.load();
+      showStill();
       return;
     }
-    if (video.hasAttribute('src')) return;
-    video.src = safari ? video.dataset.hevc : video.dataset.webm;
-    video.play().catch(() => {});
-  };
-  update();
-  motionPreference.addEventListener('change', update);
+    video.muted = true;
+    startup = setTimeout(showStill, 3500);
+    if (video.canPlayType('video/mp4')) play(video.dataset.mp4, () => play(video.dataset.webm, showStill));
+    else play(video.dataset.webm, showStill);
+  }
+
+  let startup;
+  video.addEventListener('playing', () => clearTimeout(startup), { once: true });
+  motionPreference.addEventListener('change', onMotionChange);
+  document.addEventListener('visibilitychange', start);
+  start();
 }
 
+heroMark();
+pickBuild();
 menu();
-window.addEventListener('load', heroMark, { once: true });
 scrollSpy();
 const globe = document.querySelector('.globe');
 if (globe && typeof routeDemo === 'function') routeDemo(globe);

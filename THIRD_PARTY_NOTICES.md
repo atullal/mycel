@@ -67,6 +67,9 @@ These are original to Mycel and covered by the project licence:
 
 - App icons: `apps/host/public/mycel.svg` and the PNG, ICNS and ICO renderings
   in `apps/host/src-tauri/icons/` and `apps/host/src-tauri/gen/`.
+- The website splash in `design/brand/splash/` is a cropped, retimed copy of
+  Mycel’s dark onboarding clip, generated from the Mycel mark with Seedance
+  2.5 through Higgsfield.
 - Screenshots in `docs/screenshots/`.
 - WebAssembly rules fixtures in `crates/mycel-rules/fixtures/`, built from
   `rules/` with `rules/build.sh`.

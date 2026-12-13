@@ -47,9 +47,6 @@ const out = join(here, 'dist');
 const markDir = join(root, 'design', 'brand', 'mark-3d');
 const stillExt = existsSync(join(markDir, 'stills', 'mark-512.webp')) ? 'webp' : 'png';
 const markFiles = [
-  'hero/mark-hero-480.webm',
-  'hero/mark-hero-480.mp4',
-  'hero/mark-hero-480-poster.webp',
   `stills/mark-256.${stillExt}`,
   `stills/mark-512.${stillExt}`,
 ];
@@ -757,6 +754,9 @@ await cp(join(here, 'assets'), join(out, 'assets'), { recursive: true });
 // and the stills, only the files the pages use.
 await mkdir(join(out, 'assets', 'mark'), { recursive: true });
 for (const file of markFiles) await cp(join(markDir, file), join(out, 'assets', 'mark', basename(file)));
+for (const file of ['mycel-grow.mp4', 'mycel-grow.webm', 'mycel-grow-start.webp', 'mycel-grow-end.webp']) {
+  await cp(join(root, 'design', 'brand', 'splash', file), join(out, 'assets', 'mark', file));
+}
 // GitHub Pages runs Jekyll unless told not to.
 await writeFile(join(out, '.nojekyll'), '');
 
