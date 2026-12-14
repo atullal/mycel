@@ -19,6 +19,7 @@ struct ConversationView: View {
     @State private var loadingOlder = false
     @State private var hasEarlier = false
     @State private var pageCount = 60
+    @State private var measureFirstPage = false
     @State private var status: String?
     @State private var focusMessage: String?
     @State private var scrolledFocus: String?
@@ -316,12 +317,26 @@ struct ConversationView: View {
 
     // MARK: Timeline (host MessageList)
 
+    // The first short page needs a measured height before the bottom anchor
+    // is resolved. Lazy estimates can leave the newest rows below the composer.
+    @ViewBuilder
+    private func timelineStack<Rows: View>(@ViewBuilder rows: () -> Rows) -> some View {
+        if measureFirstPage {
+            VStack(spacing: 0, content: rows)
+        } else {
+            LazyVStack(spacing: 0, content: rows)
+        }
+    }
+
     private var timeline: some View {
         ScrollViewReader { scroller in
             ScrollView {
-                LazyVStack(spacing: 0) {
+                timelineStack {
                     if hasEarlier {
-                        Button { pageCount += 60 } label: {
+                        Button {
+                            measureFirstPage = false
+                            pageCount += 60
+                        } label: {
                             if loadingOlder { MycelLoader(scale: .small) } else { Text("Show earlier messages") }
                         }
                         .buttonStyle(PillButtonStyle(kind: .quiet))
@@ -475,6 +490,11 @@ struct ConversationView: View {
             }
             let page: [LoadedMessage] = try await model.engine.call("list_messages", ["id": chat.id, "limit": count + 1])
             try Task.checkCancellation()
+            #if os(iOS)
+            // ConversationView is keyed by chat. Choose once so an incoming message
+            // never swaps the stack or resets existing rows as the thread grows.
+            if !loadedOnce { measureFirstPage = page.count <= 12 }
+            #endif
             hasEarlier = page.count > count
             apply(Array(page.suffix(count)))
             #if DEBUG
