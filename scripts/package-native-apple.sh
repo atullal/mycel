@@ -31,7 +31,12 @@ if [[ -z "${MYCEL_EXPORT_OPTIONS:-}" ]]; then
     exit
 fi
 test -f "$MYCEL_EXPORT_OPTIONS"
+export_args=(-exportArchive -archivePath "$archive" -exportOptionsPlist "$MYCEL_EXPORT_OPTIONS" -exportPath "$out/export-$kind")
 if [[ "$kind" == ios && "$mode" == standard ]]; then
+    if [[ "${MYCEL_ALLOW_PROVISIONING_UPDATES:-0}" == 1 ]]; then
+        args+=(-allowProvisioningUpdates CODE_SIGN_STYLE=Automatic "CODE_SIGN_IDENTITY=Apple Development")
+        export_args+=(-allowProvisioningUpdates)
+    fi
     if [[ -n "${MYCEL_WAKE_ENDPOINT:-}" ]]; then
         case "${MYCEL_APNS_ENVIRONMENT:-}" in
             development|production) ;;
@@ -52,7 +57,8 @@ for name in MYCEL_MOBILE_PLIST MYCEL_APNS_ENVIRONMENT MYCEL_MAC_KEYCHAIN MYCEL_M
 done
 xcodebuild "${args[@]}" -scheme "$scheme" -destination "$dest" -archivePath "$archive" archive
 python3 "$validator" "$kind" "$archive" signed
-xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$MYCEL_EXPORT_OPTIONS" -exportPath "$out/export-$kind"
+# Xcode's export copy step needs the system rsync and its Apple-specific flags.
+PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH" xcodebuild "${export_args[@]}"
 # A destination of upload has no local IPA. Validate local exports after Xcode re-signs them.
 if [[ "$(plutil -extract destination raw -o - "$MYCEL_EXPORT_OPTIONS" 2>/dev/null || true)" != upload ]]; then
     python3 "$validator" --export "$kind" "$out/export-$kind" "$MYCEL_EXPORT_OPTIONS" "$mode"
