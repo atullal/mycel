@@ -1,23 +1,37 @@
 <h2>Start a conversation</h2>
-<p>Install the <a href="../#download">same beta release</a> on both devices. Try the same Wi-Fi network first. If a link opens the browser, copy the invitation code and choose New chat → Add someone by code. Check the person’s safety code through a channel you already trust.</p>
-<h2>When a message is waiting</h2>
-<p><strong>No live connection</strong> means Mycel can’t see the other person right now. You can still send. A message can hop through several devices, or another device can hold an encrypted copy and pass it along later. Delivery depends on a route becoming available. Devices carrying messages for others don’t carry attached files. A file can arrive later, when you can reach a device that has it.</p>
-<p>To try a live connection, open Mycel on both devices, check local network permissions and see whether either device is set to <strong>Local only</strong>. Keep your chat and profile in place while testing.</p>
-<h2 id="link-devices">Link devices that already have chats</h2>
-<p>Each device keeps its own identity and existing chats. You can link them without restoring a backup or clearing either profile.</p>
-<p>Open <strong>Settings → Linked devices</strong> on both devices. On iPhone and Android, you can also tap your avatar in Chats and choose <strong>Linked devices</strong> from the You menu.</p>
 <ol>
-  <li>On the first device, start a new link. Choose any groups you want to share from the ones you manage and create a linking code.</li>
-  <li>Enter or scan that code on the second device. Check the device name and groups, accept the offer, then return the response code to the first device.</li>
-  <li>Check the second device’s details on the first device and approve the link. Enter the final code on the second device to finish. If the ten-minute invitation expires, start again.</li>
+  <li>Install the <a href="../#download">same beta release</a> on both devices. For a first chat, connect both to the same Wi-Fi network.</li>
+  <li>On one device, open <strong>Your code</strong>. On the other, choose <strong>New chat → Add someone by code</strong>. Scan the QR code or paste the invitation code. If an invitation opens in your browser, copy the code from that page.</li>
+  <li>Check who you’re adding. Compare the safety code in the chat with the other person’s code in person or over a channel you already trust.</li>
 </ol>
-<p>The second device can now receive the selected groups’ available history. Private chats and notes stay where you created them.</p>
-<p>To continue a one-to-one conversation on more devices, open the chat details and choose <strong>Share with my other devices</strong>. Both people choose which devices to include and approve a new shared chat. Earlier messages stay in the original conversation.</p>
-<h2>Move or recover a profile</h2>
-<p>In Settings, choose Backup and recovery. Save an encrypted backup and keep the recovery key separately. Restore on the new device and confirm the same identity and conversation history before removing the old installation. Stop if an update unexpectedly asks you to create a new identity. Do not clear app storage.</p>
+
+<h2>When a message is waiting</h2>
+<p>You can still send a message if the other person is offline. Other Mycel devices can pass it along over several hops or hold an encrypted copy until a route opens. Your message shows as <strong>Delivered</strong> when confirmation comes back from the recipient’s device.</p>
+<p>If a message is still waiting, open Mycel on both devices and check that each allows local network access. Guest Wi-Fi networks sometimes block connections between devices. If you’re far apart, check whether either device is set to <strong>Local only</strong>.</p>
+<p>Attachments travel separately. A file can arrive later, when your device can reach one that has a copy.</p>
+
+<h2 id="link-devices">Link devices that already have chats</h2>
+<p>Linking lets you share groups while keeping both profiles. You don’t need to clear a device or restore a backup. Only link devices you control.</p>
+<p>Open <strong>Settings → Linked devices</strong> on both devices. On iPhone and Android you can also open <strong>Linked devices</strong> from your avatar in Chats.</p>
+<ol>
+  <li><strong>First device</strong> — Start a new link. Choose any groups you want to share from the ones you manage, then create the invitation code.</li>
+  <li><strong>Second device</strong> — Scan or paste the invitation. Check the device name and groups, then accept. Mycel shows a response code.</li>
+  <li><strong>First device</strong> — Enter the response code. Check the second device’s details and approve the link. Mycel shows a final code.</li>
+  <li><strong>Second device</strong> — Enter the final code to finish linking. If the invitation has expired, start again. Each invitation lasts ten minutes.</li>
+</ol>
+<p>The second device can now receive the selected groups’ available history. Existing private conversations stay on their original devices. To share future messages, open the one-to-one chat details and choose <strong>Share with my other devices</strong>. Both people choose which devices to include and approve a new shared chat.</p>
+<p>The December Mac beta may hide the response or final code field. If you can’t complete a link, leave both profiles in place. Reinstalling can put your chat history at risk.</p>
+
+<h2 id="recovery">Move or recover a profile</h2>
+<p>Replacing a device? Open <strong>Settings → Backup and recovery</strong> on the original device. Save an encrypted backup and keep the recovery key separately. You’ll need both to restore your profile.</p>
+<p>Restore the backup on the new device. Check your identity and conversation history before removing the old installation. If an update unexpectedly asks you to create a new identity, stop and leave your app data intact.</p>
+
 <h2 id="safety">Block a sender or report abuse</h2>
-<p>Choose Block on a message request or open the contact’s details and choose Block. Review blocked people under Settings → Privacy. Ask a group administrator to remove an abusive member. For immediate danger, contact local emergency services.</p>
-<p>{{SAFETY_CONTACT}}. The app does not attach your messages or contact list. In a private report, describe the concern and the platform you use. Do not forward illegal material, private chats, keys or invite links. Never put a report in a public issue.</p>
+<p>Choose <strong>Block</strong> on a message request or in the contact’s details. To review blocked contacts, open <strong>Blocked people</strong> in Settings. Blocking someone doesn’t remove them from shared groups. Ask a group admin to remove an abusive member. If you’re in immediate danger, contact local emergency services.</p>
+<p>{{SAFETY_CONTACT}}.</p>
+<p>Only share the details of a report through a private channel. Describe what happened and which platform you use. Mycel doesn’t attach your messages or contact list. Never post a report publicly or send private conversations, invitation links, keys or illegal material.</p>
+
 <h2>Get technical help</h2>
-<p>For an ordinary bug, <a href="{{REPO_URL}}/issues/new?template=bug_report.yml">open a public GitHub issue</a> with your platform, version and steps to reproduce using test data. Remove names, message contents, codes and addresses. Report potential vulnerabilities through <a href="{{REPO_URL}}/security/advisories/new">GitHub’s private vulnerability form</a>.</p>
-<p>Read <a href="../app-privacy/">App privacy</a> and the <a href="../terms/">Terms of use</a>.</p>
+<p>For a software bug, <a href="{{REPO_URL}}/issues/new?template=bug_report.yml">open a public GitHub issue</a>. Include your device type, operating system, Mycel version and steps to reproduce the issue with test data. Leave out names, addresses, messages and codes.</p>
+<p>For a possible security vulnerability, use <a href="{{REPO_URL}}/security/advisories/new">GitHub’s private vulnerability form</a>.</p>
+<p><a href="../app-privacy/">App privacy</a> · <a href="../terms/">Terms of use</a></p>

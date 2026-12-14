@@ -18,6 +18,8 @@ function pickBuild() {
   let system = visitorSystem();
   if (!offers.some(el => el.dataset.system === system)) system = 'choose';
   for (const el of offers) el.hidden = el.dataset.system !== system;
+  const platforms = document.querySelector('.hero .all-platforms');
+  if (platforms) platforms.hidden = system === 'choose';
   // In the download list, the visitor's row leads with a filled button.
   document.querySelector(`.build[data-system="${system}"]`)?.classList.add('yours');
 }
@@ -32,6 +34,12 @@ function menu() {
   };
   button.addEventListener('click', () => set(button.getAttribute('aria-expanded') !== 'true'));
   nav.addEventListener('click', e => { if (e.target.closest('a')) set(false); });
+  const header = button.closest('header');
+  const dismiss = e => {
+    if (nav.classList.contains('open') && !header.contains(e.target)) set(false);
+  };
+  document.addEventListener('pointerdown', dismiss);
+  document.addEventListener('focusin', dismiss);
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && nav.classList.contains('open')) { set(false); button.focus(); }
   });

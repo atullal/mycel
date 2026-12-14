@@ -16,14 +16,28 @@ python3 -m http.server -d site/dist # http://localhost:8000
 release with published checksums. Without a qualifying release it links to
 the releases page. CI reads the release list from GitHub before building.
 Set `MYCEL_NATIVE_BETA_TAG` to the exact native prerelease to offer it.
+To preview the public downloads locally, use the same release data as the site.
+The example tag below identifies the December 2026 beta.
+
+```sh
+mycel_releases="$(mktemp)"
+gh api 'repos/atullal/mycel/releases?per_page=30' > "$mycel_releases"
+export SITE_RELEASE_JSON="$mycel_releases" MYCEL_NATIVE_BETA_TAG=native-beta-2026-12-12.2
+node site/build.mjs && node site/check-release.mjs
+python3 -m http.server --bind 127.0.0.1 --directory site/dist 8000
+```
+
+Before changing the release tag, review the download guidance, nearby name
+sharing, delivery defaults, device linking and personal notes on the home,
+features, support and app privacy pages against the new binaries.
 
 | File | What it is |
 |---|---|
 | `index.html` | the home page, with `{{PLACEHOLDERS}}` that `build.mjs` fills (`{{HEAD}}`, `{{NAV}}` and `{{FOOTER}}` are shared with every page) |
 | `style.css` | the layout; colours and type come from `design/tokens.css` |
 | `assets/` | web copies of the lockups (`design/brand/`, with the 3D mark still trimmed to 160 px), the icons, the globe drawing and the native-app screenshots (`screens/<platform>-<view>-{light,dark}.png`) |
-| `globe.js`, `coastlines.json` | the turning globe in “Three ways a message reaches someone” |
-| `features/index.md` | the features page, if present: `headline`, `description`, `lede` and `note` front matter; each `##` is a group, each `###` a feature, and a `::art <name>` line puts that group's panel from `art.mjs` above its features |
+| `globe.js`, `coastlines.json` | the turning globe in “How messages travel” |
+| `features/index.md` | the features page, if present: `headline`, `description`, `lede` and `note` front matter; each `##` is a group (append `{#previous-id}` to keep a link stable), each `###` a feature, and a `::art <name>` line puts that group's panel from `art.mjs` above its features |
 | `papers/<slug>.md` | white papers, if present, with `title`, `description`, `lede`, `summary`, `updated`, `based` and `order` front matter; `>` lines are callouts, tables work, a line with only `![alt](src "caption")` is a figure, and `::figure <name> "caption"` draws a diagram from `art.mjs` |
 | `assets/mark/` (built) | The opening uses the Mycel grow-in splash from `design/brand/splash/`. It plays once and holds its last frame. Reduced motion, data saving and playback failure use a still. The features page uses the 256 and 512 stills from `design/brand/mark-3d/`. |
 | `art.mjs` | the features page panels, built from the apps' own elements, and the white paper diagrams, as inline HTML and SVG in token colours; used at build time only |

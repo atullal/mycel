@@ -5,6 +5,25 @@ import { readFile } from 'node:fs/promises';
 const read = path => readFile(new URL(`./dist/${path}`, import.meta.url), 'utf8');
 const home = await read('index.html');
 const invite = await read('invite/index.html');
+// The navigation must keep a route to downloads even without release metadata.
+assert.match(home, /<a class="pill-download" href="#download">Download<\/a>/);
+assert.match(home, /<section id="download"/);
+assert.doesNotMatch(home, /Check app availability|href="undefined"/);
+const installers = [...home.matchAll(/<a class="file-button" href="([^"]+)"/g)].map(m => m[1]);
+const offers = [...home.matchAll(/<a class="button" data-system="(mac|linux|android|windows)" href="([^"]+)"/g)];
+for (const [, system, url] of offers) {
+  assert.ok(installers.includes(url), system + ' download missing from platform list');
+  assert.equal(new URL(url).origin, 'https://github.com');
+}
+if (installers.length) {
+  assert.ok(offers.length > 0, 'missing platform download buttons');
+  assert.match(home, /href="[^"]+\/SHA256SUMS"/);
+} else if (!process.env.MYCEL_IOS_INSTALL_URL) {
+  assert.match(home, /href="[^"]+\/releases">[^<]*<svg[^>]+.*Downloads on GitHub/);
+}
+for (const asset of ['style.css', 'site.js', 'tokens.css', 'globe.js']) {
+  assert.ok(home.includes(asset + '?v='), asset + ' needs a cache version');
+}
 const sitemap = await read('sitemap.xml');
 const [link] = JSON.parse(await read('.well-known/assetlinks.json'));
 const [apple] = JSON.parse(await read('.well-known/apple-app-site-association')).applinks.details;
