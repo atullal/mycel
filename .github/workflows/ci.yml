@@ -33,11 +33,35 @@ jobs:
   runners:
     name: Runners
     runs-on: ubuntu-latest
-    timeout-minutes: 2
-    permissions: {}
+    timeout-minutes: 5
+    permissions:
+      contents: read
     outputs:
+      native: ${{ steps.scope.outputs.native }}
       macos: ${{ steps.pick.outputs.macos }}
     steps:
+      # PR checkouts point to the test merge. Its first parent is the base.
+      # Inspect both sides of renames, including changes beyond GitHub's path limit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          native=true
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && -n "$BASE" ]]; then
+            git diff --name-only -z --no-renames "$BASE" HEAD > "$RUNNER_TEMP/changed"
+            native=false
+            while IFS= read -r -d '' file; do
+              case "$file" in
+                docs/*|site/*|*.md) continue ;;
+                *) native=true; break ;;
+              esac
+            done < "$RUNNER_TEMP/changed"
+          fi
+          echo "native=$native" >> "$GITHUB_OUTPUT"
       - id: pick
         env:
           OWN: >-
@@ -51,6 +75,15 @@ jobs:
           else
             echo 'macos="macos-latest"' >> "$GITHUB_OUTPUT"
           fi
+
+  native:
+    needs: runners
+    if: needs.runners.outputs.native == 'true'
+    permissions:
+      contents: read
+    # Use the same-commit syntax supported by actionlint 1.7.12. This top-level
+    # workflow cannot be called by another repository.
+    uses: ./.github/workflows/native.yml # zizmor: ignore[self-repository]
 
   fmt:
     name: Rustfmt
@@ -193,6 +226,8 @@ jobs:
       # No retries: a security regression must stay a failure.
       - name: Crypto, trust, sync and rules
         run: cargo test --locked --lib -p mycel-crypto -p mycel-trust -p mycel-sync -p mycel-rules
+      - name: Local CLI input and file access
+        run: cargo test --locked -p mycel-cli --bin mycel
       - name: Untrusted blobs and attachments
         run: |
           cargo test --locked -p mycel-net --test blob_security
@@ -401,19 +436,33 @@ jobs:
   result:
     name: CI result
     if: always()
-    needs: [runners, fmt, clippy, test, security, docs, design, rules, deny, web, dependency-review, dco, typos, workflows, gradle-wrapper]
+    needs: [runners, native, fmt, clippy, test, security, docs, design, rules, deny, web, dependency-review, dco, typos, workflows, gradle-wrapper]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
       - name: Every job passed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          JOBS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
         run: |
-          echo "$RESULTS"
-          for result in $RESULTS; do
-            case "$result" in
-              success | skipped) ;;
-              *) echo "::error::a required job ended with: $result"; exit 1 ;;
-            esac
-          done
+          python3 - <<'PYTHON'
+          import json, os, sys
+          jobs = json.loads(os.environ['JOBS'])
+          scope = jobs['runners']['outputs'].get('native')
+          pr = os.environ['EVENT'] == 'pull_request'
+          if scope not in ('true', 'false') or (not pr and scope != 'true'):
+              sys.exit('Missing or invalid native build selection')
+          skipped = set() if pr else {'dependency-review', 'dco'}
+          if scope == 'false':
+              skipped.add('native')
+          bad = []
+          for job, info in jobs.items():
+              expected = 'skipped' if job in skipped else 'success'
+              actual = info['result']
+              print(f'{job}: {actual} (expected {expected})')
+              if actual != expected:
+                  bad.append(job)
+          if bad:
+              sys.exit('Required checks did not pass: ' + ', '.join(bad))
+          PYTHON
