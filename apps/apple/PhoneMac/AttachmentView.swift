@@ -16,6 +16,7 @@ struct AttachmentExtra: Decodable {
 /// One shared file inside a message: photo thumbnail, video still, inline audio bar or a file row.
 /// Keeps download, pause and resume, Quick Look and Share.
 struct AttachmentView: View {
+    @Environment(\.outgoingPalette) private var palette
     let file: ChatMessage.Attachment
     let engine: Engine
     let allowed: Bool
@@ -72,7 +73,7 @@ struct AttachmentView: View {
             .buttonStyle(.plain).accessibilityLabel("Play " + file.name)
         } else if kind == .audio {
             AudioPlayBar(file: file, local: local, showsName: !file.name.lowercased().hasPrefix("voice note"),
-                         downloading: loading, progress: model.transfers[file.blob], tone: isMine ? Theme.mineInk : tone, isMine: isMine) { fetch() }
+                         downloading: loading, progress: model.transfers[file.blob], tone: isMine ? palette.ink : tone, isMine: isMine) { fetch() }
             if let error { failureLine(error) }
         } else {
             VStack(alignment: .leading, spacing: 6) {
@@ -98,7 +99,7 @@ struct AttachmentView: View {
     @ViewBuilder private var trailing: some View {
         if local != nil {
             Button { preview = local } label: { Label("Open " + file.name, systemImage: "arrow.up.forward.square") }
-                .buttonStyle(HeaderIconButtonStyle(tint: isMine ? Theme.mineInk : Theme.accent)).help("Open")
+                .buttonStyle(HeaderIconButtonStyle(tint: isMine ? palette.ink : Theme.accent)).help("Open")
         } else if loading {
             Button { pause() } label: { ProgressRing(value: model.transfers[file.blob], size: 26, glyph: "pause.fill") }
                 .buttonStyle(.plain).frame(width: 34, height: 34).accessibilityLabel("Pause download").help("Pause")
@@ -107,7 +108,7 @@ struct AttachmentView: View {
                 Label(outOfSpace ? "Try again" : paused ? "Resume download" : "Download " + file.name,
                       systemImage: paused || outOfSpace ? "arrow.clockwise" : "arrow.down.to.line")
             }
-            .buttonStyle(HeaderIconButtonStyle(tint: isMine ? Theme.mineInk : Theme.accent))
+            .buttonStyle(HeaderIconButtonStyle(tint: isMine ? palette.ink : Theme.accent))
             .help(paused ? "Resume" : "Download")
         }
     }
@@ -177,6 +178,7 @@ extension AttachmentView {
     /// A file inside a bubble (host .mx-file): a faint wash, a raised icon tile, the name, the
     /// size or progress, and one action at the end.
     private struct FileCard<Trailing: View>: View {
+        @Environment(\.outgoingPalette) private var palette
         let icon: String
         let title: String
         let detail: String
@@ -189,14 +191,14 @@ extension AttachmentView {
         var body: some View {
             HStack(spacing: 10) {
                 Image(systemName: icon).font(.system(size: 17, weight: .regular))
-                    .foregroundStyle(inert ? Theme.ink3 : (isMine ? Theme.mineInk : Theme.accent))
+                    .foregroundStyle(inert ? Theme.ink3 : (isMine ? palette.ink : Theme.accent))
                     .frame(width: 40, height: 40)
                     .background(isMine ? AnyShapeStyle(Theme.mineTile) : AnyShapeStyle(Theme.surface2),
                                 in: RoundedRectangle(cornerRadius: Theme.Radius.icon, style: .continuous))
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(title).font(.system(size: 15, weight: .medium)).foregroundStyle(isMine ? Theme.mineInk : Theme.ink)
+                    Text(title).font(.system(size: 15, weight: .medium)).foregroundStyle(isMine ? palette.ink : Theme.ink)
                         .lineLimit(1).truncationMode(.middle)
-                    Text(detail).mycelType(Theme.Typo.meta).foregroundStyle(isMine ? Theme.mineMeta : Theme.ink2).lineLimit(1)
+                    Text(detail).mycelType(Theme.Typo.meta).foregroundStyle(isMine ? palette.meta : Theme.ink2).lineLimit(1)
                     if let progress { ProgressBar(value: progress).padding(.top, 4) }
                 }
                 Spacer(minLength: Theme.Space.xs)
@@ -271,6 +273,7 @@ enum Thumbnails {
 
 /// Play bar for voice notes and shared audio: round play button, waveform, time.
 struct AudioPlayBar: View {
+    @Environment(\.outgoingPalette) private var palette
     let file: ChatMessage.Attachment
     let local: URL?
     var showsName = true
@@ -286,7 +289,7 @@ struct AudioPlayBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
             if showsName {
-                Text(file.name).font(.system(size: 15, weight: .medium)).foregroundStyle(isMine ? Theme.mineInk : Theme.ink)
+                Text(file.name).font(.system(size: 15, weight: .medium)).foregroundStyle(isMine ? palette.ink : Theme.ink)
                     .lineLimit(1).truncationMode(.middle).padding(.leading, 10)
             }
             HStack(spacing: 6) {
@@ -309,7 +312,7 @@ struct AudioPlayBar: View {
                           played: tone, rest: isMine ? Theme.mineWaveRest : Theme.waveRest)
                 Text(Duration.seconds(player.playing || player.position > 0 ? player.position : player.duration)
                         .formatted(.time(pattern: .minuteSecond)))
-                    .font(.system(size: 12)).foregroundStyle(isMine ? Theme.mineMeta : Theme.ink2).monospacedDigit()
+                    .font(.system(size: 12)).foregroundStyle(isMine ? palette.meta : Theme.ink2).monospacedDigit()
             }
         }
         .frame(width: 232)

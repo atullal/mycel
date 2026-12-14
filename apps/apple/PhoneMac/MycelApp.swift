@@ -28,6 +28,12 @@ final class ShellState: ObservableObject {
     @Published var inviteTab: FriendInviteView.Tab = .mine
     #if os(iOS)
     @Published var showSettings = false
+    #else
+    // The View menu must also work when the composer owns keyboard focus.
+    @Published var sidebarHidden = false
+    func toggleSidebar() {
+        withAnimation(.mycelEnter) { sidebarHidden.toggle() }
+    }
     #endif
     /// A Settings page to open next (You menu › Linked devices, a notice's button).
     /// Settings pushes it, or selects its pane on the Mac, and then clears it.
@@ -117,15 +123,12 @@ struct MycelApp: App {
 
     var body: some Scene {
         #if os(macOS)
-        // No title bar or toolbar: the rail and the raised panel are the whole window, as
-        // in the web host. The traffic lights sit over the rail. Contacts, Nearby, Network
-        // and your profile open from the rail inside this window.
         WindowGroup("Mycel", id: "chats") {
-            chats.frame(minWidth: 720, minHeight: 480)
+            chats.frame(minWidth: 760, minHeight: 520)
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         }
-        .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 1080, height: 760)
+        .windowToolbarStyle(.unified(showsTitle: false))
+        .defaultSize(width: 1100, height: 720)
         .commands { ShellCommands(model: model, shell: shell) }
 
         Settings {
@@ -163,7 +166,14 @@ struct ShellCommands: Commands {
                 .disabled(model.profile == nil)
         }
         CommandGroup(after: .sidebar) {
-            Button("Chats") { shell.panel = nil; ShellState.focusChats() }
+            Button(shell.sidebarHidden ? "Show sidebar" : "Hide sidebar") { shell.toggleSidebar() }
+                .keyboardShortcut("s", modifiers: [.control, .command])
+            Divider()
+            Button("Chats") {
+                shell.panel = nil
+                shell.sidebarHidden = false
+                ShellState.focusChats()
+            }
                 .keyboardShortcut("0")
             ShowPanelButton(panel: .nearby, title: "Nearby", shell: shell)
             ShowPanelButton(panel: .contacts, title: "Contacts", shell: shell)

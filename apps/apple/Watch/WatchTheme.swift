@@ -1,3 +1,4 @@
+import CoreText
 import SwiftUI
 
 // The Watch's slice of the design system. The Watch target compiles only Shared and
@@ -76,6 +77,11 @@ struct WatchType {
     func font(bold: Bool) -> Font {
         // Inter Bold isn't on the Watch: Bold Text takes regular roles to semibold.
         let face = semibold || bold ? "Inter-SemiBold" : "Inter-Regular"
+        #if DEBUG
+        // SwiftUI silently substitutes a system face when a Watch font is missing.
+        assert(CTFontCopyPostScriptName(CTFontCreateWithName(face as CFString, size, nil)) as String == face,
+               "Check UIAppFonts and the Watch resources for \(face).")
+        #endif
         let font = Font.custom(face, size: size, relativeTo: style)
         return tabular ? font.monospacedDigit() : font
     }

@@ -87,6 +87,8 @@
 "Local only never uses the internet: the same network, peer‑to‑peer Wi‑Fi and Bluetooth. Changes apply the next time Mycel starts." = "Solo local usa la misma red, wifi entre dispositivos y Bluetooth. Los cambios se aplican al reiniciar Mycel.";
 "Manage live traffic and encrypted files for others." = "Gestiona el tráfico en directo y los archivos cifrados de otras personas.";
 "Member added. You can review another response." = "Se ha añadido a esta persona. Puedes revisar otra respuesta.";
+"Message" = "Mensaje";
+"Message %@" = "Mensaje para %@";
 "Message alerts" = "Avisos de mensajes";
 "Message requests" = "Solicitudes de mensajes";
 "Message yourself" = "Mensaje para mí";
@@ -188,3 +190,37 @@
 "Your name, contact details and group title are included in the invitation." = "La invitación incluye tu nombre, datos de contacto y nombre del grupo.";
 "Your photo is shared with your chats, encrypted. People nearby never see it." = "Tu foto se comparte cifrada en tus chats. No aparece al buscar personas cerca.";
 "Your reply includes your name, public keys and, if available, a network address. The admin is added to your contacts. Share the reply only with them." = "La respuesta incluye tu nombre, tus claves públicas y una dirección de red si está disponible. Se añadirá a tus contactos a quien administre el grupo. Comparte la respuesta solo con esa persona.";
+
+/* Chat info: device-local outgoing message color */
+"Chat color" = "Color del chat";
+"Use default" = "Usar el predeterminado";
+"Petrol" = "Azul petróleo";
+"Cranberry" = "Arándano rojo";
+"Pine" = "Verde pino";
+"Periwinkle" = "Azul vinca";
+"Your messages look like this." = "Así se ven tus mensajes.";
+"This color applies only to this chat on this device." = "Este color solo se aplica a este chat en este dispositivo.";
+
+/* iPad split view */
+"Show sidebar" = "Mostrar barra lateral";
+"Hide sidebar" = "Ocultar barra lateral";
+"Chat info" = "Información del chat";
+
+/* Chat list, presence and delayed delivery */
+"Search" = "Buscar";
+"Search messages" = "Buscar mensajes";
+"Audio" = "Audio";
+"Video" = "Vídeo";
+"Nearby" = "Cerca";
+"Online" = "En línea";
+"No live connection" = "Sin conexión en directo";
+"You’re no longer a member" = "Ya no formas parte del grupo";
+"Message request" = "Solicitud de mensaje";
+"Private notes" = "Notas privadas";
+"Typing…" = "Escribiendo…";
+"Not in your contacts" = "No está en tus contactos";
+"1 person" = "1 persona";
+"%lld people" = "%lld personas";
+"You can still send messages. Other Mycel devices can pass them along to %@." = "Puedes seguir enviando mensajes. Otros dispositivos con Mycel pueden hacerlos llegar a %@.";
+"Today" = "Hoy";
+"Yesterday" = "Ayer";

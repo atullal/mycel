@@ -36,7 +36,14 @@ struct Chat: Decodable, Identifiable {
         guard let selection else { return false }
         return selection == id || selection == stableID || aliases?.contains(selection) == true
     }
-    let title: String
+    private enum CodingKeys: String, CodingKey {
+        case id, members, threadKey, aliases, unread, direct, selfChat, canInviteByCode, request, active, myRole, lastMessage
+        case storedTitle = "title"
+    }
+    private let storedTitle: String
+    /// Only the self-chat has an app-provided title. Never translate a contact
+    /// or group just because its chosen name matches a localized string key.
+    var title: String { isSelfChat ? String(localized: "Message yourself") : storedTitle }
     var portraitKey: String { direct ? members.first(where: { !$0.isMe })?.id ?? id : id }
     let unread: Int
     let direct: Bool

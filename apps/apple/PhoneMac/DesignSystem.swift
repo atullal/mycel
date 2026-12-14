@@ -134,7 +134,7 @@ enum Theme {
     static let line = Color(MycelTokens.line)
     static let lineSoft = Color(MycelTokens.lineSoft)
 
-    // MARK: Accent (periwinkle)
+    // MARK: Accent (Petrol)
     static let accent = Color(MycelTokens.accent)
     static let accentPressed = Color(MycelTokens.accentHover)
     /// Reply-quote names on theirs and on tints (accent-hover: 5.4–8.7:1).

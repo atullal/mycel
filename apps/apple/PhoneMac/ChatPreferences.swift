@@ -11,6 +11,9 @@ struct ChatPreferences: Codable, Equatable {
     var archived = false
     var muted = false
     var draft = ""
+    /// Absent in older profiles and after "Use default". Unknown IDs survive
+    /// round trips through an older client without changing any other settings.
+    var messageColor: String?
 }
 
 // These device-local values follow the actual runtime profile, including isolated test profiles.

@@ -144,6 +144,7 @@ private struct SearchResultRow: View {
 // MARK: - Message info (Paper 1MT-0, 1O5-0, 4GZ-0)
 
 struct MessageDeliveryInfo: View {
+    @Environment(\.outgoingPalette) private var palette
     let message: ChatMessage
     let chat: Chat
     var explainFirst = false
@@ -182,9 +183,9 @@ struct MessageDeliveryInfo: View {
                 VStack(alignment: .leading, spacing: Theme.Space.l) {
                     HStack {
                         Spacer(minLength: Theme.Space.xxl)
-                        Text(message.text).font(Theme.bubbleText).foregroundStyle(Theme.mineInk).lineLimit(4)
+                        Text(message.text).font(Theme.bubbleText).foregroundStyle(palette.ink).lineLimit(4)
                             .padding(.horizontal, 13).padding(.vertical, 8)
-                            .background(Theme.mine, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
+                            .background(palette.fill, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
                     }
                     if message.delivery == "local" {
                         VStack(alignment: .leading, spacing: Theme.Space.s) {
@@ -438,8 +439,8 @@ enum MessageTime {
     static func long(_ date: Date) -> String {
         let calendar = Calendar.current
         let time = short(date)
-        if calendar.isDateInToday(date) { return "Today, " + time }
-        if calendar.isDateInYesterday(date) { return "Yesterday, " + time }
+        if calendar.isDateInToday(date) { return String(localized: "Today") + ", " + time }
+        if calendar.isDateInYesterday(date) { return String(localized: "Yesterday") + ", " + time }
         if let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date),
                                               to: calendar.startOfDay(for: Date())).day, days < 7 {
             return date.formatted(.dateTime.weekday(.wide)) + ", " + time

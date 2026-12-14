@@ -107,7 +107,7 @@ private struct FriendPicker: View {
 
 // MARK: - Conversation details (Paper: Conversation details, Group details)
 
-private enum DetailsPage: Hashable { case members, media, delivery, safety, sharing }
+private enum DetailsPage: Hashable { case members, media, delivery, safety, sharing, appearance }
 
 private enum DetailsSheet: String, Identifiable {
     case rename, addPeople, addDevice, inviteGroup
@@ -163,13 +163,31 @@ struct ConversationDetails: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            #if os(macOS)
+            HStack(spacing: Theme.Space.s) {
+                if !pages.isEmpty {
+                    Button(action: pop) { Label("Back", systemImage: "chevron.left") }
+                        .buttonStyle(QuietIconButtonStyle())
+                }
+                Text(pageTitle).mycelType(Theme.Typo.title).foregroundStyle(Theme.ink)
+                    .accessibilityIdentifier("chatInfoTitle")
+                    .lineLimit(1).accessibilityAddTraits(.isHeader)
+                Spacer()
+            }
+            .padding(.horizontal, 20)
+            .frame(height: Theme.chatHeaderHeight)
+            #else
             DetailsPageHeader(title: pageTitle, back: pages.isEmpty ? nil : { pop() }, done: doneAction, close: closeAction)
+            #endif
             Group {
                 switch pages.last {
                 case nil: overview
                 case .members: membersPage
                 case .media: SharedMediaPage(chat: chat)
                 case .delivery: deliveryPage
+                case .appearance:
+                    ChatAppearance(chat: chat)
+                        .modifier(ChatColorModifier(choice: prefs.messageColor))
                 case .safety:
                     if let peer {
                         ScrollView {
@@ -184,6 +202,7 @@ struct ConversationDetails: View {
         }
         .background(Theme.surface)
         #if os(macOS)
+        .ignoresSafeArea(.container, edges: .top)
         .onExitCommand { if pages.isEmpty { close() } else { pop() } }
         #endif
         .task(id: "\(peer?.id ?? "")-\(pages.count)") {
@@ -219,10 +238,11 @@ struct ConversationDetails: View {
 
     private var pageTitle: String {
         switch pages.last {
-        case nil: "Chat info"
+        case nil: String(localized: "Chat info")
         case .members: peopleCount
         case .media: "Shared media and files"
         case .delivery: "Delivery device"
+        case .appearance: String(localized: "Chat color")
         case .safety: "Safety code"
         case .sharing: "Share with my other devices"
         }
@@ -252,7 +272,7 @@ struct ConversationDetails: View {
 
     // MARK: Overview (SCREENS.md §5)
 
-    private var peopleCount: String { people.count == 1 ? "1 person" : "\(people.count) people" }
+    private var peopleCount: String { people.count == 1 ? String(localized: "1 person") : String(localized: "\(people.count) people") }
 
     private var overview: some View {
         ScrollView {
@@ -280,22 +300,22 @@ struct ConversationDetails: View {
     }
 
     private var subtitle: String? {
-        if chat.request { return "Message request" }
-        if chat.isSelfChat { return "Private notes" }
+        if chat.request { return String(localized: "Message request") }
+        if chat.isSelfChat { return String(localized: "Private notes") }
         if !chat.direct { return peopleCount }
-        if !chat.active { return "You’re no longer a member" }
-        return presenceStore.presence(for: chat)?.label ?? "No live connection"
+        if !chat.active { return String(localized: "You’re no longer a member") }
+        return presenceStore.presence(for: chat)?.label ?? String(localized: "No live connection")
     }
 
     private var quickActions: some View {
         HStack(alignment: .top, spacing: 0) {
             if !chat.isSelfChat {
-                DetailsQuickAction(icon: "phone", title: "Audio") { call(video: false) }
+                DetailsQuickAction(icon: "phone", title: String(localized: "Audio")) { call(video: false) }
                     .disabled(!chat.canReply || inCall).frame(maxWidth: .infinity)
-                DetailsQuickAction(icon: "video", title: "Video") { call(video: true) }
+                DetailsQuickAction(icon: "video", title: String(localized: "Video")) { call(video: true) }
                     .disabled(!chat.canReply || inCall).frame(maxWidth: .infinity)
             }
-            DetailsQuickAction(icon: "magnifyingglass", title: "Search") { onSearch?() }
+            DetailsQuickAction(icon: "magnifyingglass", title: String(localized: "Search")) { onSearch?() }
                 .disabled(onSearch == nil)
                 .accessibilityLabel("Search messages").frame(maxWidth: .infinity)
         }
@@ -372,6 +392,9 @@ struct ConversationDetails: View {
                     RowToggle(label: "Mute notifications", isOn: preference(\.muted))
                 }
             }
+            Button { push(.appearance) } label: {
+                LinkRow(icon: "paintpalette", title: "Chat color", value: ChatAppearance.title(prefs.messageColor))
+            }.buttonStyle(.plain).accessibilityIdentifier("chatColor")
             Button { push(.media) } label: {
                 LinkRow(icon: "folder", title: "Shared media and files")
             }.buttonStyle(.plain)

@@ -79,8 +79,8 @@ enum ThreadTime {
     /// "Wednesday 3 December" (with the year when it isn't this year).
     static func day(_ date: Date, now: Date = Date()) -> String {
         let calendar = Calendar.current
-        if calendar.isDateInToday(date) { return "Today" }
-        if calendar.isDateInYesterday(date) { return "Yesterday" }
+        if calendar.isDateInToday(date) { return String(localized: "Today") }
+        if calendar.isDateInYesterday(date) { return String(localized: "Yesterday") }
         if let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date),
                                               to: calendar.startOfDay(for: now)).day, days >= 0, days <= 6 {
             return date.formatted(.dateTime.weekday(.wide))
@@ -95,6 +95,7 @@ enum ThreadTime {
 // MARK: - Message row
 
 struct MessageRow: View {
+    @Environment(\.outgoingPalette) private var palette
     let message: ChatMessage
     let chat: Chat
     /// The author's id, for the avatar tone. Nil for older cores; the name stands in.
@@ -140,7 +141,7 @@ struct MessageRow: View {
             }
             VStack(alignment: mine ? .trailing : .leading, spacing: 0) {
                 if group && !mine && !joinsAbove {
-                    Text(message.authorName).font(.system(size: Theme.Typo.meta.size, weight: .semibold))
+                    Text(message.authorName).mycelType(Theme.Typo.meta.weight(.semibold))
                         .foregroundStyle(Theme.ink2)
                         .lineLimit(1).padding(.leading, Self.padX).padding(.bottom, Theme.Space.xs)
                 }
@@ -169,15 +170,14 @@ struct MessageRow: View {
         .accessibilityAction(named: "Message actions") { showingActions = true }
     }
 
+    private static let maxBubble: CGFloat = 520
     #if os(macOS)
     private static let sideRoom: CGFloat = 64
-    private static let maxBubble: CGFloat = 520
     private static let padX: CGFloat = 12
     private static let padY: CGFloat = 8
     #else
     /// 78 % of the message column on a phone.
     private static let sideRoom: CGFloat = 72
-    private static let maxBubble: CGFloat = 560
     private static let padX: CGFloat = 14
     private static let padY: CGFloat = 10
     #endif
@@ -224,7 +224,7 @@ struct MessageRow: View {
     }
 
     private var emojiOnly: Bool {
-        guard message.attachments.isEmpty, !message.deleted else { return false }
+        guard message.attachments.isEmpty, message.replyTo == nil, !message.deleted else { return false }
         let body = message.body.filter { !$0.isWhitespace }
         return (1...3).contains(body.count) && body.allSatisfy { $0.unicodeScalars.first?.properties.isEmojiPresentation == true
             || ($0.unicodeScalars.count > 1 && $0.unicodeScalars.first?.properties.isEmoji == true) }
@@ -244,12 +244,8 @@ struct MessageRow: View {
 
     private var shape: BubbleShape { BubbleShape(mine: mine, joinsAbove: joinsAbove, joinsBelow: joinsBelow) }
 
-    private var fill: Color {
-        if mine { return Theme.mine }
-        return tinted ? Theme.tint(for: toneKey) : Theme.theirs
-    }
-    private var ink: Color { mine ? Theme.mineInk : (tinted ? Theme.ink : Theme.theirsInk) }
-    private var metaTint: Color { mine ? Theme.mineMeta : (tinted ? Theme.ink2 : Theme.ink3) }
+    private var ink: Color { mine ? palette.ink : (tinted ? Theme.ink : Theme.theirsInk) }
+    private var metaTint: Color { mine ? palette.meta : (tinted ? Theme.ink2 : Theme.ink3) }
 
     @ViewBuilder private var bubble: some View {
         if mediaOnly {
@@ -272,10 +268,12 @@ struct MessageRow: View {
         } else if emojiOnly {
             VStack(alignment: .trailing, spacing: Theme.Space.xxs) {
                 Text(message.body).font(.system(size: 34))
-                if showsMeta { meta() }
+                if showsMeta { meta(onGround: true) }
             }
         } else {
-            VStack(alignment: .leading, spacing: 0) {
+            // Measure the quote, content and timestamp together. Even a one-word
+            // reply keeps its time at the trailing edge of the whole bubble.
+            BubbleStack(trailingLast: showsMeta) {
                 if let replyID = message.replyTo {
                     Button { handlers.openQuote(replyID) } label: {
                         BubbleQuote(author: quoted.map { $0.isMine ? "You" : $0.authorName } ?? "Reply",
@@ -286,7 +284,7 @@ struct MessageRow: View {
                     .accessibilityLabel("Go to the message this replies to")
                     .padding(Theme.Space.xs)
                 }
-                BubbleStack(trailingLast: showsMeta) {
+                VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(message.attachments.enumerated()), id: \.offset) { _, file in
                         AttachmentView(file: file, engine: model.engine, allowed: abilities.allowFiles,
                                        size: extras[file.blob]?.size, isMine: mine, tone: bubbleTone)
@@ -299,18 +297,22 @@ struct MessageRow: View {
                             .lineSpacing(max(0, Theme.Typo.body.line - Theme.Typo.body.size * 1.2))
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if showsMeta {
-                        meta().padding(.top, Theme.Space.xxs)
-                    }
                 }
                 .padding(.leading, voiceOnly ? Theme.Space.xs : Self.padX)
                 .padding(.trailing, Self.padX)
                 .padding(.top, message.replyTo == nil ? Self.padY : Theme.Space.xxs)
-                .padding(.bottom, showsMeta ? Theme.Space.s : Self.padY)
+                .padding(.bottom, showsMeta ? 0 : Self.padY)
+                if showsMeta {
+                    meta().padding(.horizontal, Self.padX)
+                        .padding(.top, Theme.Space.xxs).padding(.bottom, Theme.Space.s)
+                }
             }
             .fixedSize(horizontal: message.body.isEmpty, vertical: false)
-            .background(shape.fill(fill))
-            .overlay { if highlighted || editingThis { shape.stroke(Theme.accent, lineWidth: 2) } }
+            .background {
+                if mine { MineFill(shape: shape) }
+                else { shape.fill(tinted ? Theme.tint(for: toneKey) : Theme.theirs) }
+            }
+            .overlay { if highlighted || editingThis { shape.stroke(mine ? palette.ink : Theme.accent, lineWidth: 2) } }
             .animation(.mycelMove, value: highlighted)
             .accessibilityElement(children: .contain)
         }
@@ -338,15 +340,16 @@ struct MessageRow: View {
 
     /// "edited", the time and, on your own messages, the delivery glyph: bubbleMeta,
     /// mine-meta on yours, ink-3 on theirs, ink-2 on a tint, white on a photo.
-    private func meta(onPhoto: Bool = false) -> some View {
-        let tint = onPhoto ? Color.white : metaTint
+    private func meta(onPhoto: Bool = false, onGround: Bool = false) -> some View {
+        let tint = onPhoto ? Color.white : (onGround ? Theme.ink3 : metaTint)
         return HStack(spacing: Theme.Space.xs) {
             if message.edited { Text("edited") }
             Text(ThreadTime.clock(message.date)).monospacedDigit()
+                .accessibilityIdentifier("messageTimestamp")
                 .help(message.date.formatted(date: .complete, time: .shortened))
             if mine && abilities.showsDelivery {
                 Button { handlers.info(message, message.delivery == "local") } label: {
-                    DeliveryTick(delivery: message.delivery, tint: tint).contentShape(Rectangle())
+                    DeliveryTick(delivery: message.delivery, tint: tint, onMine: !onGround).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(DeliveryTick.label(message.delivery))
@@ -354,7 +357,7 @@ struct MessageRow: View {
                 .accessibilityIdentifier("messageInfo")
             }
         }
-        .font(Theme.Typo.bubbleMeta.font)
+        .mycelType(Theme.Typo.bubbleMeta)
         .foregroundStyle(tint)
         .lineLimit(1)
         .fixedSize()
@@ -422,10 +425,11 @@ struct BubbleStack: Layout {
 
 /// A reply quote uses the bubble’s own ink on outgoing messages (DESIGN.md §7.3).
 struct BubbleQuote: View {
+    @Environment(\.outgoingPalette) private var palette
     let author: String
     let text: String
     let mine: Bool
-    private var accent: Color { mine ? Theme.mineInk : Theme.accent }
+    private var accent: Color { mine ? palette.ink : Theme.accent }
     private var fill: Color {
         if mine { return Theme.mineQuoteFill.opacity(hovering ? 0.6 : 1) }
         return hovering ? Theme.ringTranslucent : Theme.quoteFill
@@ -435,9 +439,10 @@ struct BubbleQuote: View {
         HStack(spacing: 10) {
             RoundedRectangle(cornerRadius: 1).fill(accent).frame(width: 2)
             VStack(alignment: .leading, spacing: 0) {
-                Text(author).font(.system(size: Theme.Typo.meta.size, weight: .semibold)).foregroundStyle(accent).lineLimit(1)
-                Text(text.replacingOccurrences(of: "\n", with: " ")).font(.system(size: pd(14, 13))).foregroundStyle(mine ? Theme.mineMeta : Theme.ink2)
-                    .lineLimit(1).truncationMode(.tail)
+                Text(author).mycelType(Theme.Typo.meta.weight(.semibold))
+                    .foregroundStyle(mine ? palette.ink : Theme.accentHover).lineLimit(1)
+                Text(text.replacingOccurrences(of: "\n", with: " ")).mycelType(Theme.Typo.quote)
+                    .foregroundStyle(mine ? palette.meta : Theme.ink2).lineLimit(1).truncationMode(.tail)
             }
             Spacer(minLength: 0)
         }
@@ -632,7 +637,7 @@ struct MessageActionsPanel: View {
 struct DaySeparator: View {
     let date: Date
     var body: some View {
-        Text(ThreadTime.day(date)).font(.system(size: Theme.Typo.bubbleMeta.size, weight: .semibold))
+        Text(ThreadTime.day(date)).mycelType(Theme.Typo.bubbleMeta.weight(.semibold))
             .foregroundStyle(Theme.ink3)
             .frame(maxWidth: .infinity)
             .padding(.top, Theme.Space.l).padding(.bottom, Theme.Space.xs)

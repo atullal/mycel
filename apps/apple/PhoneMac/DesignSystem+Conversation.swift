@@ -48,25 +48,26 @@ enum ChatColumn {
 
 /// Fills `shape` with your bubbles' gradient, anchored to the chat column rather than to
 /// the bubble. Outside the column (a context-menu preview, a sheet) it falls back to the
-/// flat `Theme.mine`, so the bubble keeps its colour.
+/// selected solid fill, so the bubble keeps its colour.
 struct MineFill<S: Shape>: View {
+    @Environment(\.outgoingPalette) private var palette
     let shape: S
     @Environment(\.colorSchemeContrast) private var contrast
     var body: some View {
         GeometryReader { proxy in
             if contrast == .increased {
-                shape.fill(Theme.mine)
+                shape.fill(palette.fill)
             } else if let column = proxy.bounds(of: .named(ChatColumn.space)), proxy.size.height > 0, column.height > 0 {
                 let start = UnitPoint(x: 0.5, y: column.minY / proxy.size.height)
                 let end = UnitPoint(x: 0.5, y: column.maxY / proxy.size.height)
                 if #available(iOS 18.0, macOS 15.0, *) {
-                    shape.fill(.linearGradient(Gradient(colors: [Theme.mineTop, Theme.mineBottom]).colorSpace(.perceptual),
+                    shape.fill(.linearGradient(Gradient(colors: [palette.top, palette.bottom]).colorSpace(.perceptual),
                                                startPoint: start, endPoint: end))
                 } else {
-                    shape.fill(LinearGradient(colors: [Theme.mineTop, Theme.mineBottom], startPoint: start, endPoint: end))
+                    shape.fill(LinearGradient(colors: [palette.top, palette.bottom], startPoint: start, endPoint: end))
                 }
             } else {
-                shape.fill(Theme.mine)
+                shape.fill(palette.fill)
             }
         }
         .accessibilityHidden(true)
@@ -285,9 +286,10 @@ struct BubbleShape: Shape {
 /// two ticks cut out of it when read, so "read" never depends on colour alone. A failed
 /// send shows the alert circle in danger.
 struct DeliveryTick: View {
+    @Environment(\.outgoingPalette) private var palette
     let delivery: String
     /// The meta colour around the mark.
-    var tint: Color = Theme.mineMeta
+    var tint: Color
     /// Inside your own bubble: delivered and read use the bubble's own delivered and read
     /// colours; elsewhere the read disc takes `Theme.read`.
     var onMine = true
@@ -322,8 +324,8 @@ struct DeliveryTick: View {
     private var colour: Color {
         switch delivery {
         case "failed": Theme.danger
-        case "read": onMine ? Theme.mineRead : Theme.read
-        case "delivered": onMine ? Theme.mineDelivered : tint
+        case "read": onMine ? palette.read : Theme.read
+        case "delivered": onMine ? palette.delivered : tint
         default: tint
         }
     }
@@ -495,8 +497,8 @@ struct QuotePreview: View {
         HStack(spacing: 10) {
             RoundedRectangle(cornerRadius: 1).fill(Theme.accent).frame(width: 2)
             VStack(alignment: .leading, spacing: 2) {
-                Text(author).font(Theme.author).foregroundStyle(Theme.accent).lineLimit(1)
-                Text(text).font(.system(size: pd(14, 13))).foregroundStyle(Theme.ink2).lineLimit(lines)
+                Text(author).mycelType(Theme.Typo.meta.weight(.semibold)).foregroundStyle(Theme.accentHover).lineLimit(1)
+                Text(text).mycelType(Theme.Typo.quote).foregroundStyle(Theme.ink2).lineLimit(lines)
             }
             Spacer(minLength: 0)
         }

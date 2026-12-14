@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The main window (DESIGN.md §8). iPhone: a system navigation stack, Chats then a chat.
-/// iPad at regular width and the Mac: a `NavigationSplitView` with Chats as a hideable
+/// iPad at regular width and the Mac show Chats as a hideable
 /// sidebar beside the open chat; chat info opens in the chat's inspector. First run,
 /// header sheets and alerts hang off it.
 struct ChatsView: View {
@@ -10,9 +10,9 @@ struct ChatsView: View {
     @Environment(\.scenePhase) private var phase
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var columns = NavigationSplitViewVisibility.all
     #endif
     @State private var retry = 0
-    @State private var columns = NavigationSplitViewVisibility.all
     /// Profiles (by id) whose owner has finished first run on this device.
     @AppStorage("mycel.shell.namedProfiles") private var namedProfiles = ""
 
@@ -98,12 +98,45 @@ struct ChatsView: View {
         #endif
     }
 
-    /// Chats as a sidebar (hideable: the toolbar button, View › Show Sidebar ⌃⌘S, the
-    /// iPad edge swipe; it hides by itself when the window narrows), the open chat beside it.
+    /// Mac uses a fixed-width sidebar and a native resizable inspector. The unified
+    /// title bar keeps the system window controls and window title. Each column
+    /// draws its own controls in the same 52-point row, including in full screen.
     private var split: some View {
+        #if os(macOS)
+        HStack(spacing: 0) {
+            if !shell.sidebarHidden {
+                Inbox(retry: { retry += 1 })
+                    .padding(.top, Theme.chatHeaderHeight)
+                    .background(Theme.surface)
+                    .frame(width: 280)
+                    .overlay(alignment: .topTrailing) {
+                        sidebarTools.padding(.trailing, Theme.Space.m).frame(height: Theme.chatHeaderHeight)
+                    }
+                    .overlay(alignment: .trailing) { Hairline(vertical: true) }
+            }
+            detail.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .toolbar {
+            if #available(macOS 26.0, *) {
+                ToolbarSpacer(.flexible, placement: .principal)
+            } else {
+                ToolbarItem(placement: .principal) { Spacer() }
+            }
+        }
+        .toolbarBackground(.hidden, for: .windowToolbar)
+        .overlay(alignment: .topLeading) {
+            if shell.sidebarHidden {
+                sidebarTools.padding(.leading, 92).frame(height: Theme.chatHeaderHeight)
+            }
+        }
+        .environment(\.macSidebarHidden, shell.sidebarHidden)
+        .onAppear { shell.sidebarHidden = false }
+        .ignoresSafeArea(.container, edges: .top)
+        .onChange(of: model.selection) { _, id in if id != nil { shell.folder = nil } }
+        #else
         NavigationSplitView(columnVisibility: $columns) {
             Inbox(retry: { retry += 1 })
-                .navigationSplitViewColumnWidth(min: Theme.Size.sidebarMin, ideal: Theme.Size.sidebarIdeal,
+                .navigationSplitViewColumnWidth(min: Theme.Size.sidebarMin, ideal: 375,
                                                 max: Theme.Size.sidebarMax)
         } detail: {
             NavigationStack {
@@ -114,8 +147,32 @@ struct ChatsView: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
+        .environment(\.chatSidebar, $columns)
+        .onChange(of: model.selection) { _, id in
+            if id == nil { columns = .all }
+        }
         .onChange(of: model.selection) { _, id in if id != nil { shell.folder = nil } }
+        #endif
     }
+
+    #if os(macOS)
+    private var sidebarTools: some View {
+        let hidden = shell.sidebarHidden
+        return MacToolbarGroup {
+            Button { shell.toggleSidebar() } label: {
+                Label(hidden ? "Show sidebar" : "Hide sidebar", systemImage: "sidebar.leading")
+            }
+            .accessibilityIdentifier(hidden ? "showSidebar" : "hideSidebar")
+            .help(hidden ? "Show sidebar" : "Hide sidebar")
+            Button { shell.compose(model: model) } label: {
+                Label("New chat", systemImage: "pencil")
+            }
+            .help("New chat")
+            .accessibilityIdentifier("newConversation")
+            .disabled(model.profile == nil)
+        }
+    }
+    #endif
 
     #if os(iOS)
     /// iPhone: Chats, then a chat or a folder pushed over it, under system bars.
@@ -134,10 +191,24 @@ struct ChatsView: View {
     @ViewBuilder private var detail: some View {
         if let chat = model.chats.first(where: { $0.matches(model.selection) }) {
             ConversationView(chat: chat).id(chat.stableID)
-        } else if let folder = shell.folder {
-            FolderView(folder: folder)
         } else {
-            ShellEmptyState()
+            #if os(macOS)
+            VStack(spacing: 0) {
+                if let call = model.currentCall { CallControls(call: call) }
+                if let folder = shell.folder {
+                    FolderView(folder: folder)
+                } else {
+                    ShellEmptyState()
+                }
+            }
+            .padding(.top, Theme.chatHeaderHeight)
+            #else
+            if let folder = shell.folder {
+                FolderView(folder: folder)
+            } else {
+                ShellEmptyState()
+            }
+            #endif
         }
     }
 }
@@ -201,9 +272,19 @@ struct FolderView: View {
         }
         .background(Theme.ground)
         .navigationTitle(folder.title)
-        #if os(iOS)
+        #if os(macOS)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack {
+                Text(folder.title).mycelType(Theme.Typo.title).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button { shell.folder = nil } label: { Label("Close", systemImage: "xmark") }
+                    .buttonStyle(QuietIconButtonStyle())
+                    .keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, Theme.Space.l)
+        }
+        #else
         .navigationBarTitleDisplayMode(.inline)
-        #endif
         .toolbar {
             if inSplit {
                 ToolbarItem(placement: .cancellationAction) {
@@ -212,6 +293,7 @@ struct FolderView: View {
                 }
             }
         }
+        #endif
     }
 
     private var emptyTitle: LocalizedStringKey {
@@ -666,3 +748,51 @@ enum TestProfileNames {
         FileManager.default.createFile(atPath: marker(id).path, contents: Data())
     }
 }
+
+#if os(macOS)
+extension EnvironmentValues {
+    @Entry var macSidebarHidden = false
+}
+
+struct MacToolbarGroup<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        let controls = HStack(spacing: 0, content: content)
+            .buttonStyle(MacToolbarButtonStyle())
+            .padding(2)
+        if #available(macOS 26.0, *) {
+            controls.glassEffect(.regular, in: Capsule())
+        } else {
+            controls.background(.regularMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(Theme.line))
+        }
+    }
+}
+
+struct MacToolbarButtonStyle: ButtonStyle {
+    var selected = false
+    func makeBody(configuration: Configuration) -> some View {
+        BodyContent(configuration: configuration, selected: selected)
+    }
+
+    private struct BodyContent: View {
+        let configuration: Configuration
+        let selected: Bool
+        @Environment(\.isEnabled) private var enabled
+        @State private var hovering = false
+        var body: some View {
+            configuration.label
+                .labelStyle(.iconOnly)
+                .font(.system(size: 15))
+                .foregroundStyle(selected ? Theme.accent : Theme.ink2)
+                .frame(width: 36, height: 28)
+                .background(selected ? Theme.accentSoft : hovering || configuration.isPressed ? Theme.surface2 : .clear,
+                            in: Capsule())
+                .contentShape(Rectangle())
+                .onHover { hovering = $0 }
+                .opacity(enabled ? 1 : 0.5)
+        }
+    }
+}
+#endif

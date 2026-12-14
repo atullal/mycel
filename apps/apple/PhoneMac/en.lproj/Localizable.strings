@@ -87,6 +87,8 @@
 "Local only never uses the internet: the same network, peer‑to‑peer Wi‑Fi and Bluetooth. Changes apply the next time Mycel starts." = "Local only never uses the internet: the same network, peer‑to‑peer Wi‑Fi and Bluetooth. Changes apply the next time Mycel starts.";
 "Manage live traffic and encrypted files for others." = "Manage live traffic and encrypted files for others.";
 "Member added. You can review another response." = "Member added. You can review another response.";
+"Message" = "Message";
+"Message %@" = "Message %@";
 "Message alerts" = "Message alerts";
 "Message requests" = "Message requests";
 "Message yourself" = "Message yourself";
@@ -188,3 +190,37 @@
 "Your name, contact details and group title are included in the invitation." = "Your name, contact details and group title are included in the invitation.";
 "Your photo is shared with your chats, encrypted. People nearby never see it." = "Your photo is shared with your chats, encrypted. People nearby never see it.";
 "Your reply includes your name, public keys and, if available, a network address. The admin is added to your contacts. Share the reply only with them." = "Your reply includes your name, public keys and, if available, a network address. The admin is added to your contacts. Share the reply only with them.";
+
+/* Chat info: device-local outgoing message color */
+"Chat color" = "Chat color";
+"Use default" = "Use default";
+"Petrol" = "Petrol";
+"Cranberry" = "Cranberry";
+"Pine" = "Pine";
+"Periwinkle" = "Periwinkle";
+"Your messages look like this." = "Your messages look like this.";
+"This color applies only to this chat on this device." = "This color applies only to this chat on this device.";
+
+/* iPad split view */
+"Show sidebar" = "Show sidebar";
+"Hide sidebar" = "Hide sidebar";
+"Chat info" = "Chat info";
+
+/* Chat list, presence and delayed delivery */
+"Search" = "Search";
+"Search messages" = "Search messages";
+"Audio" = "Audio";
+"Video" = "Video";
+"Nearby" = "Nearby";
+"Online" = "Online";
+"No live connection" = "No live connection";
+"You’re no longer a member" = "You’re no longer a member";
+"Message request" = "Message request";
+"Private notes" = "Private notes";
+"Typing…" = "Typing…";
+"Not in your contacts" = "Not in your contacts";
+"1 person" = "1 person";
+"%lld people" = "%lld people";
+"You can still send messages. Other Mycel devices can pass them along to %@." = "You can still send messages. Other Mycel devices can pass them along to %@.";
+"Today" = "Today";
+"Yesterday" = "Yesterday";

@@ -12,6 +12,7 @@ struct ConversationView: View {
     @Environment(\.scenePhase) private var phase
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.chatSidebar) private var sidebar
     #endif
 
     // Timeline
@@ -57,7 +58,13 @@ struct ConversationView: View {
     @State private var deleting: ChatMessage?
     @State private var undoDelete: String?
     @State private var searching = false
-    @State private var underHeader = false
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    #if os(macOS)
+    @Environment(\.macSidebarHidden) private var sidebarHidden
+    @State private var columnWidth: CGFloat = 0
+    @State private var inspectorLimit: CGFloat = 400
+    private var canShowInspector: Bool { showDetails || columnWidth >= 700 }
+    #endif
     #if DEBUG
     @State private var showDetails = DebugHooks.openDetails
     #else
@@ -121,17 +128,22 @@ struct ConversationView: View {
     // MARK: Body
 
     var body: some View {
-        HStack(spacing: 0) {
-            chatColumn
-            #if os(macOS)
-            if showDetails {
-                Hairline(vertical: true)
-                ConversationDetails(original: chat, onSearch: openSearchFromDetails, onClose: { showDetails = false })
-                    .frame(width: Theme.detailsWidth)
-                    .transition(.mycelSlide(.trailing))
-            }
-            #endif
+        chatColumn
+        #if os(macOS)
+        .ignoresSafeArea(.container, edges: .top)
+        .navigationTitle(chat.title)
+        .background { searchShortcut }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            columnWidth = width
+            // Leave at least 420 points for the chat plus 280 for the inspector.
+            if !showDetails { inspectorLimit = min(400, max(280, width - 420)) }
+            if width > 0, width < 420, showDetails { showDetails = false }
         }
+        .inspector(isPresented: $showDetails) {
+            ConversationDetails(original: chat, onSearch: openSearchFromDetails, onClose: { showDetails = false })
+                .inspectorColumnWidth(min: 280, ideal: min(320, inspectorLimit), max: inspectorLimit)
+        }
+        #endif
         .background(Theme.ground)
         .animation(.mycelEnter, value: showDetails)
         .animation(.mycelEnter, value: searching)
@@ -170,20 +182,33 @@ struct ConversationView: View {
             return true
         }
         .modifier(ConversationSheets(view: self))
+        .modifier(ChatColorModifier(choice: model.preferences.get(chat).messageColor))
         #if os(macOS)
         .onExitCommand { _ = escape() }
         #else
         .toolbar(.hidden, for: .navigationBar)
-        .sheet(isPresented: $showDetails) {
+        .modifier(ConversationInfoPresentation(presented: $showDetails) {
             ConversationDetails(original: chat, onSearch: openSearchFromDetails, onClose: { showDetails = false })
                 .environmentObject(model)
-        }
+        })
         #endif
+    }
+
+    // Let messages scroll behind the header. Reserve its height inside the
+    // scroll view so the first message, history button and scroll indicator
+    // can still move completely clear of the controls.
+    private var fadesUnderHeader: Bool {
+        #if os(macOS)
+        if model.currentCall != nil { return false }
+        #endif
+        return !searching && !reduceTransparency
     }
 
     private var chatColumn: some View {
         VStack(spacing: 0) {
-            header
+            #if os(macOS)
+            if let call = model.currentCall { CallControls(call: call) }
+            #endif
             if searching {
                 ConversationSearch(chat: chat, jump: { jump(to: $0) }, close: closeSearch)
                     .transition(.mycelSlide(.top))
@@ -192,93 +217,171 @@ struct ConversationView: View {
             if !chat.request { typingLine }
             bottom
         }
+        .padding(.top, fadesUnderHeader ? 0 : Theme.chatHeaderHeight)
         .frame(maxWidth: .infinity)
+        #if os(iOS)
+        // The scroll view can draw into the system's safe area. Keep the
+        // underlap inside our header so status icons always stay legible.
+        .clipped()
+        #endif
+        .overlay(alignment: .top) {
+            header.background(alignment: .top) {
+                if fadesUnderHeader {
+                    // Mask the material alone. Text, controls and hit targets
+                    // stay sharp, and the fade never intercepts a scroll.
+                    Rectangle()
+                        .fill(.regularMaterial)
+                        .overlay(Theme.ground.opacity(0.48))
+                        .frame(height: Theme.chatHeaderHeight + Theme.Space.m)
+                        .mask(LinearGradient(stops: [
+                            .init(color: .black, location: 0),
+                            .init(color: .black, location: 0.55),
+                            .init(color: .black.opacity(0.86), location: 0.68),
+                            .init(color: .black.opacity(0.24), location: 0.88),
+                            .init(color: .clear, location: 1)
+                        ], startPoint: .top, endPoint: .bottom))
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                } else {
+                    Theme.ground
+                }
+            }
+        }
     }
 
     // MARK: Header (DESIGN.md §7.7)
 
-    /// Height 56 (desktop 52) on bg. Back 40 (iPhone), avatar 40 (desktop 32), the name in
-    /// title type and the status in meta ink-2 after an 8 dot; ring buttons for audio and
-    /// video calls. Tapping the name opens chat info (an inspector on the Mac, a sheet on
-    /// iPhone).
-    private var header: some View {
-        HStack(spacing: Theme.Space.s) {
-            #if os(iOS)
-            Button { model.selection = nil } label: {
-                Label("Back to chats", systemImage: "chevron.left").font(.system(size: 20, weight: .semibold))
-            }
-            .buttonStyle(QuietIconButtonStyle(side: 40, tint: Theme.ink))
-            .accessibilityIdentifier("BackButton")
-            #endif
-            Button { toggleDetails() } label: {
-                HStack(spacing: Theme.Space.m) {
-                    ConversationAvatar(chat: chat, size: Theme.Size.avatarHeader, presence: nil)
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(chat.title).mycelType(Theme.Typo.title).foregroundStyle(Theme.ink).lineLimit(1)
-                        if let subtitle {
-                            HStack(spacing: 4) {
-                                if let dot = subtitle.dot { Circle().fill(dot).frame(width: 8, height: 8) }
-                                Text(subtitle.text).mycelType(Theme.Typo.meta).foregroundStyle(Theme.ink2).lineLimit(1)
-                            }
+    private var identity: some View {
+        HStack(spacing: pd(Theme.Space.m, 10)) {
+            ConversationAvatar(chat: chat, size: Theme.Size.avatarHeader, presence: nil)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(chat.title).mycelType(Theme.Typo.title).foregroundStyle(Theme.ink).lineLimit(1)
+                if let subtitle {
+                    HStack(spacing: 4) {
+                        if let dot = subtitle.dot {
+                            Circle().fill(dot).frame(width: 8, height: 8)
+                                #if os(macOS)
+                                .overlay { if dot == Theme.nearby { Circle().fill(Theme.ground).frame(width: 3, height: 3) } }
+                                #endif
                         }
+                        Text(subtitle.text).mycelType(Theme.Typo.meta).foregroundStyle(Theme.ink2).lineLimit(1)
                     }
-                    Spacer(minLength: 0)
                 }
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityHint("Shows chat info")
             #if os(iOS)
-            .accessibilityIdentifier("chatActions")
+            Spacer(minLength: 0)
             #endif
-            HStack(spacing: Theme.Space.s) {
-                if chat.canReply && peer != nil {
-                    Button { model.startCall(chat) } label: {
-                        Label(chat.direct ? "Voice call \(chat.title)" : "Call everyone in \(chat.title)", systemImage: "phone")
-                    }
-                    .buttonStyle(RingButtonStyle(isOn: callingHere))
-                    .disabled(inCall)
-                    .help(inCall ? (callingHere ? "In a call" : "You’re already in a call") : chat.direct ? "Voice call" : "Call the group")
-                    Button { model.startCall(chat, video: true) } label: {
-                        Label(chat.direct ? "Video call \(chat.title)" : "Video call everyone in \(chat.title)", systemImage: "video")
-                    }
-                    .buttonStyle(RingButtonStyle(isOn: callingHere))
-                    .disabled(inCall)
-                    .help(inCall ? (callingHere ? "In a call" : "You’re already in a call") : "Video call")
-                }
-                #if os(macOS)
-                detailsButton
-                #endif
-            }
-            // ⌘F still opens message search; the action also lives in chat info.
-            Button { searching ? closeSearch() : (searching = true) } label: { EmptyView() }
-                .keyboardShortcut("f").frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
         }
-        #if os(macOS)
-        .padding(.horizontal, Theme.Space.l)
-        .background(WindowDragArea())
-        #else
-        .padding(.leading, Theme.Space.xs).padding(.trailing, Theme.Space.m)
-        #endif
-        .frame(height: Theme.chatHeaderHeight)
-        .background(Theme.ground)
-        .headerEdge(underHeader && !searching)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 
-    private var detailsButton: some View {
-        Button { toggleDetails() } label: {
-            Label("Chat info", systemImage: "info")
+    @ViewBuilder private var identityButton: some View {
+        #if os(macOS)
+        if canShowInspector {
+            Button { toggleDetails() } label: { identity }
+                .buttonStyle(.plain)
+                .accessibilityHint("Shows chat info")
+        } else {
+            identity
         }
-        .buttonStyle(RingButtonStyle(isOn: showDetails))
-        .keyboardShortcut("i", modifiers: [.command, .option])
-        .help("Chat info")
-        .accessibilityIdentifier("chatActions")
+        #else
+        Button { toggleDetails() } label: { identity }
+            .buttonStyle(.plain)
+            .accessibilityHint("Shows chat info")
+            .accessibilityIdentifier("chatActions")
+        #endif
+    }
+
+    @ViewBuilder private var callButtons: some View {
+        if chat.canReply && peer != nil {
+            Button { model.startCall(chat) } label: {
+                Label(chat.direct ? "Voice call \(chat.title)" : "Call everyone in \(chat.title)", systemImage: "phone")
+            }
+            #if os(iOS)
+            .buttonStyle(TouchChatActionStyle(active: callingHere))
+            #endif
+            .accessibilityIdentifier("voiceCall")
+            .disabled(inCall)
+            .help(inCall ? (callingHere ? "In a call" : "You’re already in a call") : chat.direct ? "Voice call" : "Call the group")
+            Button { model.startCall(chat, video: true) } label: {
+                Label(chat.direct ? "Video call \(chat.title)" : "Video call everyone in \(chat.title)", systemImage: "video")
+            }
+            #if os(iOS)
+            .buttonStyle(TouchChatActionStyle(active: callingHere))
+            #endif
+            .accessibilityIdentifier("videoCall")
+            .disabled(inCall)
+            .help(inCall ? (callingHere ? "In a call" : "You’re already in a call") : "Video call")
+        }
+    }
+
+    #if os(macOS)
+    private var header: some View {
+        HStack(spacing: 10) {
+            identityButton
+            Spacer(minLength: 0)
+            MacToolbarGroup {
+                callButtons
+                Button { toggleDetails() } label: {
+                    Label("Chat info", systemImage: "sidebar.trailing")
+                }
+                .buttonStyle(MacToolbarButtonStyle(selected: showDetails))
+                .keyboardShortcut("i", modifiers: [.command, .option])
+                .help("Chat info")
+                .accessibilityIdentifier("chatActions")
+                .accessibilityAddTraits(showDetails ? .isSelected : [])
+                .disabled(!canShowInspector)
+            }
+        }
+        .padding(.leading, sidebarHidden ? 184 : Theme.Space.l)
+        .padding(.trailing, Theme.Space.m)
+        .frame(height: Theme.chatHeaderHeight)
+    }
+    #else
+    private var header: some View {
+        HStack(spacing: Theme.Space.s) {
+            if let sidebar {
+                if sidebar.wrappedValue == .detailOnly {
+                    ChatSidebarButton { showDetails = false }
+                }
+                identityButton
+                HStack(spacing: 0) {
+                    callButtons
+                    Button { toggleDetails() } label: { Label("Chat info", systemImage: "sidebar.trailing") }
+                        .buttonStyle(TouchChatActionStyle(active: showDetails))
+                        .accessibilityIdentifier("chatInspector")
+                        .accessibilityAddTraits(showDetails ? .isSelected : [])
+                        .keyboardShortcut("i", modifiers: [.option, .command])
+                }
+                .padding(.horizontal, 4)
+                .background(Theme.surface, in: Capsule())
+                .overlay(Capsule().strokeBorder(Theme.line))
+            } else {
+                Button { model.selection = nil } label: {
+                    Label("Back to chats", systemImage: "chevron.left").font(.system(size: 20, weight: .semibold))
+                }
+                .buttonStyle(QuietIconButtonStyle(side: 40, tint: Theme.ink))
+                .accessibilityIdentifier("BackButton")
+                identityButton
+                HStack(spacing: Theme.Space.s) { callButtons }
+            }
+            searchShortcut
+        }
+        .padding(.leading, sidebar == nil ? Theme.Space.xs : 20)
+        .padding(.trailing, sidebar == nil ? Theme.Space.m : Theme.Space.l)
+        .frame(height: Theme.chatHeaderHeight)
+    }
+    #endif
+
+    private var searchShortcut: some View {
+        Button { searching ? closeSearch() : (searching = true) } label: { EmptyView() }
+            .keyboardShortcut("f").frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
     }
 
     private var callingHere: Bool { model.calls.contains { $0.state != "ended" && chat.matches($0.conversation) } }
 
-    private struct Subtitle { let text: String; var dot: Color? = nil }
+    private struct Subtitle { let text: LocalizedStringKey; var dot: Color? = nil }
 
     /// The status under the name: "Nearby" (ochre dot), "Online" (sea-glass dot), "4 people".
     private var subtitle: Subtitle? {
@@ -307,7 +410,12 @@ struct ConversationView: View {
         return peer.name.split(separator: " ").first.map(String.init) ?? peer.name
     }
 
-    private func toggleDetails() { showDetails.toggle() }
+    private func toggleDetails() {
+        #if os(macOS)
+        guard canShowInspector else { return }
+        #endif
+        showDetails.toggle()
+    }
 
     /// Escape with nothing else to cancel: close search, then the details column.
     private func escape() -> Bool {
@@ -376,8 +484,10 @@ struct ConversationView: View {
                 .frame(maxWidth: Theme.threadWidth)
                 .frame(maxWidth: .infinity)
             }
+            .coordinateSpace(name: ChatColumn.space)
             .defaultScrollAnchor(.bottom)
-            .scrolledUnder($underHeader)
+            .contentMargins(.top, fadesUnderHeader ? Theme.chatHeaderHeight : 0)
+            .modifier(NoTopScrollEdge())
             .background(Self.threadGround)
             .overlay(alignment: .bottomTrailing) {
                 if focusMessage != nil {

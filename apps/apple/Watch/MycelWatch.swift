@@ -199,36 +199,39 @@ struct MycelWatchApp: App {
     }
 }
 
-/// A chat in the list: avatar 28, the name and time on line 1, the preview and the
-/// unread badge on line 2. Unread shows as the badge plus a bold, white time.
+/// Keep the timestamp next to the name only when both fit at the selected
+/// text size. Give the name and preview their full width on smaller watches.
 private struct WatchChatRow: View {
     let chat: WatchChat
 
     var body: some View {
         HStack(spacing: 8) {
             ToneAvatar(key: chat.portraitKey ?? chat.id, name: chat.title, size: 28)
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(chat.title).watchType(.name).foregroundStyle(WatchTheme.ink).lineLimit(1)
-                    Spacer(minLength: 2)
-                    if let date = chat.lastDate {
-                        Text(Self.timestamp(date))
-                            .watchType(chat.unread > 0 ? .sender : .meta).monospacedDigit()
-                            .foregroundStyle(chat.unread > 0 ? WatchTheme.ink : WatchTheme.ink2)
-                            .lineLimit(1).fixedSize()
+            ViewThatFits(in: .horizontal) {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        title.lineLimit(1).fixedSize()
+                        Spacer(minLength: 2)
+                        timestamp
+                    }
+                    HStack(spacing: 4) {
+                        preview.frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
+                        badge
                     }
                 }
-                HStack(spacing: 4) {
-                    if !chat.preview.isEmpty {
-                        Text(chat.preview).watchType(.preview)
-                            .foregroundStyle(chat.unread > 0 ? WatchTheme.ink2Strong : WatchTheme.ink2).lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
-                    if chat.unread > 0 {
-                        Text(chat.unread > 99 ? "99+" : "\(chat.unread)").watchType(.badge)
-                            .foregroundStyle(WatchTheme.badgeInk)
-                            .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18)
-                            .background(WatchTheme.badge, in: Capsule())
+                VStack(alignment: .leading, spacing: 2) {
+                    title.lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    preview
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 4) {
+                            timestamp
+                            Spacer(minLength: 0)
+                            badge
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            timestamp
+                            badge
+                        }
                     }
                 }
             }
@@ -237,6 +240,35 @@ private struct WatchChatRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(chat.title))
         .accessibilityValue(Text(accessibilityValue))
+    }
+
+    private var title: some View {
+        Text(chat.title).watchType(.name).foregroundStyle(WatchTheme.ink)
+    }
+
+    @ViewBuilder private var timestamp: some View {
+        if let date = chat.lastDate {
+            Text(Self.timestamp(date))
+                .watchType(chat.unread > 0 ? .sender : .meta).monospacedDigit()
+                .foregroundStyle(chat.unread > 0 ? WatchTheme.ink : WatchTheme.ink2)
+                .lineLimit(1)
+        }
+    }
+
+    @ViewBuilder private var preview: some View {
+        if !chat.preview.isEmpty {
+            Text(chat.preview).watchType(.preview)
+                .foregroundStyle(chat.unread > 0 ? WatchTheme.ink2Strong : WatchTheme.ink2).lineLimit(1)
+        }
+    }
+
+    @ViewBuilder private var badge: some View {
+        if chat.unread > 0 {
+            Text(chat.unread > 99 ? "99+" : "\(chat.unread)").watchType(.badge)
+                .foregroundStyle(WatchTheme.badgeInk)
+                .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18)
+                .background(WatchTheme.badge, in: Capsule())
+        }
     }
 
     private var accessibilityValue: String {
@@ -324,6 +356,9 @@ private struct WatchConversation: View {
                 }
             }
             .padding(.horizontal, 2)
+            // The native bar reserves less height than the 40 pt Reply capsule.
+            // Keep delivery status and retry controls above its top edge.
+            .padding(.bottom, canReply ? 10 : 0)
         }
         .defaultScrollAnchor(.bottom)
         .navigationTitle(chat.title)
