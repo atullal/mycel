@@ -6,7 +6,7 @@
 @define-color mycel_theirs #262733;
 @define-color mycel_surface_3 #2A2B37;
 @define-color mycel_mine_meta #FFFFFF;
-@define-color mycel_mine_delivered #E4E7FF;
+@define-color mycel_mine_delivered #F3F6FB;
 @define-color mycel_toggle_off_ring #858897;
 @define-color mycel_nearby #DCB05A;
 @define-color mycel_waveform_rest alpha(@mycel_ink, 0.5);

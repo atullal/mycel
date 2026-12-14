@@ -39,16 +39,16 @@ COLORS_LIGHT = {
     "ink_3": "#646774",
     "line": "#D2D5E1",
     "line_soft": "#DBDDE8",
-    "accent": "#5558B9",
-    "accent_hover": "#4546A6",
-    "accent_ink": "#F9FAFF",
-    "accent_soft": "#E2E6FF",
-    "mine": "#5355B2",
-    "mine_top": "#655EBA",
-    "mine_bottom": "#414CAA",
+    "accent": "#006674",
+    "accent_hover": "#005260",
+    "accent_ink": "#FFFFFF",
+    "accent_soft": "#D5EFF1",
+    "mine": "#006071",
+    "mine_top": "#0A717C",
+    "mine_bottom": "#074960",
     "mine_ink": "#FFFFFF",
-    "mine_meta": "#EBEDFF",
-    "mine_delivered": "#C9CFF2",
+    "mine_meta": "#EBFBFB",
+    "mine_delivered": "#B8E4E9",
     "mine_read": "#FFFFFF",
     "theirs": "#E4E7F1",
     "theirs_ink": "#191C2B",
@@ -95,16 +95,16 @@ COLORS_DARK = {
     "ink_3": "#858897",
     "line": "#2E2F3B",
     "line_soft": "#21222C",
-    "accent": "#A8B1F7",
-    "accent_hover": "#BCC5FF",
-    "accent_ink": "#0E0F23",
-    "accent_soft": "#282A4B",
-    "mine": "#5355B2",
-    "mine_top": "#655EBA",
-    "mine_bottom": "#414CAA",
+    "accent": "#6AD9DA",
+    "accent_hover": "#9CEDF0",
+    "accent_ink": "#061C24",
+    "accent_soft": "#133840",
+    "mine": "#006071",
+    "mine_top": "#0A717C",
+    "mine_bottom": "#074960",
     "mine_ink": "#FFFFFF",
-    "mine_meta": "#EBEDFF",
-    "mine_delivered": "#C9CFF2",
+    "mine_meta": "#EBFBFB",
+    "mine_delivered": "#B8E4E9",
     "mine_read": "#FFFFFF",
     "theirs": "#1B1C25",
     "theirs_ink": "#E6E7EF",
@@ -147,7 +147,7 @@ COLORS_LIGHT_HC = {
     "theirs": "#D9DCE8",
     "surface_3": "#D9DCE8",
     "mine_meta": "#FFFFFF",
-    "mine_delivered": "#E4E7FF",
+    "mine_delivered": "#F3F6FB",
     "toggle_off_ring": "#646774",
     "nearby": "#8E6210",
 }
@@ -158,7 +158,7 @@ COLORS_DARK_HC = {
     "theirs": "#262733",
     "surface_3": "#2A2B37",
     "mine_meta": "#FFFFFF",
-    "mine_delivered": "#E4E7FF",
+    "mine_delivered": "#F3F6FB",
     "toggle_off_ring": "#858897",
     "nearby": "#DCB05A",
 }
@@ -168,7 +168,7 @@ DERIVED_LIGHT = {
     "quote_fill": ("#191C2B", 0.06),
     "ring_translucent": ("#191C2B", 0.12),
     "scrim": ("#191C2B", 0.3),
-    "focus_ring": ("#5558B9", 1),
+    "focus_ring": ("#006674", 1),
     "photo_meta_bg": ("#000000", 0.55),
     "on_black_2": ("#FFFFFF", 0.6),
     "on_black_3": ("#FFFFFF", 0.7),
@@ -178,14 +178,14 @@ DERIVED_LIGHT = {
     "mine_wave_rest": ("#FFFFFF", 0.45),
     "avatar_edge": ("#191C2B", 0.1),
     "mine_selection": ("#FFFFFF", 0.35),
-    "search_hit": ("#5558B9", 0.22),
+    "search_hit": ("#006674", 0.22),
     "mine_search_hit": ("#000000", 0.28),
 }
 DERIVED_DARK = {
     "quote_fill": ("#E6E7EF", 0.06),
     "ring_translucent": ("#E6E7EF", 0.12),
     "scrim": ("#000000", 0.5),
-    "focus_ring": ("#A8B1F7", 1),
+    "focus_ring": ("#6AD9DA", 1),
     "photo_meta_bg": ("#000000", 0.55),
     "on_black_2": ("#FFFFFF", 0.6),
     "on_black_3": ("#FFFFFF", 0.7),
@@ -195,7 +195,7 @@ DERIVED_DARK = {
     "mine_wave_rest": ("#FFFFFF", 0.45),
     "avatar_edge": ("#E6E7EF", 0.1),
     "mine_selection": ("#FFFFFF", 0.35),
-    "search_hit": ("#A8B1F7", 0.22),
+    "search_hit": ("#6AD9DA", 0.22),
     "mine_search_hit": ("#000000", 0.28),
 }
 
@@ -469,3 +469,190 @@ def initials(name: str) -> str:
     if len(parts) == 1:
         return _utf16_prefix(parts[0], 2).upper()
     return (parts[0][0] + parts[-1][0]).upper()
+
+CHAT_COLORS = {
+    "petrol": {
+        "accent": [
+            "#006674",
+            "#6AD9DA"
+        ],
+        "accent-hover": [
+            "#005260",
+            "#9CEDF0"
+        ],
+        "accent-ink": [
+            "#FFFFFF",
+            "#061C24"
+        ],
+        "accent-soft": [
+            "#D5EFF1",
+            "#133840"
+        ],
+        "mine": [
+            "#006071",
+            "#006071"
+        ],
+        "mine-top": [
+            "#0A717C",
+            "#0A717C"
+        ],
+        "mine-bottom": [
+            "#074960",
+            "#074960"
+        ],
+        "mine-ink": [
+            "#FFFFFF",
+            "#FFFFFF"
+        ],
+        "mine-meta": [
+            "#EBFBFB",
+            "#EBFBFB"
+        ],
+        "mine-delivered": [
+            "#B8E4E9",
+            "#B8E4E9"
+        ],
+        "mine-read": [
+            "#FFFFFF",
+            "#FFFFFF"
+        ]
+    },
+    "cranberry": {
+        "accent": [
+            "#A52D54",
+            "#FFA4BC"
+        ],
+        "accent-hover": [
+            "#89233F",
+            "#FFBDD0"
+        ],
+        "accent-ink": [
+            "#FFFFFF",
+            "#31111E"
+        ],
+        "accent-soft": [
+            "#FFE2EA",
+            "#441E2C"
+        ],
+        "mine": [
+            "#A42C4A",
+            "#A42C4A"
+        ],
+        "mine-top": [
+            "#AC3A61",
+            "#AC3A61"
+        ],
+        "mine-bottom": [
+            "#852145",
+            "#852145"
+        ],
+        "mine-ink": [
+            "#FFFFFF",
+            "#FFFFFF"
+        ],
+        "mine-meta": [
+            "#FFF1F5",
+            "#FFF1F5"
+        ],
+        "mine-delivered": [
+            "#FFD1DF",
+            "#FFD1DF"
+        ],
+        "mine-read": [
+            "#FFFFFF",
+            "#FFFFFF"
+        ]
+    },
+    "pine": {
+        "accent": [
+            "#186545",
+            "#8ADFB2"
+        ],
+        "accent-hover": [
+            "#114D37",
+            "#ADF3CB"
+        ],
+        "accent-ink": [
+            "#FFFFFF",
+            "#0C2118"
+        ],
+        "accent-soft": [
+            "#DAF1E5",
+            "#17392E"
+        ],
+        "mine": [
+            "#146044",
+            "#146044"
+        ],
+        "mine-top": [
+            "#23714E",
+            "#23714E"
+        ],
+        "mine-bottom": [
+            "#0A4B3C",
+            "#0A4B3C"
+        ],
+        "mine-ink": [
+            "#FFFFFF",
+            "#FFFFFF"
+        ],
+        "mine-meta": [
+            "#EEFCF5",
+            "#EEFCF5"
+        ],
+        "mine-delivered": [
+            "#BFEDD3",
+            "#BFEDD3"
+        ],
+        "mine-read": [
+            "#FFFFFF",
+            "#FFFFFF"
+        ]
+    },
+    "periwinkle": {
+        "accent": [
+            "#5558B9",
+            "#A8B1F7"
+        ],
+        "accent-hover": [
+            "#4546A6",
+            "#BCC5FF"
+        ],
+        "accent-ink": [
+            "#F9FAFF",
+            "#0E0F23"
+        ],
+        "accent-soft": [
+            "#E2E6FF",
+            "#282A4B"
+        ],
+        "mine": [
+            "#5355B2",
+            "#5355B2"
+        ],
+        "mine-top": [
+            "#655EBA",
+            "#655EBA"
+        ],
+        "mine-bottom": [
+            "#414CAA",
+            "#414CAA"
+        ],
+        "mine-ink": [
+            "#FFFFFF",
+            "#FFFFFF"
+        ],
+        "mine-meta": [
+            "#EBEDFF",
+            "#EBEDFF"
+        ],
+        "mine-delivered": [
+            "#C9CFF2",
+            "#C9CFF2"
+        ],
+        "mine-read": [
+            "#FFFFFF",
+            "#FFFFFF"
+        ]
+    }
+}

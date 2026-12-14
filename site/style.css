@@ -5,7 +5,7 @@
    The black bands (opening, privacy, footer) stay black in both themes, the
    brand moment the pearl mark is drawn for. Black looks the same in light and
    dark, so filled controls on it use the light theme's values and links the
-   dark theme's accent (the --band-* values below are those token values). */
+   dark theme's accent (the generated --band-* values are those token values). */
 
 :root {
   --content: 1120px;
@@ -14,10 +14,6 @@
   --w-strong: 590;
   --w-medium: 510;
 
-  --band-accent: oklch(51% 0.15 278);        /* light --accent */
-  --band-accent-hover: oklch(45% 0.15 278);  /* light --accent-hover */
-  --band-accent-ink: oklch(98.5% 0.008 278); /* light --accent-ink */
-  --band-link: oklch(78% 0.1 278);           /* dark --accent */
   --band-decline: #a23b2b;                   /* light --danger */
   --band-accept: oklch(54% 0.085 172);       /* light --call-accept */
 

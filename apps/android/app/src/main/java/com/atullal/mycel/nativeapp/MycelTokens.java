@@ -112,7 +112,7 @@ public final class MycelTokens {
         {R.color.mycel_theirs, 0xFFD9DCE8, 0xFF262733},
         {R.color.mycel_surface_3, 0xFFD9DCE8, 0xFF2A2B37},
         {R.color.mycel_mine_meta, 0xFFFFFFFF, 0xFFFFFFFF},
-        {R.color.mycel_mine_delivered, 0xFFE4E7FF, 0xFFE4E7FF},
+        {R.color.mycel_mine_delivered, 0xFFF3F6FB, 0xFFF3F6FB},
         {R.color.mycel_toggle_off_ring, 0xFF646774, 0xFF858897},
         {R.color.mycel_nearby, 0xFF8E6210, 0xFFDCB05A},
         {R.color.mycel_waveform_rest, 0x80191C2B, 0x80E6E7EF},

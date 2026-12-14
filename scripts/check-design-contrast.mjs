@@ -7,6 +7,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { chatPalettes } from "./design-colors.mjs";
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const t = JSON.parse(readFileSync(join(root, "design/tokens.json"), "utf8"));
 const hc = t.increasedContrast ?? {};
@@ -18,13 +20,6 @@ const lum = ([r, g, b]) => {
 };
 const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 const over = (fg, alpha, bg) => fg.map((v, i) => alpha * v + (1 - alpha) * bg[i]);
-const colour = (name, mode, high) => {
-  if (name.startsWith("#")) return rgb(name);
-  const c = t.colors[name];
-  if (!c) throw new Error(`unknown colour token ${name}`);
-  return rgb((high && hc[name]?.[mode]) || c[mode].hex);
-};
-
 const TONES = t.avatar.tones;
 // [foreground, background, minimum, what]. A background may be [colour, alpha, over] for a translucent fill.
 const PAIRS = [
@@ -64,19 +59,29 @@ const PAIRS = [
 ];
 
 let fails = 0, total = 0;
-for (const mode of ["light", "dark"])
-  for (const high of [false, true]) {
-    for (const [fg, bg, min, what] of PAIRS) {
-      const back = Array.isArray(bg) ? over(colour(bg[0], mode, high), bg[1], colour(bg[2], mode, high)) : colour(bg, mode, high);
-      const r = ratio(colour(fg, mode, high), back);
-      total++;
-      if (r < min) { fails++; console.error(`FAIL ${mode}${high ? " high contrast" : ""}: ${what} ${r.toFixed(2)}:1, needs ${min}:1`); }
+function checkPalette(id, palette) {
+  const colour = (name, mode, high) => {
+    if (name.startsWith("#")) return rgb(name);
+    const c = t.colors[name];
+    if (!c) throw new Error(`unknown colour token ${name}`);
+    return rgb((high && hc[name]?.[mode]) || palette[name]?.[mode === "dark" ? 1 : 0] || c[mode].hex);
+  };
+
+  for (const mode of ["light", "dark"])
+    for (const high of [false, true]) {
+      for (const [fg, bg, min, what] of PAIRS) {
+        const back = Array.isArray(bg) ? over(colour(bg[0], mode, high), bg[1], colour(bg[2], mode, high)) : colour(bg, mode, high);
+        const r = ratio(colour(fg, mode, high), back);
+        total++;
+        if (r < min) { fails++; console.error(`FAIL ${id} ${mode}${high ? " high contrast" : ""}: ${what} ${r.toFixed(2)}:1, needs ${min}:1`); }
+      }
     }
+  // The toast action uses the other theme's accent on the ink pill.
+  for (const [mode, other] of [["light", "dark"], ["dark", "light"]]) {
+    const r = ratio(colour("accent", other), colour("ink", mode)); total++;
+    if (r < 4.5) { fails++; console.error(`FAIL ${id} ${mode}: toast action ${r.toFixed(2)}:1`); }
   }
-// The toast action uses the other theme's accent on the ink pill.
-for (const [mode, other] of [["light", "dark"], ["dark", "light"]]) {
-  const r = ratio(colour("accent", other), colour("ink", mode)); total++;
-  if (r < 4.5) { fails++; console.error(`FAIL ${mode}: toast action ${r.toFixed(2)}:1`); }
 }
+for (const [id, palette] of Object.entries(chatPalettes(t))) checkPalette(id, palette);
 if (fails) { console.error(`${fails} of ${total} contrast checks failed`); process.exit(1); }
 console.log(`all ${total} contrast checks pass`);
