@@ -216,6 +216,12 @@ In **0.1.1**, choose **New chat → Message yourself** to save notes and
 files in this profile. Linking profiles does not copy them. An encrypted
 backup can include them, and a paired Watch can show recent messages.
 
+To change how your messages look in **0.1.1**, open **Chat info → Chat color**.
+Try Petrol, Cranberry, Pine or Periwinkle. **Use default** follows the app
+color, currently Petrol. Only your outgoing messages in this chat on this
+device change. You can also set a color for **Message yourself**. The Watch
+companion uses the default.
+
 **Delivered** means the recipient's device confirmed receipt. A message
 may have arrived while confirmation is still on its way back. The original
 client uses these marks.

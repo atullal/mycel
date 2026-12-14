@@ -127,10 +127,15 @@ Then Chats.
 
 ## 2. Chats header
 
-Title **Chats**. Trailing: the new-chat ring button (accessibility **New
+On phones, the title is **Chats**. Trailing: the new-chat ring button (accessibility **New
 chat**), then your avatar, with your photo if you set one (accessibility
 **You: settings, devices and requests**). No lockup in the header or the
 sidebar on any platform.
+
+On Mac, group the sidebar toggle and New Chat in the unified toolbar.
+On Linux, center **Chats** between **New chat** and **Main menu**.
+The menu shows your profile and gives access to settings, devices and
+requests. On iPad, the sidebar toggle is available at regular width.
 
 When the device has neither internet nor a local network, the title gains
 the subtitle **No network** (meta, `ink-2`). Messages to someone in
@@ -204,6 +209,12 @@ In Find people nearby, someone who hasn't chosen to show their name reads
 
 Title **Chat info** for one-to-one and group chats alike (desktop and iPad:
 the inspector, with a close button; phone: a pushed page).
+
+**Appearance** includes **Chat color** for private notes, direct and group
+chats. Offer **Use default**, **Petrol**, **Cranberry**, **Pine** and
+**Periwinkle** with a preview of “Your messages look like this.” Explain
+“This color applies only to this chat on this device.” The Watch companion
+uses the app default.
 
 1. Header: avatar 96, name (emptyTitle role), subtitle: presence
    (**Nearby** / **Online** / **No live connection**) or **{n}

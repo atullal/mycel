@@ -4,7 +4,7 @@
 
 ## Build and scope
 
-The signed standard build uses package `com.atullal.mycel.nativeapp`, version 0.1.1, code 4, arm64, min SDK 26 and target SDK 36. The signed AAB has SHA-256 `a3762dd476e3ee43eacbf26197271cd0865532e00b8ebb327ce9f92c33c8caed`. The Android 16 emulator showed nearby name sharing off on a new profile and after a beta upgrade. Changing the switch persisted across relaunches. Earlier releases can still share a name automatically.
+The signed standard build uses package `com.atullal.mycel.nativeapp`, version 0.1.1, code 4, arm64, min SDK 26 and target SDK 36. The signed AAB has SHA-256 `3a9f97f99b6ede0b8c9aa94947941493c4bf0744670fff5d8d756e20dee2c4c7`. The Android 16 emulator showed nearby name sharing off on a new profile and after a beta upgrade. Changing the switch persisted across relaunches. Earlier releases can still share a name automatically.
 
 The [Gradle configuration](../../apps/android/app/build.gradle), release dependency tree and generated BuildConfig showed ZXing, AndroidX, no Firebase dependency and an empty wake endpoint. The [standard wake implementation](../../apps/android/app/src/local/java/com/atullal/mycel/nativeapp/WakeDelivery.java) cannot receive provider wakes. Confirm the exact artifacts across regions and active tracks. Google uses a package-wide disclosure. Reconcile any wake-enabled build, SDK changes and the new share and calling paths first.
 

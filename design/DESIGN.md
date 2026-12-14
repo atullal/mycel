@@ -62,7 +62,7 @@ The eight questions from board 07, answered on board 08 and revised since.
    otherwise their initials on a pale tint (7.2). Many people will never
    set a photo, so initials must look finished. Circles mean people;
    rounded squares mean Mycel and your own devices.
-4. **Bubbles.** Tailless, on both sides. Yours are a periwinkle gradient,
+4. **Bubbles.** Tailless, on both sides. Yours are a Petrol gradient by default,
    `mine-top` to `mine-bottom`, anchored to the chat column rather than to
    each bubble, as in iMessage (7.3). Theirs are `theirs`, light grey on the
    white ground. Runs are shown by a 6 corner on the sender's side, not a
@@ -106,9 +106,9 @@ Added on 14 December 2026:
 - Light theme: a white ground. `bg`, `surface` and `raised` are all white;
   grey is kept for things that sit on the ground (see "Light grounds"). The
   dark theme keeps its tinted night layers.
-- Periwinkle (`accent`) is for the one main action on a screen. In the chat
-  list it means unread and nothing else (7.1). Your bubbles and the send
-  button carry the `mine` periwinkle.
+- Petrol (`accent`) is for the one main action on a screen. In the chat
+  list it means unread and nothing else (7.1). Your outgoing bubbles use the
+  chat’s chosen gradient. Status indicators and avatars keep their own colours.
 - Ochre (`nearby`) means nearby: reachable over the local network or
   Bluetooth. It is used for nothing else. No avatar tone is ochre: olive
   replaced it on 14 December 2026, because the ochre tone matched
@@ -142,7 +142,7 @@ Added on 14 December 2026:
   Fixed-width slots stay fixed up to the accessibility sizes, where each
   element reflows as its "At accessibility sizes" line says.
 - Every focusable element shows keyboard focus with a 2 px `focus-ring`
-  (accent at full strength, 6.0 : 1 on white) at an offset of 2, following
+  (accent at full strength, 6.66 : 1 on white) at an offset of 2, following
   the element's radius plus 2. Each element's "Focus" line gives the
   exceptions. Linux uses this ring, not Adwaita's.
 - Motion: enter 450 ms `ease-enter` (0.05, 0.7, 0.1, 1); exit 220 ms
@@ -227,24 +227,24 @@ Pairs:
 | --- | --- | --- | --- |
 | `ink` / `ink-2` / `ink-3` on white or `bg` | 16.90 / 7.48 / 5.62 | 15.8 / 8.7 / 5.6 | 4.5 |
 | `theirs-ink` on `theirs` | 13.68 | | 4.5 |
-| White text on your gradient | 5.44–7.40 | same | 4.5 |
-| `mine-meta` on your gradient | 4.68–6.37 | same | 4.5 |
-| `mine-delivered` tick on your gradient | 3.54–4.82 | same | 3 |
+| White text on your gradient | 5.73–9.85 | same | 4.5 |
+| `mine-meta` on your gradient | 5.38–9.26 | same | 4.5 |
+| `mine-delivered` tick on your gradient | 4.18–7.19 | same | 3 |
 | `ink-2` on a `tint-*` | 5.91–6.08 | 6.06–6.17 | 4.5 |
 | `avatar-ink-*` on its `tint-*` | 4.61–4.65 | 4.60–4.64 | 4.5 |
-| `accent` on white / grey 1 / `theirs` | 6.03 / 5.30 / 4.88 | | 4.5 |
-| `accent-hover` (quote name) on `theirs` | 6.34 | 10.14 | 4.5 |
+| `accent` on white / grey 1 / `theirs` | 6.66 / 5.85 / 5.39 | | 4.5 |
+| `accent-hover` (quote name) on `theirs` | 7.16 | 12.74 | 4.5 |
 | `ink-2` placeholder on `surface-3` | 6.06 | 6.98 | 4.5 |
-| `focus-ring` on white | 6.03 | | 3 |
+| `focus-ring` on white | 6.66 | | 3 |
 | `toggle-off-ring` on `fill` | 3.21 | 3.38 | 3 |
 | White on `photo-meta-bg` over a white photo | 4.74 | same | 4.5 |
-| Toast action on the toast pill | 8.29 | 4.89 | 4.5 |
+| Toast action on the toast pill | 10.10 | 5.41 | 4.5 |
 | `read` disc on white | 5.12 | | 3 |
 | `online` dot on white / grey 1 | 4.82 / 4.23 | | 3 |
 | `nearby` dot on white / grey 1 | 3.62 / 3.18 | | 3 |
 | `on-black-accept` / `on-black-danger` on black | 4.36 / 3.20 | same | 3 |
 | White glyph on accept / decline | 4.82 / 6.57 | same | 3 |
-| `mine-ink` glyph on the `mine` send button | 6.34 | same | 3 |
+| `mine-ink` glyph on the `mine` send button | 7.21 | same | 3 |
 
 Edges, for orientation (not WCAG minimums): `theirs` on white 1.24, grey 1
 on white 1.14, `line-soft` on white 1.35 and on grey 1 1.19, `line` on
@@ -267,8 +267,8 @@ web. The generated files carry them: `Pair.lightHC` and `darkHC` in Swift,
 | `line` | `#D2D5E1` / `#2E2F3B` | `#8E91A0` / `#5A5C6B` |
 | `theirs` | `#E4E7F1` / `#1B1C25` | `#D9DCE8` / `#262733` |
 | `surface-3` | `#E4E7F1` / `#22232E` | `#D9DCE8` / `#2A2B37` |
-| `mine-meta` | `#EBEDFF` | white |
-| `mine-delivered` | `#C9CFF2` | `#E4E7FF` |
+| `mine-meta` | `#EBFBFB` | white |
+| `mine-delivered` | `#B8E4E9` | `#F3F6FB` |
 | `toggle-off-ring` | `#838594` / `#6E7080` | `#646774` / `#858897` |
 | `nearby` (light only) | `#B07D1C` | `#8E6210` (4.72 : 1 on grey 1) |
 | `waveform-rest` | ink 30 % | ink 50 % |
@@ -572,10 +572,14 @@ chat header avatar) take the ring around the circle, radius full.
 
 ### 7.3 Bubbles
 
-Chat ground is `bg`.
+Chat ground is `bg`. The values below describe Petrol. A colour selected in
+**Chat info → Chat color** changes the outgoing palette for this chat in
+this local profile. **Use default** clears the override. An explicit Petrol
+choice stays Petrol if the app default changes. Incoming messages, avatars,
+presence, navigation and other conversations retain their normal colours.
 
-- **Yours:** a vertical gradient from `mine-top` `#655EBA` to `mine-bottom`
-  `#414CAA`, the same in light and dark. The gradient spans the chat
+- **Yours:** a vertical gradient from `mine-top` `#0A717C` to `mine-bottom`
+  `#074960`, the same in light and dark. The gradient spans the chat
   column's visible height, top to bottom, and each bubble shows the slice
   behind it, so a bubble's colour depends on where it sits and changes as
   you scroll. It spans the chat column, not the window and not the bubble,
@@ -584,7 +588,7 @@ Chat ground is `bg`.
   later). A bubble lifted out of the column, into a context-menu preview or
   a drag, keeps the colour it had at rest. Where a gradient can't be drawn
   (the message info preview, share previews), use the flat `mine`
-  `#5355B2`.
+  `#006071`.
 - **Theirs:** `theirs` fill, `theirs-ink` text. No border, no shadow, no
   tail.
 - Text: body. Padding 10 × 14 (desktop 8 × 12); bottom padding 8 when the
@@ -776,15 +780,29 @@ almost all the time.
 - **Ring button:** 40 circle (desktop 32), 1 `line` ring inside, glyph 20
   at 1.75, `ink`. The standard icon button inside content on every
   platform.
-- **Chat header:** height 56 (desktop 52), on `bg`; a `line-soft` hairline
-  appears only once content scrolls under it. Back 40 (glyph 22), avatar 40
+- **Chat header:** height 56 (desktop 52). Back 40 (glyph 22), avatar 40
   (desktop 32), name in the title role, status in meta `ink-2` after an 8
   dot. Status words: "Nearby" (nearby dot), "Online" (online dot), "Not
-  reachable right now" (no dot); group chats show "4 people". Actions: ring
-  buttons for audio and video calls.
+  reachable right now" (no dot). Group chats show "4 people".
+- **Apple conversation header** keeps the avatar, name, status and controls
+  sharp while messages scroll underneath. Fade the blurred material into the
+  conversation over the lower portion of the header and 12 points beyond it.
+  Omit the divider. Keep messages clear of the status icons and allow the
+  first message to scroll fully into view. Use a solid background with Reduce
+  Transparency, during search and while Mac call controls are visible.
 - **Mac window:** the system title bar with a unified toolbar; the window
   title is the open chat. Call, Video and Chat Info are toolbar items. No
-  custom drag area and no traffic-light inset.
+  custom drag area and no traffic-light inset. At 1100 × 720, use a 280
+  sidebar, 500 conversation and 320 inspector. The three headers align at
+  52. Group the sidebar toggle with New Chat (76 × 32) and group Voice
+  Call, Video Call and Chat Info (112 × 32). The open inspector gives Chat
+  Info an `accent-soft` capsule. Place the 256 × 32 search field directly
+  below the toolbar.
+- **Linux window** uses a 300-wide sidebar by default. Its 52-high header
+  centers Chats between New chat and Main menu. Header buttons are 34 × 34,
+  radius 8, transparent at rest. Search chats is 34 high with 12 side insets.
+  The conversation header has a bottom hairline and follows the system
+  window control layout.
 - **Desktop sidebar:** `surface`, white in light like the chat beside it,
   with a 1 px `line-soft` hairline between them. Its header follows the
   chat header. No sidebar material or vibrancy on Mac, no libadwaita grey on
@@ -957,9 +975,8 @@ readers, read title first.
 
 - **Toast:** an `ink` pill, minimum height 44, padding 0 × 18 (with an
   action: 18 leading, 6 trailing), toast role in `accent-ink`. The action is
-  toast 600 in the other theme's `accent`: `#A8B1F7` on the dark pill in
-  the light theme (8.3 : 1), `#5558B9` on the light pill in the dark theme
-  (4.9 : 1). `shadow-pop`. Centred, 12 above the composer or the bottom
+  toast 600 in the other theme's `accent`: `#6AD9DA` on the dark pill in
+  the light theme, `#006674` on the light pill in the dark theme. `shadow-pop`. Centred, 12 above the composer or the bottom
   edge.
   - 4 s, or 6 s with an action; on Android, the recommended timeout for
     that duration. It stays while it has focus or the pointer, and while a
@@ -1151,7 +1168,7 @@ state from `SCREENS.md` §16 while a file is dragged over it.
 | Regular | Android 600–839 dp | Sidebar (Chats) beside the open chat. Chat info opens as a sheet |
 | Expanded | Android 840 dp and wider; Mac; Linux 700 px and wider; iPad at regular width | Sidebar, chat and the inspector: chat info as a trailing column |
 
-- **Widths:** sidebar 280–440, ideal 320, resizable by dragging its edge
+- **Widths:** sidebar 280–440, ideal 280 on Mac, 300 on Linux and 375 on iPad, resizable by dragging its edge
   (Mac `.pointerStyle(.columnResize)`). Inspector 280–400, ideal 320. The
   inspector is a column only while the chat column keeps at least 420;
   below that it closes (Mac) or chat info opens as a sheet (iPad, Android,

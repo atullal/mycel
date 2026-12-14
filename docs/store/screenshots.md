@@ -10,6 +10,31 @@ Capture from the signed candidate or a simulator build of the same source revisi
 4. **Turn each defect into a check.** Reproduce it on the earlier build. Add a failing assertion for the affected control or state, then rerun it against the package. For example, [the GTK test](../../apps/linux/test_typography.py) checks the font that drew the glyphs, text scaling and the four insets of the profile avatar.
 5. **Record the review.** Attach privacy-safe before and after images with the expected and observed results. Have a second reviewer inspect them where available. Record any untested configuration or unresolved difference. Keep affected store captures out of the submission until reviewed.
 
+Compare the running window against the corresponding Paper board. Evaluate
+the title bar with system controls included. An in-app snapshot may omit the
+window controls or miss a second title bar. The reference layouts are in
+[the desktop and tablet design spec](../../design/DESIGN.md).
+Record differences caused by native platform behavior. Use the current
+[design tokens](../../design/tokens.json) for colors.
+
+| Surface | Regression checks |
+| --- | --- |
+| Mac at 1100 × 720 | Align the traffic lights and both toolbar groups with the contact and Chat Info title. Show and hide both panes. Check the latest message at minimum width and with the inspector open. |
+| Linux at 1100 × 720 | Center Chats in the sidebar between New chat and Main menu. Check the title, both hit areas and the menu avatar at both text sizes. |
+| iPad at regular and compact widths | Verify sidebar and inspector toggles, selected row, collapse behavior, message visibility and safe areas. |
+| iPhone and Android | Inspect reply, filename, attachment icon, timestamp, empty composer and search. Reopen after changing color, check another conversation and reset. |
+| Watch at 40 and 42 mm | Use long titles at accessibility sizes and check the full final message and receipt above Reply. |
+
+On Apple, scroll a long thread in both directions. Messages should fade
+behind the fixed header without a horizontal rule. Check that the first
+message can clear the header, the controls remain sharp and the status
+icons never overlap text. Repeat with Reduce Transparency enabled and
+confirm that the solid background keeps the entire header legible.
+
+Run `MacToolbarTests` and `ConversationAppearanceTests` from their Xcode
+schemes. Android uses `ChatAppearanceTest` and `RenderedControlsTest` on an
+emulator. Record the runner and result separately from the archive build.
+
 The GTK package check runs in native CI under Xvfb. For a local run with the same display backend, install Xvfb and xauth and run the following after extracting the candidate.
 
 ```sh
