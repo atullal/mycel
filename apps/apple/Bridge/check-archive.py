@@ -5,6 +5,8 @@ import plistlib
 import subprocess
 import sys
 
+INFO = Path(__file__).resolve().parents[1] / "Info"
+
 
 def require(condition, message):
     if not condition:
@@ -19,7 +21,7 @@ def read(path):
 
 def check_manifest(directory, source):
     name = "PrivacyInfo.xcprivacy"
-    expected = read(Path(__file__).resolve().parents[1] / "Info" / source / name)
+    expected = read(INFO / source / name)
     require(read(directory / name) == expected, f"Wrong manifest in {directory}")
 
 
@@ -43,9 +45,8 @@ def main():
     contents = app / "Contents" if platform == "mac" else app
     check_manifest(contents / "Resources" if platform == "mac" else app, ".")
     info = read(contents / "Info.plist")
-    purposes = ["Camera", "BluetoothAlways", "Microphone", "LocalNetwork"]
+    purposes = ["Camera", "BluetoothAlways", "Microphone", "LocalNetwork", "PhotoLibraryAdd"]
     if platform == "ios":
-        purposes.append("PhotoLibraryAdd")
         watch = app / "Watch/MycelWatch.app"
         check_manifest(watch, "Watch")
         companion = read(watch / "Info.plist")
@@ -53,11 +54,18 @@ def main():
                 "Watch bundle points to the wrong companion")
         for key in ["CFBundleVersion", "CFBundleShortVersionString"]:
             require(companion[key] == info[key], f"Watch {key} mismatch")
+        if signing == "signed":
+            for bundle in [watch, app]:
+                subprocess.run(["codesign", "--verify", "--strict", bundle], check=True)
     elif signing == "signed":
         check_mac_signature(app)
+    # macOS and both iOS variants share the same five permission prompts.
+    # Compare the built product, including any alternate INFOPLIST_FILE.
+    standard = read(INFO / "MycelMobile.plist")
     for purpose in purposes:
         key = f"NS{purpose}UsageDescription"
         require(info.get(key, "").strip(), f"Missing {key} in {contents}")
+        require(info[key] == standard[key], f"Unexpected {key} in {contents}")
     print(f"Checked {signing} {platform} archive resources and permission descriptions")
 
 

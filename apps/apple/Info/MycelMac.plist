@@ -41,7 +41,7 @@
 	<key>MycelWakeEndpoint</key>
 	<string>$(MYCEL_WAKE_ENDPOINT)</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Mycel uses Bluetooth to reach contacts close by when there’s no network. People nearby see your name only if you turn on name sharing.</string>
+	<string>Mycel uses Bluetooth to reach your contacts close by when there’s no network. People nearby see your name only if you choose to show it.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_mycel._udp</string>
@@ -53,5 +53,7 @@
 	<string>Mycel finds your contacts on this network and sends them messages, calls and files directly, without a server.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Mycel uses the microphone for voice and video calls and for voice messages.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Mycel saves the photos and videos you choose to your library.</string>
 </dict>
 </plist>

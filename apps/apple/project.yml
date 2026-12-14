@@ -30,7 +30,8 @@ targetTemplates:
         NSCameraUsageDescription: Mycel uses the camera for video calls, photos you send and scanning a contact’s QR code.
         NSMicrophoneUsageDescription: Mycel uses the microphone for voice and video calls and for voice messages.
         NSLocalNetworkUsageDescription: Mycel finds your contacts on this network and sends them messages, calls and files directly, without a server.
-        NSBluetoothAlwaysUsageDescription: Mycel uses Bluetooth to reach contacts close by when there’s no network. People nearby see your name only if you turn on name sharing.
+        NSBluetoothAlwaysUsageDescription: Mycel uses Bluetooth to reach your contacts close by when there’s no network. People nearby see your name only if you choose to show it.
+        NSPhotoLibraryAddUsageDescription: Mycel saves the photos and videos you choose to your library.
         NSBonjourServices: [_mycel._udp, _mycel-p2p._udp]
     settings:
       base:
@@ -81,7 +82,6 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
     info:
       properties:
-        NSPhotoLibraryAddUsageDescription: Mycel saves the photos and videos you choose to your library.
         UILaunchScreen: { UIColorName: LaunchBackground }
         UIBackgroundModes: [audio, remote-notification]
         MycelAPNSEnvironment: "$(MYCEL_APNS_ENVIRONMENT)"
