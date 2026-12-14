@@ -5,6 +5,9 @@
 //! - `mycel id`     : print this device's contact code
 //! - `mycel call`   : invoke one runtime command against a running `serve`
 
+mod command;
+
+use command::{MAX_COMMAND_BYTES, command_args};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -220,22 +223,6 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 #[derive(Deserialize, Default)]
 struct TokenQ {
     t: Option<String>,
-}
-
-// The HTTP command envelope contains text, IDs and references to staged files.
-// Even a fully JSON-escaped 16 KiB message fits. Uploads stream separately.
-const MAX_COMMAND_BYTES: usize = 256 * 1024;
-
-fn command_args(body: &[u8]) -> Result<Value, &'static str> {
-    if body.len() > MAX_COMMAND_BYTES {
-        return Err("command too large");
-    }
-    if body.is_empty() {
-        return Ok(Value::Null);
-    }
-    let args: Option<serde_json::Map<String, Value>> =
-        serde_json::from_slice(body).map_err(|_| "expected a JSON object or null")?;
-    Ok(args.map_or(Value::Null, Value::Object))
 }
 
 // A command that reads a file must use the exact path returned by /api/upload.
