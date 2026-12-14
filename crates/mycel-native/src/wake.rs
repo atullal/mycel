@@ -292,6 +292,7 @@ async fn post(endpoint: &str, route: &str, envelope: Value) -> Result<()> {
     #[cfg(feature = "pq-tls")]
     let provider = mycel_node::transport_crypto();
     #[cfg(not(feature = "pq-tls"))]
+    #[expect(deprecated, reason = "The non-PQ build intentionally uses ring without aws-lc-rs.")]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let tls = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()?

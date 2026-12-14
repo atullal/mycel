@@ -122,6 +122,7 @@ mod tests {
     async fn classical_only_peer_connects_in_both_directions() -> Result<()> {
         let mut aws_classical = aws_lc_rs::default_provider();
         aws_classical.kx_groups = vec![kx_group::X25519];
+        #[expect(deprecated, reason = "This interoperability test must exercise a classical-only ring peer.")]
         let ring_classical = Arc::new(rustls::crypto::ring::default_provider());
 
         for classical in [Arc::new(aws_classical), ring_classical] {
