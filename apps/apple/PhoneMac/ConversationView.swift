@@ -10,6 +10,9 @@ struct ConversationView: View {
     let chat: Chat
     @EnvironmentObject private var model: ChatsModel
     @Environment(\.scenePhase) private var phase
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
 
     // Timeline
     @State private var messages: [ChatMessage] = []
@@ -317,8 +320,8 @@ struct ConversationView: View {
 
     // MARK: Timeline (host MessageList)
 
-    // The first short page needs a measured height before the bottom anchor
-    // is resolved. Lazy estimates can leave the newest rows below the composer.
+    // Split views need a measured first page for short threads. On compact
+    // screens the same page can overflow, so keep the lazy bottom anchor.
     @ViewBuilder
     private func timelineStack<Rows: View>(@ViewBuilder rows: () -> Rows) -> some View {
         if measureFirstPage {
@@ -493,7 +496,7 @@ struct ConversationView: View {
             #if os(iOS)
             // ConversationView is keyed by chat. Choose once so an incoming message
             // never swaps the stack or resets existing rows as the thread grows.
-            if !loadedOnce { measureFirstPage = page.count <= 12 }
+            if !loadedOnce { measureFirstPage = sizeClass == .regular && page.count <= 12 }
             #endif
             hasEarlier = page.count > count
             apply(Array(page.suffix(count)))
