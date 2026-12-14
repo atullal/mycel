@@ -146,6 +146,8 @@ pub struct NodeOptions {
     pub custody_path: Option<PathBuf>,
     /// Where blobs live. `None` disables blob storage.
     pub blob_dir: Option<PathBuf>,
+    /// Local donation limit, applied before the first incoming file request.
+    pub cache_budget: u64,
     pub invite_policy: InvitePolicy,
     /// Additional consent gate for incoming Put/Offer, after membership.
     pub blob_push_policy: BlobPushPolicy,
@@ -197,6 +199,7 @@ impl NodeOptions {
             store: None,
             custody_path: None,
             blob_dir: None,
+            cache_budget: chunks::DEFAULT_CACHE_BUDGET,
             invite_policy: Arc::new(|_, _| true),
             blob_push_policy: Arc::new(|_, _| true),
             accept_relay_invites: false,
@@ -1498,7 +1501,7 @@ impl Node {
         };
         let (events, _) = broadcast::channel(1024);
         let pool = Pool::new(endpoint.clone());
-        let chunks = chunks::Chunks::open(opts.blob_dir.as_deref());
+        let chunks = chunks::Chunks::open(opts.blob_dir.as_deref(), opts.cache_budget);
         let inner = Arc::new(Inner {
             keys,
             mode: opts.mode,

@@ -65,6 +65,19 @@ pub struct NativeNode {
 
 impl NativeNode {
     fn open(path: PathBuf, default_mode: NetworkMode) -> Result<Self> {
+        Self::start(path, default_mode, false)
+    }
+
+    fn open_with_mode(path: PathBuf, word: &str) -> Result<Self> {
+        let mode = match word {
+            "lan" => NetworkMode::Lan,
+            "internet" => NetworkMode::Internet,
+            _ => return Err(anyhow!("Choose Local only or Any network.")),
+        };
+        Self::start(path, mode, true)
+    }
+
+    fn start(path: PathBuf, default_mode: NetworkMode, initial_choice: bool) -> Result<Self> {
         mycel_node::install_default_crypto_provider();
         // The Wasm validator is compiled at startup. Swift cooperative workers
         // and platform callback threads can have stacks smaller than its compiler
@@ -72,17 +85,17 @@ impl NativeNode {
         std::thread::Builder::new()
             .name("mycel-native-open".into())
             .stack_size(8 * 1024 * 1024)
-            .spawn(move || Self::open_on_worker(path, default_mode))?
+            .spawn(move || Self::open_on_worker(path, default_mode, initial_choice))?
             .join()
             .map_err(|_| anyhow!("Mycel startup stopped unexpectedly"))?
     }
 
-    fn open_on_worker(path: PathBuf, default_mode: NetworkMode) -> Result<Self> {
+    fn open_on_worker(path: PathBuf, default_mode: NetworkMode, initial_choice: bool) -> Result<Self> {
         let profile = mycel_node::recovery::ActiveProfile::open(&path)?;
         let path = profile.path()?;
         let executor = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
         let mode = Runtime::launch_network_mode(&path, default_mode);
-        let node = executor.block_on(Runtime::open_with(RuntimeOptions {
+        let options = RuntimeOptions {
             data_dir: path,
             mode,
             name: None,
@@ -91,7 +104,12 @@ impl NativeNode {
             default_name: Some(String::new()),
             keeper: false,
             port: 0,
-        }))?;
+        };
+        let node = if initial_choice {
+            executor.block_on(Runtime::open_with_initial_mode(options))?
+        } else {
+            executor.block_on(Runtime::open_with(options))?
+        };
         let wake = Arc::new(wake::Wake::open(&node));
         let renewal = wake.clone();
         executor.spawn(async move {
@@ -210,8 +228,14 @@ impl NativeNode {
                 }
                 Ok(result)
             }
-            "add_contact" | "add_nearby_contact" | "remove_contact" | "set_peer_blocked" | "accept_request"
-            | "decline_request" => {
+            "add_contact"
+            | "add_nearby_contact"
+            | "remove_contact"
+            | "set_peer_blocked"
+            | "accept_request"
+            | "decline_request"
+            | "group_invite_respond"
+            | "group_invite_approve" => {
                 let result = self.executor.block_on(dispatch::dispatch(&self.node, command, args))?;
                 let wake = self.wake.clone();
                 self.executor.spawn(async move {
@@ -305,6 +329,31 @@ pub unsafe extern "C" fn mycel_native_open(path: *const c_char, out: *mut *mut N
             _ => NetworkMode::Internet,
         };
         let handle = NativeNode::open(PathBuf::from(path), default_mode)?;
+        unsafe { *out = Box::into_raw(Box::new(handle)) };
+        Ok(())
+    })();
+    string_result(match result {
+        Ok(()) => json!({"value":true}),
+        Err(e) => json!({"error":format!("{e:#}")}),
+    })
+}
+
+/// Open a native profile with an explicit first-run network selection.
+///
+/// # Safety
+/// `path` and `mode` are valid C strings and `out` points to writable handle storage.
+/// Release the returned string and any successful handle using this API.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mycel_native_open_with_mode(
+    path: *const c_char,
+    mode: *const c_char,
+    out: *mut *mut NativeNode,
+) -> *mut c_char {
+    let result = (|| -> Result<()> {
+        unsafe { *out = ptr::null_mut() };
+        let path = unsafe { CStr::from_ptr(path) }.to_str()?;
+        let mode = unsafe { CStr::from_ptr(mode) }.to_str()?;
+        let handle = NativeNode::open_with_mode(PathBuf::from(path), mode)?;
         unsafe { *out = Box::into_raw(Box::new(handle)) };
         Ok(())
     })();

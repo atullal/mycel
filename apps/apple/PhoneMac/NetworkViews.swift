@@ -50,7 +50,7 @@ struct MycelNetwork: Decodable, Equatable {
 enum ConnectionMode: String, CaseIterable, Identifiable {
     case internet, lan
     var id: String { rawValue }
-    var title: String { self == .internet ? "Any network" : "Local only" }
+    var title: String { self == .internet ? String(localized: "Any network") : String(localized: "Local only") }
     var detail: String {
         self == .internet ? "Use the internet and nearby devices." : "Use nearby connections, including Wi-Fi and Bluetooth."
     }
@@ -126,7 +126,9 @@ final class NetworkMonitor: ObservableObject {
     }
 
     func setMode(_ mode: ConnectionMode, model: ChatsModel) async throws {
-        status = try await model.engine.call("set_network_mode", ["mode": mode.rawValue])
+        let network: MycelNetwork = try await model.engine.call("set_network_mode", ["mode": mode.rawValue])
+        status = network
+        model.backgroundDelivery.networkChanged(network, model: model)
     }
 }
 
@@ -371,5 +373,95 @@ struct RelayingView: View {
         guard let relay = network.relay else { return "Unavailable" }
         if relay.relaying { return relay.clients > 0 ? "Relaying for \(relay.clients)" : "Ready" }
         return relay.metered ? "Off on mobile data" : "Unavailable"
+    }
+}
+
+/// Shown before any request can start the Rust runtime on a new installation.
+struct InitialNetworkChoice: View {
+    @EnvironmentObject private var model: ChatsModel
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var selection: ConnectionMode = .internet
+    @State private var opening = false
+    @State private var failure: String?
+
+    var body: some View {
+        GeometryReader { bounds in
+            ScrollView {
+                VStack(spacing: Theme.Space.xl) {
+                    Spacer(minLength: 0)
+                    MycelLockup(height: 72, onBlack: true)
+                    Text("How should Mycel connect?")
+                        .mycelType(Theme.Typo.display).foregroundStyle(Color.white)
+                        .multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
+                    VStack(spacing: Theme.Space.m) {
+                        option(.internet, symbol: "globe", title: "Any network",
+                               detail: "Reach people over the internet and nearby, even through other devices.")
+                        option(.lan, symbol: "dot.radiowaves.left.and.right", title: "Local only",
+                               detail: "Connect over local Wi-Fi and Bluetooth. Mycel won’t use the internet for messaging or discovery.")
+                    }
+                    Text("You can change this later in Settings.")
+                        .mycelType(Theme.Typo.meta).foregroundStyle(Theme.onBlack2)
+                        .multilineTextAlignment(.center)
+                    if let failure {
+                        Text(verbatim: failure).mycelType(Theme.Typo.body)
+                            .foregroundStyle(Color(fixed: MycelTokens.danger.dark))
+                    }
+                    Spacer(minLength: 0)
+                    Button(action: begin) {
+                        if opening { MycelLoader(scale: .small) } else { Text("Continue") }
+                    }
+                    .buttonStyle(PrimaryButtonStyle(fullWidth: true, onBlack: true))
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("networkContinue")
+                }
+                .disabled(opening)
+                .frame(maxWidth: 420)
+                .padding(Theme.Space.xl)
+                .frame(maxWidth: .infinity, minHeight: bounds.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .background(Theme.brandGround.ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
+    }
+
+    private func option(_ mode: ConnectionMode, symbol: String, title: LocalizedStringKey,
+                        detail: LocalizedStringKey) -> some View {
+        Button {
+            selection = mode
+            failure = nil
+        } label: {
+            HStack(alignment: .top, spacing: Theme.Space.m) {
+                if !typeSize.isAccessibilitySize {
+                    Image(systemName: symbol).font(.body.weight(.medium))
+                        .foregroundStyle(Theme.OnBlack.accent).frame(width: 24).accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                    Text(title).mycelType(Theme.Typo.name).foregroundStyle(Color.white)
+                    Text(detail).mycelType(Theme.Typo.preview).foregroundStyle(Theme.onBlack2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                ChoiceMark(selected: selection == mode)
+            }
+            .multilineTextAlignment(.leading).padding(Theme.Space.l)
+            .background(Theme.onBlackFill, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card)
+                .strokeBorder(Theme.OnBlack.accent.opacity(selection == mode ? 0.8 : 0), lineWidth: 1.5))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selection == mode ? .isSelected : [])
+        .accessibilityIdentifier("networkChoice." + mode.rawValue)
+    }
+
+    private func begin() {
+        guard !opening else { return }
+        opening = true
+        Task {
+            do { try await model.begin(selection) }
+            catch { failure = error.localizedDescription; opening = false }
+        }
     }
 }

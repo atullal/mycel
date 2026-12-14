@@ -24,7 +24,8 @@ final class Channels {
     static final String CALLS = "incoming_calls";
     static final String MISSED_CALLS = "missed_calls";
     static final String REQUESTS = "requests";
-    /** Ongoing calls: the call service's own notification, silent. */
+    static final String NEARBY = "nearby_session";
+    /** Silent channel dedicated to the call service. */
     static final String ONGOING = "ongoing_call";
 
     private static final String[] LEGACY = {"chats", "calls"};
@@ -56,6 +57,11 @@ final class Channels {
             case REQUESTS:
                 ch = new NotificationChannel(id, "Message requests and invitations", NotificationManager.IMPORTANCE_LOW);
                 ch.setDescription("People who aren’t in your contacts, and invitations to groups.");
+                break;
+            case NEARBY:
+                ch = new NotificationChannel(id, c.getString(R.string.session_title), NotificationManager.IMPORTANCE_LOW);
+                ch.setDescription(c.getString(R.string.session_channel));
+                ch.setSound(null, null);
                 break;
             case ONGOING:
                 ch = new NotificationChannel(id, "Ongoing calls", NotificationManager.IMPORTANCE_LOW);

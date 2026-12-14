@@ -31,12 +31,14 @@ mod call_wake;
 mod contacts;
 mod device_link;
 mod downloads;
+mod group_invites;
 mod keeper;
 mod mentions;
 pub mod privacy;
 #[cfg(test)]
 mod profile_tests;
 pub mod recovery;
+mod resources;
 #[cfg(test)]
 mod return_tests;
 mod space_keys;
@@ -181,6 +183,8 @@ pub struct Runtime {
     next_mode: Mutex<NetworkMode>,
     keeper: bool,
     carrier_settings: Mutex<()>,
+    resources: Mutex<resources::Preferences>,
+    relay_available: bool,
     text_send_lock: Mutex<()>,
     default_keeper: Mutex<keeper::KeeperPlan>,
     /// Reduced chat views, invalidated whenever a space changes.
@@ -204,6 +208,7 @@ pub struct Runtime {
     direct_chat_creation: Mutex<()>,
     self_chat_id: Mutex<Option<SpaceId>>,
     device_link_lock: Mutex<()>,
+    group_invites: Mutex<group_invites::Pending>,
     continuation_people_cache: Mutex<device_link::PeopleCache>,
     call_wake_receipts: Mutex<()>,
     /// Names people announced (Profile ops), across all conversations.
@@ -568,8 +573,28 @@ impl Runtime {
         opts: RuntimeOptions,
         configure: impl FnOnce(SignPk, &mut NodeOptions),
     ) -> Result<Arc<Runtime>> {
+        Self::open_inner(opts, false, configure).await
+    }
+
+    /// Persist the first native setup choice after provisioning the identity,
+    /// before opening the database or starting any discovery or transport.
+    /// An existing profile's local-only preference always takes priority.
+    pub async fn open_with_initial_mode(opts: RuntimeOptions) -> Result<Arc<Runtime>> {
+        anyhow::ensure!(!opts.keeper && opts.mode != NetworkMode::Local, "invalid initial network mode");
+        Self::open_inner(opts, true, |_, _| {}).await
+    }
+
+    async fn open_inner(
+        mut opts: RuntimeOptions,
+        initial_choice: bool,
+        configure: impl FnOnce(SignPk, &mut NodeOptions),
+    ) -> Result<Arc<Runtime>> {
         let dir = opts.data_dir;
         let profile_lock = crate::identity::ProfileLock::acquire(&dir)?;
+        anyhow::ensure!(
+            !dir.join(".private-metadata-v1").try_exists()?,
+            "Unsupported protected profile. Open with a compatible version."
+        );
         let identity = crate::identity::load(&dir, &profile_lock)?;
         let keys = Arc::new(identity.keys);
         let mut notices = Vec::new();
@@ -578,6 +603,11 @@ impl Runtime {
         }
         // Validate persisted mode before opening any network transport.
         let next_mode = match Self::saved_network_mode(&dir) {
+            Ok(None) if initial_choice => {
+                let word = if opts.mode == NetworkMode::Lan { "lan" } else { "internet" };
+                crate::identity::atomic_write(&dir.join("network-mode"), word.as_bytes(), false)?;
+                opts.mode
+            }
             Ok(mode) => mode.unwrap_or(opts.mode),
             Err(error) => {
                 // Never widen to the internet on a guess, and never refuse to
@@ -590,6 +620,9 @@ impl Runtime {
                 NetworkMode::Lan
             }
         };
+        if initial_choice {
+            opts.mode = next_mode;
+        }
         let store = DbStore::open(dir.join("mycel.redb"))?;
         // Set aside malformed persisted rows before spawning any transport task.
         let (stored_spaces, set_aside) = store.load_spaces()?;
@@ -760,6 +793,12 @@ impl Runtime {
             mycel_rules::RulesEngine::load(CHAT_RULES_WASM).map_err(|e| anyhow!("chat rules failed to load: {e:?}"))?;
         nopts.feed_validator = Some(Arc::new(WasmRules(engine)));
         configure(keys.sign_pk(), &mut nopts);
+        let resources = resources::Preferences::load(&dir);
+        let relay_available = nopts.mesh.as_ref().is_some_and(|mesh| mesh.relay);
+        if let Some(mesh) = nopts.mesh.as_mut() {
+            mesh.relay &= resources.relay;
+        }
+        nopts.cache_budget = resources.budget();
         let node = Node::spawn(keys.clone(), nopts).await?;
         // Files held for others (docs/TRUST.md §7c): contacts before
         // strangers, nothing from blocked devices; and contacts are who we
@@ -777,11 +816,6 @@ impl Runtime {
             }));
             let known = contacts.clone();
             node.set_replica_candidates(Arc::new(move || known.lock().keys().copied().collect()));
-            // `MYCEL_FILE_CACHE_MB`: disk space donated to holding other
-            // people's files (0: none).
-            if let Some(mb) = std::env::var("MYCEL_FILE_CACHE_MB").ok().and_then(|v| v.parse::<u64>().ok()) {
-                node.set_cache_budget(mb.saturating_mul(1024 * 1024));
-            }
             // With the internet, holders are announced and looked up on
             // the Mainline DHT, through the DHT node this device already
             // runs for its records. Never in the local modes (they don't
@@ -839,6 +873,8 @@ impl Runtime {
             next_mode: Mutex::new(next_mode),
             keeper: opts.keeper,
             carrier_settings: Mutex::new(()),
+            resources: Mutex::new(resources),
+            relay_available,
             text_send_lock: Mutex::new(()),
             default_keeper: Mutex::new(default_keeper),
             views: Mutex::default(),
@@ -849,6 +885,7 @@ impl Runtime {
             direct_chat_creation: Mutex::new(()),
             self_chat_id: Mutex::new(self_chat_id),
             device_link_lock: Mutex::new(()),
+            group_invites: Mutex::default(),
             continuation_people_cache: Mutex::default(),
             call_wake_receipts: Mutex::new(()),
             announced: Mutex::default(),
@@ -1516,7 +1553,8 @@ impl Runtime {
         }
         let me = self.keys.sign_pk();
         let view = self.view(space)?;
-        let (members, my_role) = self.node.with_space(space, |r| (r.members(), r.my_role()))?;
+        let (members, my_role, private_room) =
+            self.node.with_space(space, |r| (r.members(), r.my_role(), Self::has_private_roster(r)))?;
         let mut members: Vec<Member> = members
             .into_iter()
             .map(|(k, role)| Member {
@@ -1548,12 +1586,18 @@ impl Runtime {
         let unread = self.unread_in(space, &view);
         // (take the lock once: two guards in one expression would deadlock)
         let inviter = self.requests.lock().get(space).copied();
+        let direct = self_chat || view.direct || (view.title.is_none() && people.len() == 1);
         Ok(ConversationSummary {
             id: space.to_string(),
             aliases: vec![space.to_string()],
             thread_key: space.to_string(),
             title,
-            direct: self_chat || view.direct || (view.title.is_none() && people.len() == 1),
+            direct,
+            can_invite_by_code: !self.keeper
+                && !direct
+                && !private_room
+                && inviter.is_none()
+                && my_role == Some(Role::Admin),
             self_chat,
             members,
             last_message: last,
@@ -1860,6 +1904,7 @@ impl Runtime {
         if spaces.len() == 1 {
             return Ok(result);
         }
+        result.can_invite_by_code = false;
         let views = spaces.iter().map(|s| self.view(s)).collect::<Result<Vec<_>>>()?;
         for (space, view) in spaces[1..].iter().zip(&views[1..]) {
             result.unread = result.unread.saturating_add(self.unread_in(space, view));

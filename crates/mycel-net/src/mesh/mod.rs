@@ -1700,6 +1700,15 @@ impl Mesh {
         self.d.router.lock().my_gateways().to_vec()
     }
 
+    /// Relay live traffic for peers. Delayed bundles have their own policy.
+    pub fn set_forwarding(&self, enabled: bool) {
+        self.d.router.lock().set_forwarding(enabled);
+    }
+
+    pub fn forwarding(&self) -> bool {
+        self.d.router.lock().config().relay
+    }
+
     /// Whether the mesh currently thinks we reach the internet.
     pub fn has_internet(&self) -> bool {
         self.d.router.lock().internet()

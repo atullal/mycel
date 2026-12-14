@@ -116,7 +116,8 @@ def check_ios(app, method, device_test):
     check_bundle("ios", app, verify=True)
     watch = app / "Watch/MycelWatch.app"
     info = read(app / "Info.plist")
-    for bundle, identifier in ((app, BUNDLE), (watch, BUNDLE + ".watchkitapp")):
+    extension = app / "PlugIns/MycelShare.appex"
+    for bundle, identifier in ((app, BUNDLE), (watch, BUNDLE + ".watchkitapp"), (extension, BUNDLE + ".share")):
         metadata = read(bundle / "Info.plist")
         require(metadata["CFBundleIdentifier"] == identifier, f"Wrong bundle ID in {bundle}")
         ent = signature(bundle)
@@ -127,6 +128,8 @@ def check_ios(app, method, device_test):
             if not device_test:
                 require("applinks:mycel-chat.com" in ent.get("com.apple.developer.associated-domains", []),
                         "Missing Universal Links entitlement")
+                require(ent.get("com.apple.developer.usernotifications.communication") is True,
+                        "Missing communication notifications entitlement")
             if info.get("MycelWakeEndpoint"):
                 expected = "development" if debug else "production"
                 require(ent.get("aps-environment") == info.get("MycelAPNSEnvironment") == expected,

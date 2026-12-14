@@ -119,6 +119,9 @@ pub struct ConversationSummary {
     /// A personal conversation owned by this profile, never a direct chat with a peer.
     #[serde(default)]
     pub self_chat: bool,
+    /// Display hint only. Authority is checked again when issuing and redeeming a code.
+    #[serde(default)]
+    pub can_invite_by_code: bool,
     pub members: Vec<Member>,
     pub last_message: Option<MessageView>,
     pub unread: u32,
@@ -224,6 +227,17 @@ pub enum NetworkMode {
     Lan,
     /// LAN + internet relays and DNS discovery.
     Internet,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceSettings {
+    pub relay: bool,
+    pub relay_available: bool,
+    #[serde(rename = "cacheMiB")]
+    pub cache_mib: u64,
+    pub used_bytes: u64,
+    pub cache_available: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

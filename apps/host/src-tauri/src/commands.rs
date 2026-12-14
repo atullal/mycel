@@ -11,7 +11,7 @@
 
 use mycel_node::api::{
     CallInfo, Contact, ConversationId, ConversationSummary, MessageId, MessageView, MessageWindow, NearbyPeer,
-    NetworkMode, NetworkStatus, Notice, PeerId, Profile,
+    NetworkMode, NetworkStatus, Notice, PeerId, Profile, ResourceSettings,
 };
 use tauri::{AppHandle, State};
 
@@ -67,6 +67,21 @@ pub async fn list_nearby(rt: State<'_, Rt>) -> Res<Vec<NearbyPeer>> {
 #[tauri::command]
 pub async fn network_status(rt: State<'_, Rt>) -> Res<NetworkStatus> {
     Ok(rt.network_status())
+}
+
+#[tauri::command]
+pub async fn resource_settings(rt: State<'_, Rt>) -> Res<ResourceSettings> {
+    Ok(rt.resource_settings())
+}
+
+#[tauri::command]
+pub async fn set_resource_settings(
+    rt: State<'_, Rt>,
+    relay: Option<bool>,
+    // Tauri converts this to the exact cacheMiB key used by the JSON dispatcher.
+    cache_mi_b: Option<u64>,
+) -> Res<ResourceSettings> {
+    rt.set_resource_settings(relay, cache_mi_b).map_err(err)
 }
 
 /// Problems to tell the user about. Startup ones have no event: the UI
@@ -203,6 +218,31 @@ pub async fn mark_read(rt: State<'_, Rt>, id: ConversationId) -> Res<()> {
 #[tauri::command]
 pub async fn set_typing(rt: State<'_, Rt>, id: ConversationId) -> Res<()> {
     rt.set_typing(id).map_err(err)
+}
+
+#[tauri::command]
+pub async fn group_invite_create(rt: State<'_, Rt>, id: ConversationId) -> Res<serde_json::Value> {
+    rt.create_group_invite(&id).map_err(err)
+}
+
+#[tauri::command]
+pub async fn group_invite_revoke(rt: State<'_, Rt>, id: ConversationId) -> Res<()> {
+    rt.revoke_group_invite(&id).map_err(err)
+}
+
+#[tauri::command]
+pub async fn group_invite_preview(rt: State<'_, Rt>, code: String) -> Res<serde_json::Value> {
+    rt.preview_group_invite(&code).map_err(err)
+}
+
+#[tauri::command]
+pub async fn group_invite_respond(rt: State<'_, Rt>, code: String) -> Res<serde_json::Value> {
+    rt.respond_group_invite(&code).map_err(err)
+}
+
+#[tauri::command]
+pub async fn group_invite_approve(rt: State<'_, Rt>, code: String) -> Res<serde_json::Value> {
+    rt.approve_group_invite(&code).map_err(err)
 }
 
 #[tauri::command]

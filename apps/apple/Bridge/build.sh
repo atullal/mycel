@@ -17,7 +17,14 @@ export CFLAGS_aarch64_apple_darwin="${CFLAGS_aarch64_apple_darwin:-} -target arm
 export CFLAGS_x86_64_apple_darwin="${CFLAGS_x86_64_apple_darwin:-} -target x86_64-apple-macos$mac_min"
 mode=debug
 flags=()
-if [[ "$CONFIGURATION" == Release ]]; then mode=release; flags+=(--release); fi
+if [[ "$CONFIGURATION" == Release ]]; then
+    mode=release
+    flags+=(--release)
+    # Cargo's Rust remapping does not cover __FILE__ in native dependencies
+    # such as aws-lc-sys. Apple Clang accepts the same map for C and C++.
+    export CFLAGS="${CFLAGS:+$CFLAGS }-ffile-prefix-map=$HOME=/home"
+    export CXXFLAGS="${CXXFLAGS:+$CXXFLAGS }-ffile-prefix-map=$HOME=/home"
+fi
 libraries=()
 for arch in $ARCHS; do
     case "$PLATFORM_NAME/$arch" in

@@ -129,6 +129,10 @@ async fn both_people_consent_to_separate_forward_only_private_continuation_and_r
     let receipt = code(&approved);
     let room = approved["conversation"].as_str().unwrap().to_string();
     assert_ne!(room, source);
+    // Never expose a new private continuation as an ordinary group, including
+    // before the second owner's roster has arrived.
+    assert!(!a.conversation(room.clone()).unwrap().can_invite_by_code);
+    assert!(mycel_node::dispatch::dispatch(a, "group_invite_create", json!({"id":room})).await.is_err());
     assert_eq!(command(a, "direct_share_confirm", json!({"id":source,"code":reply}))["conversation"], room);
     eventually(|| b.conversation(room.clone()).is_ok_and(|v| v.my_role == Some(mycel_node::api::MemberRole::Admin)))
         .await;

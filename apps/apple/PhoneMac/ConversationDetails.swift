@@ -110,7 +110,7 @@ private struct FriendPicker: View {
 private enum DetailsPage: Hashable { case members, media, delivery, safety, sharing }
 
 private enum DetailsSheet: String, Identifiable {
-    case rename, addPeople, addDevice
+    case rename, addPeople, addDevice, inviteGroup
     var id: String { rawValue }
 }
 
@@ -193,6 +193,16 @@ struct ConversationDetails: View {
         .sheet(item: $sheet) { which in
             Group {
                 switch which {
+                case .inviteGroup:
+                    NavigationStack {
+                        GroupCodeView(group: chat)
+                            .toolbar {
+                                ToolbarItem(placement: .confirmationAction) { Button("Done") { sheet = nil } }
+                            }
+                    }
+                    #if os(macOS)
+                    .frame(minWidth: 430, idealWidth: 480, minHeight: 530, idealHeight: 690)
+                    #endif
                 case .rename: RenameGroupSheet(chat: chat)
                 case .addPeople: AddPeopleSheet(chat: chat, candidates: candidates)
                 case .addDevice: AddDeviceSheet(chat: chat, candidates: candidates.filter { !$0.awaitingKeys })
@@ -303,6 +313,10 @@ struct ConversationDetails: View {
         let shown = Array(people.prefix(5))
         let more = people.count > shown.count
         return Card(verbatimTitle: peopleCount) {
+            if canManage && !chat.isSelfChat && chat.canInviteByCode == true {
+                Button { sheet = .inviteGroup } label: { LinkRow(icon: "qrcode", title: "Invite by code") }
+                    .buttonStyle(.plain)
+            }
             if canManage && !candidates.isEmpty {
                 Button { sheet = .addPeople } label: { LinkRow(icon: "plus", title: "Add people") }.buttonStyle(.plain)
             }

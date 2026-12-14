@@ -161,6 +161,8 @@ id, as for any contact without a name.
 
 | Command | Arguments | Result | Description |
 |---|---|---|---|
+| `resource_settings` | none | `ResourceSettings` | Live forwarding and encrypted file-cache usage. |
+| `set_resource_settings` | `relay?: boolean`, `cacheMiB?: number` | `ResourceSettings` | Change live forwarding, the file-cache budget (0 to 1024 MiB), or both. |
 | `network_status` | none | `NetworkStatus` | The network mode, reachable peers, links and relaying. |
 | `set_network_mode` | `mode: NetworkMode` | `NetworkStatus` | Saves the mode for the next start. |
 | `list_notices` | none | `Notice[]` | Problems the user should know about. See [Notices](#notices). |
@@ -168,6 +170,13 @@ id, as for any contact without a name.
 
 `set_network_mode` accepts `lan` and `internet`. The mode is fixed while the
 runtime runs, so the result's `nextMode` changes and its `mode` does not.
+
+`ResourceSettings` returns `{relay, relayAvailable, cacheMiB, usedBytes,
+cacheAvailable}`. Use the availability fields to hide unavailable controls.
+Supply at least one setting. Omitted settings retain their values. A zero
+budget stops holding encrypted file pieces for others. The reported budget
+can be smaller than requested if the operator has configured a lower limit.
+Delayed message carrying is controlled separately by `set_carrier`.
 
 ### Conversations
 
@@ -178,6 +187,11 @@ runtime runs, so the result's `nextMode` changes and its `mode` does not.
 | `self_chat` | none | `ConversationSummary` | Open or create the current profile’s private notes. |
 | `create_conversation` | `title?: string`, `members: PeerId[]` | `ConversationSummary` | Starts a direct chat or a group. |
 | `rename_conversation` | `id`, `title: string` | `null` | Names a group. Admins only. |
+| `group_invite_create` | `id` | `GroupInviteCode` | Creates a signed invitation. Active group admins only. |
+| `group_invite_revoke` | `id` | `null` | Closes this device's current invitation for the group. |
+| `group_invite_preview` | `code` | `GroupInvitePreview` | Checks an invitation or response without saving a contact or admitting anyone. |
+| `group_invite_respond` | `code` | `GroupInviteCode` | Saves the admin as a contact and signs a response to their invitation. |
+| `group_invite_approve` | `code` | `{id: ConversationId}` | Grants group membership and saves the applicant as a contact. |
 | `add_members` | `id`, `members: PeerId[]` | `null` | Adds contacts to a group. Admins only. |
 | `remove_member` | `id`, `member: PeerId` | `null` | Removes a member (admins), or leaves when `member` is this device. |
 | `add_keeper` | `id`, `keeper: PeerId` | `null` | Adds a contact as a keeper. Admins only. |
@@ -621,6 +635,42 @@ and its history stays readable on this device.
 A keeper is a member with the role `keeper`: it stores and relays the
 conversation's encrypted data and cannot read it.
 [ARCHITECTURE.md](ARCHITECTURE.md) describes keepers.
+
+### Group invitations
+
+Show an invitation action only when `ConversationSummary.canInviteByCode`
+is true. Older runtimes can omit this field. Personal notes, direct chats
+and private conversations shared across devices are excluded.
+
+1. The admin creates an invitation. Share the resulting `MG1-` code as text
+   or a QR. Anyone with the code can see the admin's signed nickname and
+   device ID, group ID and title. Unnamed groups use “Group chat” to avoid
+   disclosing member names.
+2. The applicant previews it, compares the reference with the admin and
+   confirms before calling `group_invite_respond`. Only share the resulting
+   `MR1-` response with the admin. It includes the applicant's nickname,
+   public device keys and up to one network address hint.
+3. The issuing device previews the response. Compare the second reference
+   with the applicant and ask for explicit approval. Approval grants a
+   writer access to **all group history**, including earlier messages. The
+   devices can exchange codes offline. The chat arrives when they sync.
+
+`GroupInviteCode` contains `{code, title, expiresAt, reference}`.
+`GroupInvitePreview` contains `{step, id, name, groupId, title, expiresAt,
+reference}`. The `step` is `respond` or `approve`. The `id` and `name`
+describe the other device. Preserve the case of codes, use Unix
+milliseconds for `expiresAt` and compare the six-character `reference`
+for each scan. A signature establishes who signed the code. It cannot
+establish the person's real-world identity.
+
+The issuing runtime keeps one open invitation per group and up to 16
+concurrently. An invitation closes after ten minutes, twelve approvals,
+replacement, revocation or a restart of the issuing runtime. The same
+device can be approved only once per invitation, even after removal.
+An offline applicant can still preview an unexpired revoked invitation.
+The issuing device always checks its current invitation and authority
+before granting membership. Revocation leaves existing members in place.
+Use `remove_member` to remove an admitted device.
 
 ### How message requests work
 
@@ -1098,6 +1148,8 @@ except `sync_now`. Each method returns a promise.
 | `contacts.addNearby(id)` | `add_nearby_contact` |
 | `contacts.remove(id)` | `remove_contact` |
 | `nearby.list()` | `list_nearby` |
+| `network.resources()` | `resource_settings` |
+| `network.setResources({relay, cacheMiB})` | `set_resource_settings` |
 | `network.status()` | `network_status` |
 | `network.setMode(mode)` | `set_network_mode` |
 | `network.restart()` | `restart_app` (Tauri host only) |
@@ -1108,6 +1160,11 @@ except `sync_now`. Each method returns a promise.
 | `chat.self()` | `self_chat` |
 | `chat.create(title, members)` | `create_conversation` |
 | `chat.rename(id, title)` | `rename_conversation` |
+| `chat.createGroupInvite(id)` | `group_invite_create` |
+| `chat.revokeGroupInvite(id)` | `group_invite_revoke` |
+| `chat.previewGroupInvite(code)` | `group_invite_preview` |
+| `chat.respondGroupInvite(code)` | `group_invite_respond` |
+| `chat.approveGroupInvite(code)` | `group_invite_approve` |
 | `chat.addMembers(id, members)` | `add_members` |
 | `chat.removeMember(id, member)` | `remove_member` |
 | `chat.addKeeper(id, keeper)` | `add_keeper` |

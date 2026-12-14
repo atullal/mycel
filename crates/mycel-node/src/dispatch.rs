@@ -251,6 +251,18 @@ pub async fn dispatch(rt: &Runtime, cmd: &str, a: Value) -> Result<Value> {
             let choice = args::<DefaultKeeper>(a)?;
             ok(rt.set_default_keeper(choice.enabled, choice.code)?)
         }
+        "resource_settings" => ok(rt.resource_settings()),
+        "set_resource_settings" => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Resources {
+                relay: Option<bool>,
+                #[serde(rename = "cacheMiB")]
+                cache_mib: Option<u64>,
+            }
+            let choice: Resources = args(a)?;
+            ok(rt.set_resource_settings(choice.relay, choice.cache_mib)?)
+        }
         "carrier_status" => ok(rt.carrier_status()),
         "set_carrier" => ok(rt.set_carrier(args::<Enabled>(a)?.enabled)?),
         "network_status" => ok(rt.network_status()),
@@ -341,6 +353,11 @@ pub async fn dispatch(rt: &Runtime, cmd: &str, a: Value) -> Result<Value> {
         }
         "mark_read" => ok(rt.mark_read(args::<Id>(a)?.id)?),
         "set_typing" => ok(rt.set_typing(args::<Id>(a)?.id)?),
+        "group_invite_create" => rt.create_group_invite(&args::<Id>(a)?.id),
+        "group_invite_revoke" => ok(rt.revoke_group_invite(&args::<Id>(a)?.id)?),
+        "group_invite_preview" => rt.preview_group_invite(&args::<Code>(a)?.code),
+        "group_invite_respond" => rt.respond_group_invite(&args::<Code>(a)?.code),
+        "group_invite_approve" => rt.approve_group_invite(&args::<Code>(a)?.code),
         "add_members" => {
             let m: Members = args(a)?;
             ok(rt.add_members(m.id, m.members)?)

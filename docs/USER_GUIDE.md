@@ -164,13 +164,16 @@ yet.
 
 ## Name your device
 
-A new profile is named after the device: the computer's name, or the
-phone's. Pick a name the other side will recognise:
+In the current native sources, choose **Local only** or **Any network** before
+starting a new profile. Local only limits Mycel to local connections. Any
+network also allows internet discovery and relays. Change the choice in
+Settings and restart Mycel when prompted. A restored backup cannot expand a
+saved local-only setting.
 
-1. Open *Profile*, the button showing your avatar.
-2. Choose *Change name*, type the new name and choose *Save*.
-
-On a computer the window title shows the name too.
+Choose a nickname. You can change it in Settings. Nearby name sharing is
+off by default. A shared code or a conversation can reveal your name to
+the other person. Older downloads use different defaults, so check the
+settings on each device.
 
 ## Add a contact
 
@@ -275,6 +278,24 @@ conversations by the names of the people or the group.
 Open the conversation's details with the people button in its header. An
 admin can rename the group, add people and remove them. Anyone can choose
 *Leave group*: the history stays on the device, and no new messages arrive.
+
+#### Invite people with a group code
+
+In a native build with group codes, open the group details as its admin
+and create an invitation. Show it to the people you want to add. The
+code includes the group title and your name. Keep Mycel running.
+
+1. The guest opens **New chat**, scans or pastes the group code and checks
+   the name, group and reference with the admin.
+2. The guest chooses to add the admin and shows the response only to the
+   admin. It contains their name, public keys and possibly a connection address.
+3. The admin scans or pastes the response, compares the new reference with
+   the guest and approves them. Approval includes the group's older messages.
+   Messages sync when a route is available.
+
+The invitation ends after ten minutes, twelve approvals, replacement,
+revocation or an admin app restart. Revocation stops further approvals.
+Remove an approved member separately to end their future access.
 
 ### Delete a message
 
@@ -603,7 +624,22 @@ signed, recipient-sealed bundle padded to a fixed size bucket. It moves along
 whatever part of the way is up, toward devices with the internet, and waits at
 the member's gateway.
 
-Native apps enable **Help deliver messages for others** by default. Switch it off in Settings → Delivery to clear messages held for others. This choice does not change nearby name sharing.
+**No live connection** means Mycel currently has no route to that person.
+You can still send. Devices may pass an encrypted message through several
+hops, or carry it until a later encounter. A recipient's confirmation may
+take a separate route back. A carrier accepting a message is not proof of
+delivery.
+
+New native builds enable **Help deliver messages for others** by default
+when storage is available and retain saved choices. Switch it off to clear
+held messages. **Forward live traffic** and the cache for other people's
+encrypted files are separate. Set the cache limit to zero to clear it.
+These choices do not change nearby name sharing or delete your chats.
+
+On supported Android builds, start a 15-minute nearby session while Mycel
+is open to keep Bluetooth available after leaving the app. Use **Stop** on
+the notification to end it early. This is optional and can use extra power.
+System restrictions, permissions and distance affect whether peers connect.
 
 A device that carries bundles holds at most 64 MiB for others and 4 MiB for
 any one sender, for up to 7 days. On current builds it learns who a bundle is
@@ -680,13 +716,15 @@ The folder holds:
 
 ### The identity key
 
-**`identity.key` is your account.** Anyone who has it can act as you, and
-there is no recovery if it is lost.
+The device key identifies this installation. Some desktop profiles keep
+it in `identity.key`. Native mobile apps use platform key storage. Anyone
+with the seed can act as that device. Keep your encrypted backup separate
+from its recovery key. Mycel cannot replace a lost key.
 
-On an iPhone or iPad the key is kept in the Keychain instead of the file. On
-iPhone, iPad and Android the data folder is kept out of backups. A new phone
-is therefore a new identity, and conversations come back from the other
-members once the new device has been added to them.
+To replace a phone, restore its backup and retire the old installation.
+To keep using both devices, link them. Your existing private chats and
+notes remain on their original devices. Choose the groups whose history
+you want to share.
 
 ### Logs
 

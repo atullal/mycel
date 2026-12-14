@@ -80,11 +80,26 @@ fn reply(env: &mut JNIEnv<'_>, result: Result<Value>) -> jstring {
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_atullal_mycel_nativeapp_Core_open(
-    mut env: JNIEnv<'_>,
+    env: JNIEnv<'_>,
     _: JClass<'_>,
     path: JString<'_>,
     context: JObject<'_>,
 ) -> jstring {
+    open_node(env, path, context, None)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_atullal_mycel_nativeapp_Core_openWithMode(
+    env: JNIEnv<'_>,
+    _: JClass<'_>,
+    path: JString<'_>,
+    context: JObject<'_>,
+    mode: JString<'_>,
+) -> jstring {
+    open_node(env, path, context, Some(mode))
+}
+
+fn open_node(mut env: JNIEnv<'_>, path: JString<'_>, context: JObject<'_>, mode: Option<JString<'_>>) -> jstring {
     let result = (|| {
         let vm = env.get_java_vm()?;
         let app = env.new_global_ref(context)?;
@@ -105,7 +120,15 @@ pub extern "system" fn Java_com_atullal_mycel_nativeapp_Core_open(
         let mut slot = NODE.write().expect("node lock");
         if slot.is_none() {
             let path: String = env.get_string(&path)?.into();
-            *slot = Some(Arc::new(NativeNode::open(PathBuf::from(path), NetworkMode::Internet)?));
+            let handle = if let Some(mode) = mode {
+                let word: String = env.get_string(&mode)?.into();
+                NativeNode::open_with_mode(PathBuf::from(path), &word)?
+            } else {
+                NativeNode::open(PathBuf::from(path), NetworkMode::Internet)?
+            };
+            *slot = Some(Arc::new(handle));
+        } else if mode.is_some() {
+            return Err(anyhow!("Mycel is already running"));
         }
         Ok(json!(true))
     })();

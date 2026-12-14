@@ -112,6 +112,7 @@ final class NativeBle {
                             context.unregisterReceiver(state);
                             receiving = false;
                         }
+                        thread.quitSafely();
                     });
     }
 

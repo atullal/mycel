@@ -74,6 +74,36 @@ enum QuickAction: String {
 /// Receives Home Screen quick actions for the SwiftUI window scene. A cold launch hands the
 /// action over in the connection options; a warm one through `performActionFor`.
 final class QuickActionSceneDelegate: NSObject, UIWindowSceneDelegate {
+    // Cover each window, including presented sheets, before UIKit captures
+    // this scene. No screenshots of the underlying conversation are created.
+    private var snapshotCovers: [UIView] = []
+
+    func sceneDidEnterBackground(_ scene: UIScene) {
+        guard let scene = scene as? UIWindowScene, snapshotCovers.isEmpty else { return }
+        for window in scene.windows where !window.isHidden && window.windowLevel == .normal {
+            let cover = UIView(frame: window.bounds)
+            cover.backgroundColor = .black
+            cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            let title = UILabel()
+            title.text = "Mycel"
+            title.textColor = .white
+            title.font = .preferredFont(forTextStyle: .largeTitle)
+            title.textAlignment = .center
+            title.frame = cover.bounds
+            title.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            cover.addSubview(title)
+            window.addSubview(cover)
+            snapshotCovers.append(cover)
+        }
+    }
+
+    func sceneWillEnterForeground(_ scene: UIScene) {
+        for cover in snapshotCovers { cover.removeFromSuperview() }
+        snapshotCovers.removeAll()
+    }
+
+    func sceneDidDisconnect(_ scene: UIScene) { sceneWillEnterForeground(scene) }
+
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let item = options.shortcutItem else { return }
         Task { @MainActor in

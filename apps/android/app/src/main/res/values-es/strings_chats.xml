@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="someone_nearby">Alguien cerca</string>
+    <string name="not_in_contacts">no está en tus contactos</string>
+    <string name="someone_nearby_note">Intercambiad códigos en persona para añadiros e iniciar un chat.</string>
+    <string name="swap_codes">Intercambiar códigos</string>
+    <string name="request_pill">Solicitud</string>
+    <string name="request_a11y">solicitud de mensaje</string>
+    <plurals name="unread_messages">
+        <item quantity="one">%1$d mensaje sin leer</item>
+        <item quantity="many">%1$d mensajes sin leer</item>
+        <item quantity="other">%1$d mensajes sin leer</item>
+    </plurals>
+    <string name="muted">silenciado</string>
+    <string name="pinned">fijado</string>
+    <string name="draft_label">Borrador:</string>
+    <string name="message_yourself">Mensaje para ti</string>
+    <string name="self_chat_subtitle">Notas privadas</string>
+    <string name="self_chat_hint">Guarda notas, enlaces y archivos en este dispositivo.</string>
+</resources>

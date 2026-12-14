@@ -45,6 +45,11 @@
     <content_attribute id="social-info">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="0.1.1" date="2026-12-14" type="development">
+      <description>
+        <p>Invite people to a group by code, adjust storage limits and choose whether to help deliver messages for others.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-13" type="development">
       <description>
         <p>The Linux beta supports group conversations, file transfers and calls.</p>

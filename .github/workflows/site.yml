@@ -67,6 +67,9 @@ jobs:
         if: github.event_name != 'pull_request'
         with:
           path: site/dist
+          # Keep the app association files in .well-known. check-release.mjs
+          # rejects additional hidden paths before this upload.
+          include-hidden-files: true
 
   publish:
     name: Publish to GitHub Pages

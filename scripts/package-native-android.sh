@@ -2,6 +2,7 @@
 # Build and verify the release Android users install, using the operator's signing key.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
+source "$root/scripts/remap-paths.sh"
 cd "$root"
 : "${ANDROID_HOME:?Set the Android SDK path}"
 : "${MYCEL_ANDROID_KEYSTORE:?Set the existing release keystore path}"
@@ -9,8 +10,8 @@ cd "$root"
 : "${MYCEL_ANDROID_KEY_ALIAS:?Set the release key alias}"
 : "${MYCEL_ANDROID_KEY_PASSWORD:?Set the release key password}"
 : "${MYCEL_ANDROID_VERSION_CODE:?Set the next Android version code}"
-if [[ ! "$MYCEL_ANDROID_VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]] || (( MYCEL_ANDROID_VERSION_CODE <= 2 || MYCEL_ANDROID_VERSION_CODE > 2100000000 )); then
-    echo "Choose a valid version code higher than the public Android beta (2)." >&2
+if [[ ! "$MYCEL_ANDROID_VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]] || (( MYCEL_ANDROID_VERSION_CODE < 4 || MYCEL_ANDROID_VERSION_CODE > 2100000000 )); then
+    echo "Choose a valid version code of at least 4 for 0.1.1." >&2
     exit 1
 fi
 out=${MYCEL_NATIVE_OUTPUT:-"$root/dist-release/native"}
@@ -48,5 +49,9 @@ if [[ "$signers" != "$expected" ]]; then
 fi
 "$tools/zipalign" -c -P 16 4 "$apk"
 java "$root/apps/android/VerifyBundle.java" "$bundle" "$expected"
+verify=("$apk" "$bundle" "$MYCEL_ANDROID_VERSION_CODE")
+if [[ "${MYCEL_FCM:-0}" == 1 ]]; then verify+=(--fcm); fi
+if [[ -n "${MYCEL_BUNDLETOOL_JAR:-}" ]]; then verify+=(--bundletool "$MYCEL_BUNDLETOOL_JAR"); fi
+python3 apps/android/check-release.py "${verify[@]}"
 cp "$apk" "$out/mycel-native_android.apk"
 cp "$bundle" "$out/mycel-native_android.aab"

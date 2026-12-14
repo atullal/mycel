@@ -42,6 +42,7 @@ struct Chat: Decodable, Identifiable {
     let direct: Bool
     /// Missing on summaries produced before the private self-chat was introduced.
     let selfChat: Bool?
+    let canInviteByCode: Bool?
     var isSelfChat: Bool { selfChat == true }
     let request: Bool
     let active: Bool

@@ -4,6 +4,8 @@ import type {
   Contact,
   ConversationId,
   ConversationSummary,
+  GroupInviteCode,
+  GroupInvitePreview,
   MessageId,
   MessageView,
   MessageWindow,
@@ -14,6 +16,7 @@ import type {
   NetworkStatus,
   Notice,
   PeerId,
+  ResourceSettings,
   Profile,
 } from "./types.ts";
 
@@ -33,6 +36,8 @@ export interface Commands {
   remove_contact: [{ id: PeerId }, null];
   list_contacts: [Record<string, never>, Contact[]];
   list_nearby: [Record<string, never>, NearbyPeer[]];
+  resource_settings: [Record<string, never>, ResourceSettings];
+  set_resource_settings: [{ relay?: boolean; cacheMiB?: number }, ResourceSettings];
   network_status: [Record<string, never>, NetworkStatus];
   set_network_mode: [{ mode: NetworkMode }, NetworkStatus];
   /** Native host only: relaunch the app. */
@@ -70,6 +75,11 @@ export interface Commands {
   toggle_reaction: [{ id: ConversationId; message: MessageId; emoji: string }, null];
   mark_read: [{ id: ConversationId }, null];
   set_typing: [{ id: ConversationId }, null];
+  group_invite_create: [{ id: ConversationId }, GroupInviteCode];
+  group_invite_revoke: [{ id: ConversationId }, null];
+  group_invite_preview: [{ code: string }, GroupInvitePreview];
+  group_invite_respond: [{ code: string }, GroupInviteCode];
+  group_invite_approve: [{ code: string }, { id: ConversationId }];
   add_members: [{ id: ConversationId; members: PeerId[] }, null];
   remove_member: [{ id: ConversationId; member: PeerId }, null];
   add_keeper: [{ id: ConversationId; keeper: PeerId }, null];

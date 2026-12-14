@@ -25,20 +25,20 @@ const MAX_DEVICES: usize = 24;
 const MAX_GROUPS: usize = 12;
 
 #[derive(Clone, Serialize, Deserialize)]
-struct Signed<T> {
-    body: T,
+pub(super) struct Signed<T> {
+    pub(super) body: T,
     signature: Sig,
 }
 
 impl<T: Serialize> Signed<T> {
-    fn issue(body: T, context: &str, keys: &DeviceKeys) -> Result<Self> {
+    pub(super) fn issue(body: T, context: &str, keys: &DeviceKeys) -> Result<Self> {
         let bytes = postcard::to_allocvec(&body)?;
         Ok(Self { body, signature: keys.sign(context, &[&bytes]) })
     }
-    fn verify(&self, context: &str, signer: SignPk) -> Result<()> {
+    pub(super) fn verify(&self, context: &str, signer: SignPk) -> Result<()> {
         Ok(signer.verify(context, &[&postcard::to_allocvec(&self.body)?], &self.signature)?)
     }
-    fn digest(&self, context: &str) -> Result<Hash32> {
+    pub(super) fn digest(&self, context: &str) -> Result<Hash32> {
         Ok(Hash32::digest(context, &postcard::to_allocvec(self)?))
     }
 }

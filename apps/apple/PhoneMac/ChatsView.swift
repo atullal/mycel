@@ -35,9 +35,12 @@ struct ChatsView: View {
                         shell.namedThisLaunch.insert(profile.id)
                     }
                     else { namedProfiles += (namedProfiles.isEmpty ? "" : "\n") + profile.id }
+                    model.presentPendingInvitation()
                 }
             } else {
-                shellLayout
+                shellLayout.onAppear {
+                    if model.profile != nil { model.presentPendingInvitation() }
+                }
             }
         }
         .toggleStyle(MycelToggleStyle())
@@ -334,7 +337,7 @@ private struct Onboarding: View {
             VStack(spacing: 0) {
                 NearbyRings().frame(width: 200, height: 200)
                 headline("Find people near you",
-                         body: "Mycel looks for your contacts on the same Wi‑Fi and over Bluetooth, so messages can reach them without the internet. People nearby don’t see your name unless you choose to show it.")
+                         body: "Keep Mycel open to find contacts on Wi‑Fi and Bluetooth. Nearby discovery can pause when you lock your device. Sharing your name nearby is off by default.")
                     .padding(.top, Theme.Space.xl)
             }
         case .alerts:
@@ -513,6 +516,10 @@ struct ComposeView: View {
                                 ComposeActionRow(icon: "person.2", title: "New group chat")
                             }
                             .buttonStyle(.plain).disabled(model.friends.isEmpty)
+                            NavigationLink(value: ComposeRoute.groupCode) {
+                                ComposeActionRow(icon: "qrcode", title: "Join a group by code")
+                            }
+                            .buttonStyle(.plain).disabled(model.profile == nil)
                             Button { addingCode = true } label: {
                                 ComposeActionRow(icon: "link", title: "Add someone by code")
                             }
@@ -569,6 +576,7 @@ struct ComposeView: View {
             .navigationDestination(for: ComposeRoute.self) { route in
                 switch route {
                 case .group: NewGroupView()
+                case .groupCode: GroupCodeView(group: nil)
                 case .nearby: NearbyRoot(onUseCode: { addingCode = true })
                 }
             }

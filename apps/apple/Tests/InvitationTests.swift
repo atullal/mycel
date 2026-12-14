@@ -233,6 +233,96 @@ final class InvitationTests: XCTestCase {
     }
 
     #if os(iOS)
+    @MainActor private func capture(_ name: String, app: XCUIApplication) {
+        let attachment = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    @MainActor func testLocalOnlyBeforeStartupAndResourceOptOut() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["MYCEL_TEST_PROFILE"] = UUID().uuidString
+        // Exercise the real LAN mode without advertising a test device on
+        // the developer's network or carrying traffic for nearby devices.
+        app.launchEnvironment["MYCEL_LINKS"] = "none"
+        app.launchEnvironment["MYCEL_IP"] = "0"
+        app.launchEnvironment["MYCEL_DEBUG_NAMED"] = "1"
+        app.launch()
+        let local = app.buttons["networkChoice.lan"].firstMatch
+        XCTAssertTrue(local.waitForExistence(timeout: 10), app.debugDescription)
+        local.tap()
+        XCTAssertTrue(local.isSelected)
+        capture("Local network choice", app: app)
+        app.buttons["networkContinue"].firstMatch.tap()
+
+        func openResources() {
+            let menu = app.descendants(matching: .any)["youMenu"].firstMatch
+            XCTAssertTrue(menu.waitForExistence(timeout: 15), app.debugDescription)
+            menu.tap()
+            let settings = app.buttons["Settings"].firstMatch
+            XCTAssertTrue(settings.waitForExistence(timeout: 10))
+            settings.tap()
+            let resources = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Forwarding and storage'")).firstMatch
+            XCTAssertTrue(resources.waitForExistence(timeout: 12), app.debugDescription)
+            if !resources.isHittable { app.swipeUp() }
+            resources.tap()
+        }
+        openResources()
+        let off = app.buttons["stopHelping"].firstMatch
+        XCTAssertTrue(off.waitForExistence(timeout: 8), app.debugDescription)
+        capture("Delivery resources", app: app)
+        off.tap()
+        app.buttons["Stop helping"].firstMatch.tap()
+        let stopped = app.descendants(matching: .any)["helpingStopped"].firstMatch
+        XCTAssertTrue(stopped.waitForExistence(timeout: 8), app.debugDescription)
+        app.terminate()
+        app.launch()
+        openResources()
+        XCTAssertTrue(stopped.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertFalse(off.exists)
+        capture("Resource opt out after restart", app: app)
+    }
+
+    @MainActor func testReviewGroupInvite() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["MYCEL_TEST_PROFILE"] = UUID().uuidString
+        app.launchEnvironment["MYCEL_NET"] = "local"
+        app.launchEnvironment["MYCEL_LINKS"] = "none"
+        app.launchEnvironment["MYCEL_DEBUG_NAMED"] = "1"
+        app.launchEnvironment["MYCEL_DEBUG_SET_NAME"] = "Casey"
+        app.launch()
+        let compose = app.buttons["newConversation"].firstMatch
+        XCTAssertTrue(compose.waitForExistence(timeout: 12))
+        compose.tap()
+        let join = app.buttons["Join a group by code"].firstMatch
+        XCTAssertTrue(join.waitForExistence(timeout: 8), app.debugDescription)
+        join.tap()
+        let input = app.textFields["groupCodeInput"].firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout: 8), app.debugDescription)
+        capture("Enter group invitation", app: app)
+        let code = ProcessInfo.processInfo.environment["MYCEL_TEST_GROUP_OFFER"]
+        input.tap()
+        input.typeText(code ?? "MG1-incomplete")
+        app.buttons["Review code"].firstMatch.tap()
+        let create = app.buttons["Create response"].firstMatch
+        if code == nil {
+            XCTAssertTrue(app.descendants(matching: .any)["groupFailure"].firstMatch.waitForExistence(timeout: 6))
+            XCTAssertFalse(create.exists)
+            return
+        }
+        XCTAssertTrue(create.waitForExistence(timeout: 12), app.debugDescription)
+        capture("Group admission review", app: app)
+        create.tap()
+        let copy = app.buttons["Copy code"].firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 8), app.debugDescription)
+        capture("Group response", app: app)
+        copy.tap()
+        XCTAssertTrue(app.buttons["Copied"].firstMatch.waitForExistence(timeout: 5))
+    }
+
     /// Restarting between each exchange also exercises recovery of the pending offer
     /// and response. Both profiles use disposable, independent storage.
     @MainActor func testLinkTwoProfilesAcrossRelaunches() throws {

@@ -2,6 +2,7 @@
 # Use an existing signing identity and provisioning configuration for distribution.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
+source "$root/scripts/remap-paths.sh"
 out=${MYCEL_NATIVE_OUTPUT:-"$root/dist-release/native"}
 kind=${1:?Choose mac or ios}
 mkdir -p "$out"

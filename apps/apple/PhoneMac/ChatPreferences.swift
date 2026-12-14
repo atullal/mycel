@@ -74,8 +74,16 @@ final class ChatPreferencesStore: ObservableObject {
             pending.insert(id)
             scheduleFlush()
         } else {
-            pending.remove(id)
-            try write(id)
+            do {
+                try write(id)
+                pending.remove(id)
+            } catch {
+                // Keep the prior alert policy if the new preference could not be saved.
+                values[id] = previous
+                pending.insert(id)
+                scheduleFlush()
+                throw error
+            }
         }
     }
 

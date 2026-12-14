@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="choose_a_chat">Elegir un chat</string>
+    <string name="open_settings">Abrir ajustes</string>
+    <string name="not_now">Ahora no</string>
+    <string name="denied_bluetooth_title">Mycel no puede usar Bluetooth</string>
+    <string name="denied_bluetooth_body">Permite su uso en Ajustes para conectar con personas cercanas sin una red. En Ajustes, selecciona Permisos y luego Dispositivos cercanos.</string>
+    <string name="denied_camera_scan">Mycel no puede usar la cámara. Permite su uso en Ajustes para escanear códigos o elige una imagen QR.</string>
+    <string name="denied_camera_call">La cámara está desactivada para Mycel. La llamada continúa sin vídeo.</string>
+    <string name="denied_camera_photo_title">Mycel no puede usar la cámara</string>
+    <string name="denied_camera_photo_body">Permite su uso en Ajustes para hacer fotos. En Ajustes, selecciona Permisos y luego Cámara.</string>
+    <string name="denied_mic_voice_title">Mycel no puede usar el micrófono</string>
+    <string name="denied_mic_voice_body">Permite su uso en Ajustes para grabar mensajes de voz. En Ajustes, selecciona Permisos y luego Micrófono.</string>
+    <string name="denied_mic_call">Mycel necesita el micrófono para las llamadas.</string>
+    <string name="denied_save">Mycel no puede guardar imágenes en la galería.</string>
+    <string name="denied_notifications">Desactivado en los ajustes del sistema</string>
+    <string name="bluetooth_off">Bluetooth está desactivado.</string>
+    <string name="turn_on_bluetooth">Activar Bluetooth</string>
+</resources>

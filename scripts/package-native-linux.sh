@@ -2,9 +2,11 @@
 # Assemble the native GTK client from the supplied Rust library or a clean release build.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
+source "$root/scripts/remap-paths.sh"
 cd "$root"
 out=${1:-"$root/dist-release/native"}
-version=${MYCEL_NATIVE_VERSION:-0.1.0}
+version=${MYCEL_NATIVE_VERSION:-$(<apps/linux/VERSION)}
+dpkg --validate-version "$version"
 arch=$(dpkg --print-architecture)
 lib=${MYCEL_NATIVE_LIB:-}
 if [[ -z "$lib" ]]; then
@@ -16,7 +18,15 @@ mkdir -p "$out"
 stage=$(mktemp -d)
 output_stage=$(mktemp -d "$out/.mycel-package-XXXXXXXX")
 trap 'rm -rf "$stage" "$output_stage"' EXIT
-make -C apps/linux install-files PREFIX=/usr DESTDIR="$stage" NATIVE_LIBRARY="$lib"
+make -C apps/linux install-files PREFIX=/usr DESTDIR="$stage" NATIVE_LIBRARY="$lib" VERSION="$version"
+# A supplied cross-build must match the package host's native ELF ABI.
+elf_format() {
+    LC_ALL=C objdump -f "$1" | awk '/file format/ { print $NF }'
+}
+if [[ "$(elf_format "$stage/usr/lib/mycel/libmycel_native.so")" != "$(elf_format /bin/sh)" ]]; then
+    echo "The native library does not match the Debian host architecture ($arch)." >&2
+    exit 1
+fi
 mkdir "$stage/DEBIAN"
 # The installed .so determines the minimum libc and ALSA ABI needed on this distribution.
 mkdir -p "$stage/debian"

@@ -160,3 +160,86 @@ async fn delivery_help_defaults_on_and_respects_saved_choices() {
         app.shutdown().await.unwrap();
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn resource_settings_are_live_independent_and_durable() {
+    let dir = tempfile::tempdir().unwrap();
+    let radio = MemNet::radio(904, PathKind::Bluetooth);
+    let directory = MemDirectory::new();
+    let open = || radio_profile(dir.path(), "Courier", &radio, &directory, true);
+    let app = open().await;
+    let status = command(&app, "resource_settings", json!({})).await;
+    assert_eq!(status["relay"], true);
+    assert_eq!(status["relayAvailable"], true);
+    assert_eq!(status["cacheAvailable"], true);
+    assert_eq!(status["usedBytes"], 0);
+    assert!(app.carrier_status().enabled);
+    for invalid in [
+        json!({}),
+        json!({"relay":false, "cacheMiB":1025}),
+        json!({"cacheMiB":-1}),
+        json!({"relay":1}),
+        json!({"cacheMB":2}),
+    ] {
+        assert!(crate::dispatch::dispatch(&app, "set_resource_settings", invalid).await.is_err());
+        assert!(app.resource_settings().relay);
+    }
+    let applied = command(&app, "set_resource_settings", json!({"relay":false,"cacheMiB":64})).await;
+    assert_eq!(applied["cacheMiB"], 64);
+    assert_eq!(applied["relay"], false);
+    assert!(!app.node.mesh().unwrap().forwarding());
+    assert!(app.carrier_status().enabled);
+    app.shutdown().await.unwrap();
+    drop(app);
+
+    let app = open().await;
+    assert_eq!(command(&app, "resource_settings", json!({})).await, applied);
+    let disabled = command(&app, "set_resource_settings", json!({"cacheMiB":0})).await;
+    assert_eq!(disabled["relay"], false);
+    assert_eq!(app.node.chunk_store().unwrap().stats().budget, 0);
+    assert!(app.set_resource_settings(Some(true), None).unwrap().relay);
+    assert_eq!(app.node.chunk_store().unwrap().stats().budget, 0);
+    app.shutdown().await.unwrap();
+    drop(app);
+
+    std::fs::write(dir.path().join("resource-settings.json"), b"{").unwrap();
+    let app = open().await;
+    assert!(!app.resource_settings().relay);
+    assert_eq!(app.resource_settings().cache_mib, 0);
+    assert!(app.carrier_status().enabled);
+    app.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn initial_local_choice_precedes_transports_and_survives_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut identity = None;
+    for choice in [NetworkMode::Lan, NetworkMode::Internet] {
+        let app = Runtime::open_inner(
+            RuntimeOptions {
+                data_dir: dir.path().into(),
+                name: None,
+                default_name: Some(String::new()),
+                mode: choice,
+                keeper: false,
+                port: 0,
+            },
+            true,
+            |_, options| {
+                assert_eq!(Runtime::saved_network_mode(dir.path()).unwrap(), Some(NetworkMode::Lan));
+                assert!(matches!(options.mode, NetMode::Lan));
+                options.mode = NetMode::Local;
+                options.ip = true;
+                options.links.clear();
+                options.mesh = None;
+            },
+        )
+        .await
+        .unwrap();
+        assert!(!app.internet_allowed());
+        assert_eq!(app.network_status().mode, NetworkMode::Lan);
+        assert!(app.notices().is_empty());
+        assert_eq!(identity.get_or_insert(app.profile().id), &app.profile().id);
+        app.shutdown().await.unwrap();
+    }
+}

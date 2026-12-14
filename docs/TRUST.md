@@ -1600,14 +1600,29 @@ anonymity. See [PRIVACY_ROUTING.md](PRIVACY_ROUTING.md) for the planned
 follow-on designs.
 
 `NeedInvite` as opposed to `Denied` reveals whether a node holds a space whose
-256-bit ID the asker already knows. mDNS and the card protocol reveal device
-names and public keys on the LAN, by design.
+256-bit ID the asker already knows. Nearby discovery still reveals device
+identifiers and network information. In the current native sources, showing a
+profile name to people nearby is opt-in. Cards sent to strangers omit the
+nickname by default. Codes deliberately shared with someone can include a
+name. The December download predates this change.
 
-### One device per member
+### Linking, revocation and recovery
 
-There are no multi-device identities and no device revocation for a person. Each
-device is its own member, and the identity key is the account, with no recovery
-if it is lost.
+Each installation has its own keys. Linking two existing profiles preserves
+their separate identities, private histories and notes. An administrator
+may grant access to selected groups, including past messages. Continuing
+a private chat on more devices requires both people's approval and starts
+a separate conversation. Revocation affects future access once membership
+updates arrive. It cannot recall data already copied.
+
+A group invitation is a signed request for an exchange, valid for up to
+ten minutes. The issuing device must still be running, have authority and
+approve the specific signed response. A response shares a contact name,
+public keys and potentially a network address with anyone who sees that
+response. Compare the reference on both screens with the intended person.
+The reference identifies the exchange. It does not establish a person's
+real-world identity. Revoking an invitation blocks new approvals and leaves
+previously approved members in place.
 
 ### Keys at rest
 
@@ -1634,7 +1649,9 @@ if it is lost.
 - Reader keys and opened epoch keys are in the database, sealed under a key
   derived from the device key ([§6]). The rest of the database is not encrypted:
   ops and envelopes, which are ciphertext; contacts; settings.
-- There is no app lock and no app-switcher redaction.
+- Current iOS and Android sources obscure app-switcher previews. This is
+  separate from a device or app lock. No protection against an unlocked
+  device in another person's hands should be assumed.
 
 ### Scale
 

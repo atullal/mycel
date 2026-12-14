@@ -80,6 +80,8 @@ public final class ChatsActivity extends Activity {
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
+        // Keep conversations out of the Android task switcher without blocking deliberate screenshots.
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);
         // values-night/mycel_tokens.xml supplies the dark set.
         ink = tok(R.color.mycel_ink);
         paper = tok(R.color.mycel_surface);
@@ -102,27 +104,56 @@ public final class ChatsActivity extends Activity {
             if (state.getString("capture") != null) capture = new File(state.getString("capture"));
         }
         captureIntent(getIntent());
+        startProfile(null);
+    }
+
+    private void startProfile(String choice) {
         // Launch (SCREENS 1.1): the plain ground, as the splash; the 40 loader if start-up is slow.
         shell(bg);
         showLoader(40);
         submit(
                 () -> {
-                    Core.ensureOpen(this);
-                    return true;
-                },
-                value -> afterLoader(() -> {
-                    prefs = Core.profileSettings(this);
-                    NearbyRadios.restore();
-                    ready = true;
-                    events = NativeEvents.get(this);
-                    if (resumed) {
-                        events.foreground(this, selected);
-                        callStatus(false);
+                    if (choice == null && Core.needsNetworkChoice(this)) return false;
+                    try {
+                        Core.ensureOpen(this, choice);
+                        return true;
+                    } catch (Exception e) {
+                        runOnUiThread(() -> {
+                            if (isDestroyed() || isFinishing()) return;
+                            shell(bg);
+                            LinearLayout retry = column();
+                            retry.setGravity(Gravity.CENTER);
+                            retry.setPadding(dp(24), dp(24), dp(24), dp(24));
+                            retry.addView(ink(getString(R.string.share_failed), MycelUi.Type.BODY));
+                            retry.addView(MycelUi.button(this, getString(R.string.share_try_again),
+                                    MycelUi.PRIMARY, () -> startProfile(null)));
+                            content.addView(retry, new LinearLayout.LayoutParams(-1, 0, 1));
+                            alert(getString(R.string.share_failed), e.getMessage());
+                        });
+                        return null;
                     }
-                    refresh(true);
-                    handleInvite();
-                    openAlert();
-                }));
+                },
+                opened -> {
+                    if (opened == null) return;
+                    afterLoader(() -> {
+                        if (isDestroyed() || isFinishing()) return;
+                        if (!opened) {
+                            firstConnection();
+                            return;
+                        }
+                        prefs = Core.profileSettings(this);
+                        if (resumed) NearbyRadios.foreground(this);
+                        ready = true;
+                        events = NativeEvents.get(this);
+                        if (resumed) {
+                            events.foreground(this, selected);
+                            callStatus(false);
+                        }
+                        refresh(true);
+                        handleInvite();
+                        openAlert();
+                    });
+                });
     }
 
     @Override
@@ -149,7 +180,7 @@ public final class ChatsActivity extends Activity {
     protected void onResume() {
         super.onResume();
         resumed = true;
-        NearbyRadios.foreground(this);
+        if (ready) NearbyRadios.foreground(this);
         AttachmentTransfers.observe(this);
         poll.run();
         if (events != null) {
@@ -157,6 +188,7 @@ public final class ChatsActivity extends Activity {
             callStatus(false);
         }
         if ("settings".equals(page) && alertsState != null) alertsState.run();
+        if ("settings".equals(page)) updateSessionRow();
     }
 
     @Override
@@ -185,6 +217,10 @@ public final class ChatsActivity extends Activity {
             new Runnable() {
                 public void run() {
                     if (ready && !refreshing && Core.revision() != revision) refresh(false);
+                    if (ready && "settings".equals(page) && sessionRow != null
+                            && sessionShown != NearbySession.active()) {
+                        updateSessionRow();
+                    }
                     if (resumed) main.postDelayed(this, 800);
                 }
             };
@@ -355,7 +391,9 @@ public final class ChatsActivity extends Activity {
 
     private void readInvite(String value) {
         String code = value.trim();
-        if (code.startsWith("https://")
+        if (GroupInvitations.isGroupCode(code)) {
+            new GroupInvitations(this).preview(code);
+        } else if (code.startsWith("https://")
                 || code.startsWith("mycel://")
                 || code.startsWith("mycel-native://")) {
             pendingLink = code;
@@ -723,7 +761,10 @@ public final class ChatsActivity extends Activity {
         LinearLayout center = column();
         center.setGravity(Gravity.CENTER_HORIZONTAL);
         pad(center, 32, 0);
-        content.addView(center, new LinearLayout.LayoutParams(-1, 0, 1));
+        ScrollView scroller = new ScrollView(this);
+        scroller.setFillViewport(true);
+        scroller.addView(center);
+        content.addView(scroller, new LinearLayout.LayoutParams(-1, 0, 1));
         center.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
         center.addView(MycelUi.lockup(this, 32, false), new LinearLayout.LayoutParams(-2, -2));
         TextView title = ink("No chats yet", MycelUi.Type.EMPTY_TITLE);
@@ -1344,7 +1385,7 @@ public final class ChatsActivity extends Activity {
                 JSONObject other = MycelUi.otherMember(chat);
                 String first = firstName(other == null ? chat.optString("title") : other.optString("name", chat.optString("title")));
                 View away = notice(R.drawable.ic_clock,
-                        "You can still send messages. Other Mycel devices can pass them along to " + first + ".");
+                        getString(R.string.delivery_waiting, first));
                 away.setPadding(dp(24), dp(8), dp(24), 0);
                 content.addView(away, -1, -2);
             }
@@ -2486,6 +2527,8 @@ public final class ChatsActivity extends Activity {
         findAt.setMargins(dp(16), 0, dp(16), dp(12));
         sheet.body.addView(searchBox("Find a person", "Find a person", "", draw), findAt);
         sheet.action(R.drawable.ic_users, "New group chat", false, () -> chooseMembers(null));
+        sheet.action(R.drawable.ic_scan, getString(R.string.group_join), false,
+                () -> new GroupInvitations(this).open(null));
         sheet.action(R.drawable.ic_bookmark, getString(R.string.message_yourself), false,
                 () -> command("self_chat", result -> select(((JSONObject) result).optString("id"))));
         sheet.action(R.drawable.ic_qr, "Add someone by code", false, this::share);
@@ -2621,8 +2664,8 @@ public final class ChatsActivity extends Activity {
     /** Settings (SCREENS.md 6), opened from you in the Chats header: list sections on bg (7.11). */
     private void settings() {
         page = "settings";
-        shell(bg, DETAIL, "Settings");
-        pageHeader("Settings", this::closeSettings);
+        shell(bg, DETAIL, getString(R.string.settings_title));
+        pageHeader(getString(R.string.settings_title), this::closeSettings);
         LinearLayout body = scrollable(content);
         body.setPadding(dp(16), dp(8), dp(16), dp(32));
         View rule = headRule;
@@ -2694,10 +2737,10 @@ public final class ChatsActivity extends Activity {
         MycelUi.divide(this, privacyGroup, privacyRows);
         MycelUi.sectionGap(this, body);
 
-        // 4. Network. Android shows no peers-and-paths view, so there is no "Network details" row.
-        LinearLayout network = MycelUi.section(this, body, "Network");
+        // 4. Network and the routes Mycel can use right now.
+        LinearLayout network = MycelUi.section(this, body, getString(R.string.settings_network));
         FrameLayout segSlot = new FrameLayout(this);
-        LinearLayout modeRow = MycelUi.stackedRow(this, R.drawable.ic_globe, "Reach people over", segSlot);
+        LinearLayout modeRow = MycelUi.stackedRow(this, R.drawable.ic_globe, getString(R.string.settings_reach), segSlot);
         // Restart Mycel sits directly under the mode, only while the chosen mode is not the running one.
         LinearLayout restartSlot = column();
         View restartRule = new View(this);
@@ -2721,7 +2764,7 @@ public final class ChatsActivity extends Activity {
             JSONObject n = (JSONObject) value;
             boolean internet = "internet".equals(n.optString("nextMode", n.optString("mode")));
             segSlot.addView(
-                    MycelUi.segmented(this, new String[] {"Any network", "Local only"}, internet ? 0 : 1,
+                    MycelUi.segmented(this, new String[] {getString(R.string.network_any), getString(R.string.network_local)}, internet ? 0 : 1,
                             i -> command("set_network_mode", showMode, "mode", i == 0 ? "internet" : "lan")),
                     new FrameLayout.LayoutParams(-1, dp(48)));
             showMode.accept(n);
@@ -2731,29 +2774,34 @@ public final class ChatsActivity extends Activity {
         if (NearbyRadios.supported(this)) {
             MycelUi.Toggle[] radio = new MycelUi.Toggle[1];
             radio[0] = new MycelUi.Toggle(this, NearbyRadios.enabled(this), on -> nearbyBluetooth(on, radio[0]));
-            netRows.add(MycelUi.listRow(this, R.drawable.ic_bluetooth, "Nearby Bluetooth", null, radio[0], null));
+            netRows.add(MycelUi.listRow(this, R.drawable.ic_bluetooth, getString(R.string.settings_bluetooth), null, radio[0], null));
         }
+        if (Build.VERSION.SDK_INT >= 31 && NearbyRadios.supported(this)) {
+            sessionRow = MycelUi.listRow(this, R.drawable.ic_clock, getString(R.string.session_title),
+                    null, null, () -> NearbySession.review(this));
+            netRows.add(sessionRow);
+            updateSessionRow();
+        }
+        netRows.add(MycelUi.listRow(this, R.drawable.ic_radio, getString(R.string.routes_title), null, null, this::routes));
         MycelUi.divide(this, network, netRows);
         network.addView(restartSlot, network.indexOfChild(modeRow) + 1, new LinearLayout.LayoutParams(-1, -2));
-        MycelUi.footnote(this, body,
-                "Local only never uses the internet: the same network, peer‑to‑peer Wi‑Fi and Bluetooth."
-                        + " Changes apply the next time Mycel starts.");
+        MycelUi.footnote(this, body, getString(Build.VERSION.SDK_INT >= 31 && NearbyRadios.supported(this)
+                ? R.string.network_note : R.string.network_note_basic));
         MycelUi.sectionGap(this, body);
 
         // 5. Delivery. Filled in once the core says what this device can do.
         LinearLayout delivery = column();
         body.addView(delivery, -1, -2);
-        command("carrier_status", carrier -> command("keeper_preferences", keeper ->
-                deliverySection(delivery, (JSONObject) carrier, (JSONObject) keeper)));
+        loadDelivery(delivery);
 
         // 6. Notifications.
-        LinearLayout alerts = MycelUi.section(this, body, "Notifications");
+        LinearLayout alerts = MycelUi.section(this, body, getString(R.string.settings_notifications));
         List<View> alertRows = new ArrayList<>();
         MycelUi.Toggle alertToggle = new MycelUi.Toggle(this, events != null && events.enabled(), this::messageAlerts);
-        LinearLayout alertRow = MycelUi.listRow(this, R.drawable.ic_bell, "Message alerts", null, alertToggle, null);
+        LinearLayout alertRow = MycelUi.listRow(this, R.drawable.ic_bell, getString(R.string.settings_alerts), null, alertToggle, null);
         alertRows.add(alertRow);
-        String[] previews = {"Name and message", "Name only", "Nothing"};
-        alertRows.add(MycelUi.listRow(this, R.drawable.ic_message_circle_more, "Show in alerts",
+        String[] previews = {getString(R.string.settings_full), getString(R.string.settings_name), getString(R.string.settings_none)};
+        alertRows.add(MycelUi.listRow(this, R.drawable.ic_message_circle_more, getString(R.string.settings_previews),
                 previews[AlertSettings.show(this).ordinal()], null, () -> {
                     Map<String, Runnable> choices = new LinkedHashMap<>();
                     for (AlertSettings.Show show : AlertSettings.Show.values()) {
@@ -2763,10 +2811,13 @@ public final class ChatsActivity extends Activity {
                             settings();
                         });
                     }
-                    menu("Show in alerts", choices);
+                    menu(getString(R.string.settings_previews), choices);
                 }));
-        alertRows.add(MycelUi.listRow(this, R.drawable.ic_phone_lg, "Ring for calls in the background", null,
+        alertRows.add(MycelUi.listRow(this, R.drawable.ic_phone_lg, getString(R.string.settings_ring), null,
                 new MycelUi.Toggle(this, AlertSettings.ringCalls(this), on -> AlertSettings.setRingCalls(this, on)), null));
+        FrameLayout mutedSlot = new FrameLayout(this);
+        showMutedCount(mutedSlot);
+        alertRows.add(mutedSlot);
         MycelUi.divide(this, alerts, alertRows);
         // Read again whenever Mycel comes back to the front (onResume).
         alertsState = () -> {
@@ -2787,10 +2838,12 @@ public final class ChatsActivity extends Activity {
         MycelUi.sectionGap(this, body);
 
         // 8. Devices and backup.
-        LinearLayout devices = MycelUi.section(this, body, "Devices and backup");
+        LinearLayout devices = MycelUi.section(this, body, getString(R.string.settings_devices));
         List<View> deviceRows = new ArrayList<>();
-        deviceRows.add(MycelUi.listRow(this, R.drawable.ic_monitor_smartphone, "Linked devices", null, null, () -> new DeviceLinks(this).open(chats)));
-        deviceRows.add(MycelUi.listRow(this, R.drawable.ic_key, "Backup and recovery", null, null, this::recovery));
+        deviceRows.add(MycelUi.listRow(this, R.drawable.ic_monitor_smartphone, getString(R.string.settings_links), null, null, () -> new DeviceLinks(this).open(chats)));
+        deviceRows.add(MycelUi.listRow(this, R.drawable.ic_key, getString(R.string.settings_recovery), null, null, this::recovery));
+        deviceRows.add(MycelUi.listRow(this, R.drawable.ic_trash_lg, getString(R.string.erase_title),
+                null, null, () -> DeviceReset.review(this)));
         MycelUi.divide(this, devices, deviceRows);
         MycelUi.sectionGap(this, body);
 
@@ -2819,34 +2872,158 @@ public final class ChatsActivity extends Activity {
         updateBack();
     }
 
-    /** Settings 5: help deliver, the delivery device and delivery while closed. */
-    private void deliverySection(LinearLayout slot, JSONObject carrier, JSONObject keeper) {
+    private boolean sessionShown;
+    private LinearLayout sessionRow;
+
+    private void updateSessionRow() {
+        sessionShown = NearbySession.active();
+        if (sessionRow != null && Build.VERSION.SDK_INT >= 31)
+            MycelUi.detail(this, sessionRow, NearbySession.summary(this));
+    }
+
+    private void routes() {
+        command("network_status", result -> {
+            JSONObject status = (JSONObject) result;
+            MycelSheet info = new MycelSheet(this, getString(R.string.routes_title), getString(android.R.string.ok), null, null);
+            boolean internet = "internet".equals(status.optString("mode"));
+            info.note(getString(internet ? R.string.network_any : R.string.network_local));
+            List<JSONObject> peers = objects(status.optJSONArray("peers"));
+            if (peers.isEmpty()) info.note(getString(R.string.routes_empty));
+            else {
+                for (JSONObject peer : peers) {
+                    JSONObject mesh = peer.optJSONObject("mesh");
+                    int hops = mesh == null ? 0 : mesh.optInt("hops");
+                    String via;
+                    if (hops > 0) via = getResources().getQuantityString(R.plurals.route_hops, hops, hops);
+                    else if (mesh != null) via = getString(R.string.route_mesh);
+                    else if (peer.optJSONArray("available") != null && peer.optJSONArray("available").length() > 0)
+                        via = getString(R.string.route_nearby);
+                    else via = getString(R.string.route_active);
+                    String name = peer.optString("name").trim();
+                    if (name.isEmpty()) name = getString(R.string.someone_nearby);
+                    info.addRow(MycelUi.listRow(this, R.drawable.ic_radio, name, via, null, null));
+                }
+                info.endGroup();
+            }
+            info.note(getString(R.string.routes_background));
+            info.note(getString(WakeDelivery.receives() ? (internet && WakeDelivery.enabled(this)
+                    ? R.string.wake_available : R.string.wake_off) : R.string.wake_unavailable));
+            info.show();
+        });
+    }
+
+    private void showMutedCount(FrameLayout slot) {
+        List<JSONObject> silenced = new ArrayList<>();
+        for (JSONObject c : objects(chats))
+            if (!c.optBoolean("selfChat") && flag("mute", c)) silenced.add(c);
+        slot.removeAllViews();
+        slot.addView(MycelUi.listRow(this, R.drawable.ic_bell_off, getString(R.string.muted_title),
+                String.valueOf(silenced.size()), null, () -> {
+            MycelSheet sheet = new MycelSheet(this, getString(R.string.muted_title), getString(android.R.string.ok), null, null);
+            sheet.note(getString(silenced.isEmpty() ? R.string.muted_empty : R.string.muted_hint));
+            if (!systemAlerts() || events == null || !events.enabled()) sheet.note(getString(R.string.muted_global));
+            for (JSONObject c : silenced) {
+                MycelUi.Toggle active = new MycelUi.Toggle(this, !flag("mute", c), on -> {
+                    if (flag("mute", c) == on) toggle("mute", c);
+                    showMutedCount(slot);
+                });
+                sheet.addRow(MycelUi.listRow(this, R.drawable.ic_message_circle_more,
+                        c.optString("title"), null, active, null));
+            }
+            sheet.show();
+        }), -1, -2);
+    }
+
+    private void loadDelivery(LinearLayout slot) {
+        submit(() -> new JSONObject[]{
+                (JSONObject) Core.run("carrier_status", Core.args()),
+                (JSONObject) Core.run("keeper_preferences", Core.args()),
+                (JSONObject) Core.run("resource_settings", Core.args()),
+                (JSONObject) Core.run("network_status", Core.args())
+        }, data -> deliverySection(slot, data[0], data[1], data[2], data[3]));
+    }
+
+    // Re-read only this section on success and failure. Never leave an optimistic switch
+    // displayed when the core could not save the preference.
+    private void updateDelivery(LinearLayout slot, String command, Object... fields) {
+        Core.worker.execute(() -> {
+            try {
+                Core.run(command, Core.args(fields));
+            } catch (Exception e) {
+                runOnUiThread(() -> { if (!isDestroyed()) alert(getString(R.string.delivery_error), e.getMessage()); });
+            } finally {
+                runOnUiThread(() -> { if (!isDestroyed() && slot.isAttachedToWindow()) loadDelivery(slot); });
+            }
+        });
+    }
+
+    private String cacheSize(int limit) {
+        return limit == 0 ? getString(R.string.cache_off)
+                : limit == 1024 ? "1 GiB" : getString(R.string.cache_limit, limit);
+    }
+
+    private void chooseCache(LinearLayout slot, JSONObject resources) {
+        MycelSheet sheet = new MycelSheet(this, getString(R.string.cache_title), getString(android.R.string.cancel), null, null);
+        sheet.note(getString(R.string.cache_note));
+        int limit = resources.optInt("cacheMiB");
+        for (int size : new int[] {0, 64, 256, 1024}) {
+            sheet.action(size == limit ? R.drawable.ic_check : 0, cacheSize(size), false,
+                    () -> updateDelivery(slot, "set_resource_settings", "cacheMiB", size));
+        }
+        sheet.show();
+    }
+
+    private void deliverySection(LinearLayout slot, JSONObject carrier, JSONObject keeper,
+            JSONObject resources, JSONObject network) {
         if (!"settings".equals(page)) return;
-        LinearLayout group = MycelUi.section(this, slot, "Delivery");
+        slot.removeAllViews();
+        LinearLayout group = MycelUi.section(this, slot, getString(R.string.delivery_title));
         List<View> rows = new ArrayList<>();
         boolean helping = carrier.optBoolean("enabled");
         if (carrier.optBoolean("available")) {
             MycelUi.Toggle help = new MycelUi.Toggle(this, helping,
-                    on -> command("set_carrier", ignored -> settings(), "enabled", on));
-            rows.add(MycelUi.listRow(this, R.drawable.ic_arrow_left_right, "Help deliver messages for others", null, help, null));
+                    on -> updateDelivery(slot, "set_carrier", "enabled", on));
+            LinearLayout row = MycelUi.listRow(this, R.drawable.ic_arrow_left_right, getString(R.string.delivery_help), null, help, null);
+            MycelUi.detail(this, row, getString(R.string.delivery_help_note)).setMaxLines(Integer.MAX_VALUE);
+            rows.add(row);
         }
-        rows.add(MycelUi.listRow(this, R.drawable.ic_server, "Delivery device",
-                keeper.optBoolean("enabled") && !keeper.optString("keeperName").isEmpty() ? keeper.optString("keeperName") : "None",
+        if (resources.optBoolean("relayAvailable")) {
+            MycelUi.Toggle relay = new MycelUi.Toggle(this, resources.optBoolean("relay"),
+                    on -> updateDelivery(slot, "set_resource_settings", "relay", on));
+            LinearLayout row = MycelUi.listRow(this, R.drawable.ic_radio, getString(R.string.relay_title), null, relay, null);
+            MycelUi.detail(this, row, getString(R.string.relay_note)).setMaxLines(Integer.MAX_VALUE);
+            rows.add(row);
+        }
+        if (resources.optBoolean("cacheAvailable")) {
+            LinearLayout row = MycelUi.listRow(this, R.drawable.ic_file, getString(R.string.cache_title), null,
+                    null, () -> chooseCache(slot, resources));
+            MycelUi.detail(this, row, getString(R.string.cache_status,
+                    android.text.format.Formatter.formatShortFileSize(this, resources.optLong("usedBytes")),
+                    cacheSize(resources.optInt("cacheMiB"))));
+            rows.add(row);
+        }
+        rows.add(MycelUi.listRow(this, R.drawable.ic_server, getString(R.string.settings_delivery_device),
+                keeper.optBoolean("enabled") && !keeper.optString("keeperName").isEmpty() ? keeper.optString("keeperName") : getString(R.string.settings_no_device),
                 null, () -> new DeliverySettings(this).keeper()));
-        if (WakeDelivery.available()) {
+        boolean online = "internet".equals(network.optString("mode")) && "internet".equals(network.optString("nextMode"));
+        if (WakeDelivery.available() && (online || WakeDelivery.enabled(this))) {
             MycelUi.Toggle[] wake = new MycelUi.Toggle[1];
-            wake[0] = new MycelUi.Toggle(this, WakeDelivery.enabled(this), on -> wakePreference(on, wake[0]));
-            LinearLayout wakeRow = MycelUi.listRow(this, R.drawable.ic_moon, "Deliver while Mycel is closed", null, wake[0], null);
-            MycelUi.detail(this, wakeRow, "Uses a wake service at " + WakeDelivery.host()
-                    + ". It never sees your messages or chat names.");
+            wake[0] = new MycelUi.Toggle(this, WakeDelivery.enabled(this), on -> {
+                if (on && !online) {
+                    wake[0].set(false, false);
+                    toast(getString(R.string.wake_off));
+                } else wakePreference(on, wake[0]);
+            });
+            LinearLayout wakeRow = MycelUi.listRow(this, R.drawable.ic_moon, getString(
+                    WakeDelivery.receives() ? R.string.wake_receive : R.string.wake_send), null, wake[0], null);
+            MycelUi.detail(this, wakeRow, online ? getString(R.string.wake_service, WakeDelivery.host())
+                    : getString(R.string.wake_off));
             rows.add(wakeRow);
         }
         MycelUi.divide(this, group, rows);
-        if (helping && carrier.has("heldBundles") && carrier.optLong("maxRetentionSeconds") > 0) {
-            long held = carrier.optLong("heldBundles");
-            long days = Math.max(1, Math.round(carrier.optLong("maxRetentionSeconds") / 86400.0));
-            MycelUi.footnote(this, slot, "Holding " + held + (held == 1 ? " message" : " messages") + " for others, kept for up to "
-                    + days + (days == 1 ? " day." : " days."));
+        if (helping && carrier.optInt("heldBundles") > 0) {
+            int held = carrier.optInt("heldBundles");
+            MycelUi.footnote(this, slot, getResources().getQuantityString(R.plurals.held_messages, held, held));
         }
         MycelUi.sectionGap(this, slot);
     }
@@ -2952,6 +3129,9 @@ public final class ChatsActivity extends Activity {
             people.sort((a, b) -> Boolean.compare(b.optBoolean("isMe"), a.optBoolean("isMe")));
             LinearLayout members = MycelUi.section(this, body, people.size() + " people");
             List<View> rows = new ArrayList<>();
+            if (admin && !item.optBoolean("selfChat") && !item.optBoolean("request") && item.optBoolean("canInviteByCode"))
+                rows.add(MycelUi.listRow(this, R.drawable.ic_qr, getString(R.string.group_codes),
+                        null, null, () -> new GroupInvitations(this).open(id)));
             if (admin) rows.add(MycelUi.listRow(this, R.drawable.ic_user_plus, "Add people", null, null, () -> chooseMembers(item)));
             for (int i = 0; i < people.size() && i < 5; i++) rows.add(memberRow(item, people.get(i), admin));
             if (people.size() > 5)
@@ -3079,6 +3259,54 @@ public final class ChatsActivity extends Activity {
 
     // ------------------------------------------------------------------ onboarding (black)
 
+    /** No core, network discovery, or system permission prompts until a route is chosen. */
+    private void firstConnection() {
+        page = "connection";
+        shell(Color.BLACK, FULL, getString(R.string.connection_title));
+        toolbar.setVisibility(View.GONE);
+        LinearLayout center = scrollable(content);
+        scroll.setFillViewport(true);
+        center.setPadding(dp(24), dp(32), dp(24), dp(28));
+        center.setGravity(Gravity.CENTER);
+        center.addView(MycelUi.lockup(this, 88, true));
+        TextView title = tone(getString(R.string.connection_title), MycelUi.Type.DISPLAY, Color.WHITE);
+        title.setGravity(Gravity.CENTER);
+        title.setMaxWidth(dp(348));
+        MycelUi.heading(title);
+        title.setPadding(0, dp(32), 0, dp(24));
+        center.addView(title);
+        connectionChoice(center, R.drawable.ic_globe, R.string.network_any, R.string.network_any_body, "internet");
+        connectionChoice(center, R.drawable.ic_radio, R.string.network_local, R.string.network_local_body, "lan");
+        TextView note = tone(getString(R.string.connection_note), MycelUi.Type.META, tok(R.color.mycel_on_black_2));
+        note.setGravity(Gravity.CENTER);
+        note.setMaxWidth(dp(340));
+        note.setPadding(0, dp(12), 0, 0);
+        center.addView(note);
+    }
+
+    private void connectionChoice(LinearLayout parent, int icon, int label, int body, String mode) {
+        LinearLayout row = MycelUi.row(this);
+        row.setPadding(dp(18), dp(18), dp(16), dp(18));
+        row.setBackground(MycelUi.pressed(
+                MycelUi.round(tok(R.color.mycel_on_black_fill), dp(18)),
+                MycelUi.round(MycelUi.alpha(Color.WHITE, 0.22f), dp(18))));
+        row.addView(MycelUi.glyph(this, icon, 24, Color.WHITE), dp(24), dp(24));
+        LinearLayout words = column();
+        words.setPadding(dp(14), 0, dp(12), 0);
+        words.addView(tone(getString(label), MycelUi.Type.NAME, Color.WHITE));
+        TextView detail = tone(getString(body), MycelUi.Type.PREVIEW, tok(R.color.mycel_on_black_2));
+        detail.setPadding(0, dp(4), 0, 0);
+        words.addView(detail);
+        row.addView(words, weight());
+        row.addView(MycelUi.glyph(this, R.drawable.ic_chevron_right, 16, Color.WHITE), dp(16), dp(16));
+        row.setContentDescription(getString(label) + ". " + getString(body));
+        row.setOnClickListener(v -> startProfile(mode));
+        MycelUi.focusable(row);
+        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(-1, -2);
+        at.bottomMargin = dp(12);
+        parent.addView(row, at);
+    }
+
     private boolean needsOnboarding() {
         return prefs != null
                 && !prefs.getBoolean("onboarded", false)
@@ -3102,17 +3330,20 @@ public final class ChatsActivity extends Activity {
         // Hold focus on the column so the keyboard opens only when the field is tapped.
         center.setFocusableInTouchMode(true);
         center.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
-        content.addView(center, new LinearLayout.LayoutParams(-1, 0, 1));
+        ScrollView scroller = new ScrollView(this);
+        scroller.setFillViewport(true);
+        scroller.addView(center);
+        content.addView(scroller, new LinearLayout.LayoutParams(-1, 0, 1));
         center.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
         center.addView(MycelUi.lockup(this, 96, true), new LinearLayout.LayoutParams(-2, -2));
-        TextView headline = tone("Messages that go from device to device", MycelUi.Type.DISPLAY, Color.WHITE);
+        TextView headline = tone(getString(R.string.intro_title), MycelUi.Type.DISPLAY, Color.WHITE);
         headline.setGravity(Gravity.CENTER);
         MycelUi.heading(headline);
         headline.setMaxWidth(dp(340));
         LinearLayout.LayoutParams headAt = new LinearLayout.LayoutParams(-2, -2);
         headAt.topMargin = dp(32);
         center.addView(headline, headAt);
-        TextView line = tone("Your chats live on your devices. Connect nearby or over the internet without an account.",
+        TextView line = tone(getString(R.string.onboarding_intro),
                 MycelUi.Type.BODY, onBlack2);
         line.setGravity(Gravity.CENTER);
         line.setMaxWidth(dp(320));
@@ -3122,22 +3353,22 @@ public final class ChatsActivity extends Activity {
         center.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
         EditText name = new EditText(this);
         name.setSingleLine(true);
-        name.setHint("Your name");
+        name.setHint(getString(R.string.intro_name));
         name.setHintTextColor(onBlack2);
         name.setTextColor(Color.WHITE);
         MycelUi.type(name, MycelUi.Type.BODY);
         name.setBackground(MycelUi.round(tok(R.color.mycel_on_black_fill), dp(22)));
         name.setPadding(dp(20), 0, dp(20), 0);
-        name.setContentDescription("Your name");
+        name.setContentDescription(getString(R.string.intro_name));
         name.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
         center.addView(name, new LinearLayout.LayoutParams(-1, dp(44)));
-        TextView helper = tone("Only people you add see this name. You can change it later.", MycelUi.Type.META, onBlack2);
+        TextView helper = tone(getString(R.string.intro_hint), MycelUi.Type.META, onBlack2);
         LinearLayout.LayoutParams helperAt = new LinearLayout.LayoutParams(-1, -2);
         helperAt.topMargin = dp(8);
         helper.setPadding(dp(4), 0, dp(4), 0);
         center.addView(helper, helperAt);
         String current = profile == null ? "" : profile.optString("name");
-        android.widget.Button go = MycelUi.button(this, "Continue", MycelUi.PRIMARY, null);
+        android.widget.Button go = MycelUi.button(this, getString(R.string.intro_continue), MycelUi.PRIMARY, null);
         go.setOnClickListener(v -> {
             String value = name.getText().toString().trim();
             Runnable done = () -> {
@@ -3146,7 +3377,7 @@ public final class ChatsActivity extends Activity {
             };
             if (value.isEmpty()) {
                 // The helper line carries the error, so it reads in place rather than in a popup.
-                helper.setText("Enter your name");
+                helper.setText(getString(R.string.intro_prompt));
                 // On black, error text uses the dark theme's danger in both themes:
                 // the light one is too dark to read on black (SCREENS.md §1).
                 android.content.res.Configuration night = new android.content.res.Configuration(getResources().getConfiguration());
@@ -3165,7 +3396,7 @@ public final class ChatsActivity extends Activity {
             public void afterTextChanged(Editable t) {}
 
             public void onTextChanged(CharSequence t, int a, int b, int c) {
-                helper.setText("Only people you add see this name. You can change it later.");
+                helper.setText(getString(R.string.intro_hint));
                 helper.setTextColor(onBlack2);
             }
         });
@@ -3176,7 +3407,7 @@ public final class ChatsActivity extends Activity {
         LinearLayout.LayoutParams goAt = new LinearLayout.LayoutParams(-1, dp(44));
         goAt.topMargin = dp(16);
         center.addView(go, goAt);
-        Button restore = MycelUi.button(this, "Restore from a backup", MycelUi.QUIET, () ->
+        Button restore = MycelUi.button(this, getString(R.string.intro_restore), MycelUi.QUIET, () ->
                 startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                         .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 56));
         restore.setTextColor(Color.WHITE);
@@ -3202,40 +3433,48 @@ public final class ChatsActivity extends Activity {
         LinearLayout center = column();
         center.setGravity(Gravity.CENTER_HORIZONTAL);
         center.setPadding(dp(24), dp(24), dp(24), dp(24));
-        content.addView(center, new LinearLayout.LayoutParams(-1, 0, 1));
+        ScrollView scroller = new ScrollView(this);
+        scroller.setFillViewport(true);
+        scroller.addView(center);
+        content.addView(scroller, new LinearLayout.LayoutParams(-1, 0, 1));
         center.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
         if (step == 1) center.addView(MycelUi.avatar(this, profile.optString("id"), profile.optString("name"),
                 Avatars.photoOf(profile), 96, null, Color.BLACK), dp(96), dp(96));
         else center.addView(MycelUi.glyph(this, step == 2 ? R.drawable.ic_radio : R.drawable.ic_bell, 56, Color.WHITE));
-        TextView title = tone(step == 1 ? "Add a photo" : step == 2 ? "Find people near you" : "Know when a message arrives",
+        TextView title = tone(step == 1 ? getString(R.string.intro_photo) : step == 2 ? getString(R.string.intro_nearby) : getString(R.string.intro_notifications),
                 MycelUi.Type.DISPLAY, Color.WHITE);
         title.setGravity(Gravity.CENTER);
         title.setPadding(0, dp(28), 0, dp(12));
         MycelUi.heading(title);
         center.addView(title);
-        String text = step == 1 ? "Your photo is shared with your chats, encrypted. People nearby never see it."
-                : step == 2 ? "Mycel uses Bluetooth to find nearby devices and send messages without the internet. Your name stays hidden unless you choose to share it."
-                        + (Build.VERSION.SDK_INT < 31 ? " Android requires location permission for Bluetooth scanning." : "")
-                : "Alerts show who messaged you, not what they said. You can change this in Settings.";
+        String text = step == 1 ? getString(R.string.intro_visibility)
+                : step == 2 ? getString(R.string.intro_bluetooth)
+                        + (Build.VERSION.SDK_INT < 31 ? " " + getString(R.string.intro_permission) : "")
+                : getString(R.string.intro_privacy);
         TextView explanation = tone(text, MycelUi.Type.BODY, tok(R.color.mycel_on_black_2));
         explanation.setGravity(Gravity.CENTER);
         center.addView(explanation);
         center.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
         if (step == 1 && Avatars.photoOf(profile) == null) {
-            center.addView(MycelUi.button(this, "Choose photo", MycelUi.PRIMARY, this::pickAvatar), -1, dp(48));
-            Button camera = MycelUi.button(this, "Take photo", MycelUi.QUIET, () -> takePhoto(true));
+            center.addView(MycelUi.button(this, getString(R.string.intro_choose), MycelUi.PRIMARY, this::pickAvatar), -1, dp(48));
+            Button camera = MycelUi.button(this, getString(R.string.intro_camera), MycelUi.QUIET, () -> takePhoto(true));
             camera.setTextColor(Color.WHITE);
             center.addView(camera, -1, dp(48));
-            Button skip = MycelUi.button(this, "Skip", MycelUi.QUIET, () -> welcome(2));
+            Button skip = MycelUi.button(this, getString(R.string.intro_skip), MycelUi.QUIET, () -> welcome(2));
             skip.setTextColor(Color.WHITE);
             center.addView(skip, -1, dp(48));
-        } else center.addView(MycelUi.button(this, "Continue", MycelUi.PRIMARY, () -> {
+        } else center.addView(MycelUi.button(this, getString(R.string.intro_continue), MycelUi.PRIMARY, () -> {
             if (step == 1) welcome(2);
             else if (step == 2) {
                 NearbyRadios.set(this, true);
                 if (NearbyRadios.enabled(this)) welcome(3);
             } else requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 76);
         }), -1, dp(48));
+        if (step == 2 || step == 3) {
+            Button defer = MycelUi.button(this, getString(R.string.not_now), MycelUi.QUIET, () -> welcome(step + 1));
+            defer.setTextColor(Color.WHITE);
+            center.addView(defer, -1, dp(48));
+        }
         updateBack();
     }
 
@@ -3423,7 +3662,9 @@ public final class ChatsActivity extends Activity {
                         key + "/" + item.optString("threadKey", item.optString("id")),
                         !flag(key, item))
                 .apply();
-        if (selected == null) drawRows();
+        if ("mute".equals(key) && flag(key, item))
+            MessageAlerts.withdraw(this, item.optString("threadKey", item.optString("id")), null);
+        if (selected == null && (inboxRows != null || listSlot != null)) drawRows();
         else if (key.equals("archive")) select(null);
     }
 
@@ -3645,7 +3886,8 @@ public final class ChatsActivity extends Activity {
                             objects(((JSONObject) result).optJSONArray("recipients"))) {
                         Map<String, String> row = new HashMap<>();
                         row.put("name", person.optString("name"));
-                        row.put("status", delivery(person.optString("delivery")));
+                        String status = person.optString("delivery");
+                        row.put("status", "local".equals(status) ? getString(R.string.delivery_queued) : delivery(status));
                         rows.add(row);
                     }
                     AlertDialog.Builder dialog =
@@ -4433,7 +4675,8 @@ public final class ChatsActivity extends Activity {
                         + " It sees this device’s ID and IP address, the contacts you wake, and when. Messages"
                         + " and chat names stay on your devices.";
         boolean[] chosen = {false};
-        MycelSheet sheet = new MycelSheet(this, "Deliver while Mycel is closed?", "Cancel", null, null);
+        MycelSheet sheet = new MycelSheet(this, getString(WakeDelivery.receives()
+                ? R.string.wake_receive : R.string.wake_send), "Cancel", null, null);
         sheet.note(body);
         sheet.button("Turn on", MycelUi.PRIMARY, () -> {
             chosen[0] = true;
@@ -4704,6 +4947,7 @@ public final class ChatsActivity extends Activity {
     }
 
     private void restartNow(List<String> calls) {
+        NearbySession.end(this);
         ready = false;
         if (callScreen != null) callScreen.dismiss();
         callScreen = null;

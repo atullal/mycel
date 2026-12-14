@@ -349,6 +349,10 @@ public final class ShareActivity extends Activity {
     private void load() {
         worker.execute(() -> {
             try {
+                if (Core.needsNetworkChoice(this)) {
+                    main.post(() -> { if (!isFinishing() && !isDestroyed()) draw(); });
+                    return;
+                }
                 Core.ensureOpen(getApplicationContext());
                 JSONArray all = (JSONArray) Core.run("list_conversations", new JSONObject());
                 List<JSONObject> shown = new ArrayList<>();

@@ -166,14 +166,14 @@
     <dimen name="mycel_size_loader_on_black">96dp</dimen>
     <dimen name="mycel_swap_blur">4dp</dimen>
 
-    <string name="mycel_ease_enter">0.05, 0.7, 0.1, 1</string>
+    <string name="mycel_ease_enter" translatable="false">0.05, 0.7, 0.1, 1</string>
     <integer name="mycel_dur_enter">450</integer>
-    <string name="mycel_ease_exit">0.3, 0, 0.8, 0.15</string>
+    <string name="mycel_ease_exit" translatable="false">0.3, 0, 0.8, 0.15</string>
     <integer name="mycel_dur_exit">220</integer>
-    <string name="mycel_ease_move">0.2, 0, 0, 1</string>
+    <string name="mycel_ease_move" translatable="false">0.2, 0, 0, 1</string>
     <integer name="mycel_stagger">80</integer>
     <integer name="mycel_dur_swap">150</integer>
     <integer name="mycel_dur_toggle">200</integer>
     <integer name="mycel_loader_dur">3200</integer>
-    <string name="mycel_loader_ease">0, 0, 1, 1</string>
+    <string name="mycel_loader_ease" translatable="false">0, 0, 1, 1</string>
 </resources>

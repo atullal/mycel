@@ -18,6 +18,7 @@ private final class NodeHandle: @unchecked Sendable {
 actor Engine {
     private var node: NodeHandle?
     private var restarting = false
+    private var hasOpened = false
     private let wakeQueue = DispatchQueue(label: "mycel.wake-enrollment")
     private var activeDirectory: URL?
 
@@ -44,8 +45,28 @@ actor Engine {
         return directory
     }
 
-    private func open() throws -> NodeHandle {
+    /// Fresh installs must not start discovery via a shortcut, incoming link,
+    /// Watch request or background callback before the network choice is made.
+    /// Older profiles may have no saved network mode at all.
+    nonisolated let needsInitialChoice: Bool = {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["MYCEL_NET"] == "local" { return false }
+        #endif
+        guard let directory = try? Engine.profileDirectory() else { return true }
+        return !["network-mode", "mycel.redb", "active-recovered-profile"].contains {
+            FileManager.default.fileExists(atPath: directory.appendingPathComponent($0).path)
+        }
+    }()
+
+    func begin(_ mode: ConnectionMode) throws {
+        _ = try open(mode: mode)
+    }
+
+    private func open(mode: ConnectionMode? = nil) throws -> NodeHandle {
         if let node { return node }
+        guard !needsInitialChoice || mode != nil || hasOpened else {
+            throw MycelError(String(localized: "Open Mycel and choose a network first."))
+        }
         if restarting { throw MycelError("Mycel is restarting.") }
         #if os(macOS)
         if Bundle.main.object(forInfoDictionaryKey: "MycelMacKeychain") as? String == "YES" {
@@ -66,10 +87,17 @@ actor Engine {
         try directory.setResourceValues(attributes)
         #endif
         var pointer: OpaquePointer?
-        let _: Bool = try Self.decode(mycel_native_open(directory.path, &pointer), as: Bool.self)
+        let response: UnsafeMutablePointer<CChar>?
+        if let mode {
+            response = mycel_native_open_with_mode(directory.path, mode.rawValue, &pointer)
+        } else {
+            response = mycel_native_open(directory.path, &pointer)
+        }
+        let _: Bool = try Self.decode(response, as: Bool.self)
         guard let pointer else { throw MycelError("Mycel couldn't open your chats.") }
         let handle = NodeHandle(pointer)
         node = handle
+        hasOpened = true
         return handle
     }
 

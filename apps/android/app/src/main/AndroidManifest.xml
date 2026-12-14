@@ -17,6 +17,7 @@
          ring, and the proximity sensor while a call plays through the earpiece. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA"/>
     <uses-permission android:name="android.permission.MANAGE_OWN_CALLS"/>
@@ -25,9 +26,12 @@
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
-    <application android:name=".MycelApp" android:theme="@style/MycelTheme" android:allowBackup="false" android:label="Mycel" android:icon="@drawable/mycel" android:supportsRtl="true">
+    <application android:name=".MycelApp" android:theme="@style/MycelTheme" android:allowBackup="false"
+        android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction_rules"
+        android:label="Mycel" android:icon="@drawable/mycel" android:supportsRtl="true">
         <activity android:name=".VideoCallActivity" android:exported="false" android:launchMode="singleTask" android:supportsPictureInPicture="true" android:resizeableActivity="true" android:excludeFromRecents="true" android:taskAffinity=".call" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"/>
         <activity android:name=".CallActivity" android:exported="false" android:launchMode="singleTask" android:excludeFromRecents="true" android:taskAffinity=".call" android:showWhenLocked="true" android:turnScreenOn="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"/>
+        <service android:name=".NearbySession" android:exported="false" android:stopWithTask="true" android:foregroundServiceType="connectedDevice"/>
         <service android:name=".CallService" android:exported="false" android:foregroundServiceType="phoneCall|microphone|camera"/>
         <receiver android:name=".CallActionReceiver" android:exported="false"/>
         <receiver android:name=".MessageActionReceiver" android:exported="false"/>

@@ -82,6 +82,31 @@ export interface Member {
   photo?: Attachment | null;
 }
 
+/** Live forwarding and the file cache are independent of delayed message carrying. */
+export interface ResourceSettings {
+  relay: boolean;
+  relayAvailable: boolean;
+  cacheAvailable: boolean;
+  cacheMiB: number;
+  usedBytes: number;
+}
+
+export interface GroupInviteCode {
+  code: string;
+  title: string;
+  /** Unix milliseconds. The issuing runtime must also stay open. */
+  expiresAt: number;
+  reference: string;
+}
+
+export interface GroupInvitePreview extends Omit<GroupInviteCode, "code"> {
+  step: "respond" | "approve";
+  groupId: ConversationId;
+  /** The other person's device identifier. */
+  id: PeerId;
+  name: string;
+}
+
 export interface ConversationSummary {
   id: ConversationId;
   /**
@@ -101,6 +126,8 @@ export interface ConversationSummary {
   direct: boolean;
   /** Private notes for this profile. Older runtimes omit this field. */
   selfChat?: boolean;
+  /** Only offer group invitations on explicit support from the runtime. */
+  canInviteByCode?: boolean;
   members: Member[];
   lastMessage: MessageView | null;
   unread: number;

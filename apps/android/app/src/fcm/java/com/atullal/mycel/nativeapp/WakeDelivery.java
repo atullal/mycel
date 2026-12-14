@@ -101,6 +101,9 @@ final class WakeDelivery {
     static void work(Context c) throws Exception {
         SharedPreferences state = prefs(c);
         Core.ensureOpen(c);
+        JSONObject network = (JSONObject) Core.run("network_status", Core.args());
+        if (!"internet".equals(network.optString("mode"))
+                || !"internet".equals(network.optString("nextMode"))) return;
         if (enabled(c) && !Core.profileId().equals(state.getString("owner", ""))) {
             state.edit()
                     .putBoolean("enabled", false)

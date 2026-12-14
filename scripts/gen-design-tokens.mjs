@@ -373,16 +373,16 @@ ${singleSizes.map(([k, m]) => `        public static let ${k}: CGFloat = ${m.pho
     `    <dimen name="mycel_swap_blur">${motion.swapBlur}dp</dimen>`,
   ];
   const mo = [
-    `    <string name="mycel_ease_enter">${bez(motion.enter.bezier)}</string>`,
+    `    <string name="mycel_ease_enter" translatable="false">${bez(motion.enter.bezier)}</string>`,
     `    <integer name="mycel_dur_enter">${motion.enter.durationMs}</integer>`,
-    `    <string name="mycel_ease_exit">${bez(motion.exit.bezier)}</string>`,
+    `    <string name="mycel_ease_exit" translatable="false">${bez(motion.exit.bezier)}</string>`,
     `    <integer name="mycel_dur_exit">${motion.exit.durationMs}</integer>`,
-    `    <string name="mycel_ease_move">${bez(motion.move.bezier)}</string>`,
+    `    <string name="mycel_ease_move" translatable="false">${bez(motion.move.bezier)}</string>`,
     `    <integer name="mycel_stagger">${motion.staggerMs}</integer>`,
     `    <integer name="mycel_dur_swap">${motion.swapMs}</integer>`,
     `    <integer name="mycel_dur_toggle">${motion.toggleMs}</integer>`,
     `    <integer name="mycel_loader_dur">${loader.durationMs}</integer>`,
-    `    <string name="mycel_loader_ease">${bez(loader.bezier)}</string>`,
+    `    <string name="mycel_loader_ease" translatable="false">${bez(loader.bezier)}</string>`,
   ];
   const colors = (mode) => [
     ...colorNames.map((k) => `    <color name="mycel_${snake(k)}">${tokens.colors[k][mode].hex}</color>`),

@@ -228,6 +228,16 @@ type CachedScope = ((u64, u64), usize, Option<Arc<Scope>>);
 pub(in crate::runtime) struct PeopleCache(BTreeMap<SpaceId, CachedScope>);
 
 impl Runtime {
+    /// A room stays private while the second roster entry is still in transit.
+    /// Only the founder's entry is needed to hide the group invitation UI.
+    pub(in crate::runtime) fn has_private_roster(r: &Replica) -> bool {
+        if r.feed_len(&FEED) == 0 {
+            return false;
+        }
+        let Some(founder) = r.graph().get(&r.space_id()).map(|op| op.op.author) else { return false };
+        r.feed_unordered(&FEED).any(|item| item.author == founder)
+    }
+
     pub(in crate::runtime) fn publish_previous_continuations(&self) -> Result<()> {
         let shares = self.shares()?;
         if shares.rows.is_empty() {

@@ -1,8 +1,23 @@
 // Check the generated files, including optional install and support destinations.
 // Run after build.mjs. No network access or store credentials are needed.
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { join, relative as relativePath, sep } from 'node:path';
+import { readFile, readdir } from 'node:fs/promises';
 const read = path => readFile(new URL(`./dist/${path}`, import.meta.url), 'utf8');
+// Pages excludes dotfiles by default. Only publish our explicit allowlist,
+// including the directory itself. Never let the archiver follow a symlink.
+const hidden = [];
+const dist = fileURLToPath(new URL('./dist/', import.meta.url));
+for (const entry of await readdir(dist, { recursive: true, withFileTypes: true })) {
+  const relative = relativePath(dist, join(entry.parentPath, entry.name)).split(sep).join('/');
+  assert.ok(entry.isDirectory() || entry.isFile(), 'Unexpected archive entry ' + relative);
+  if (relative.split('/').some(part => part.startsWith('.'))) hidden.push(relative);
+}
+assert.deepEqual(hidden.sort(), [
+  '.nojekyll', '.well-known', '.well-known/apple-app-site-association',
+  '.well-known/assetlinks.json', '.well-known/security.txt'
+]);
 const home = await read('index.html');
 const invite = await read('invite/index.html');
 // The navigation must keep a route to downloads even without release metadata.

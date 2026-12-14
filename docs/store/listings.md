@@ -24,7 +24,7 @@ Exchange a contact code and start a conversation. Mycel connects your devices ov
 
 Make plans together
 
-Start a chat with one person or bring a group together. Send a photo, a voice message or a file. Check whether a message has reached the other device.
+Start a private chat or invite people to a group with a QR code. Review each reply before you let someone join. Send a photo, a voice message or a file. Check whether a message has reached the other device.
 
 Stay in touch nearby
 
@@ -72,13 +72,17 @@ Get started with a code
 
 Choose a name, then scan a contact’s QR code or paste their invitation. Mycel works without a phone number or a central account. Review requests before you accept them, and block unwanted contacts.
 
+Invite a group
+
+Show one invitation code to the group, then review each reply. You can cancel the invitation at any time. Only approve people you trust with the group’s available message history.
+
 See what arrived
 
 Follow each message from sending to delivery. Other Mycel devices can pass a message along across several hops or hold it until a route opens. You may need to reopen the app.
 
 Control how you connect
 
-Use the internet to reach people farther away. Switch to Local only to use local connections. Helping deliver messages for others is on by default. To turn it off, open Settings and look under Delivery.
+Choose Local only during setup or use the internet to reach people farther away. Start a 15-minute nearby session to keep Bluetooth discovery running while you use another app. You can stop it from the notification. Helping deliver messages for others is on by default. To turn it off, open Settings and look under Delivery.
 
 Save notes and link devices
 
@@ -100,17 +104,18 @@ Try Mycel with someone you know. Exchange a contact code, send a message and try
 
 ### What to test
 
-1. Install the same beta on two devices. Choose names, exchange a contact code and approve the request.
+1. Install the same build on two devices. Choose how to connect, enter different names, exchange a contact code and approve the request.
 2. Send a short message and reply from the other device. Try a photo and a voice message.
 3. On a shared network that allows devices to communicate, try Local only. Disconnect one device, send another message and reconnect. Check for a single copy and an accurate delivery status.
 4. Restart both apps. Check that the conversation is still there. If an upgrade asks you to create a new identity, stop and preserve the original installation.
 5. Choose New chat → Message yourself on each device. Save different notes. Link the profiles under Linked devices, selecting an existing group you manage. Check the group history, then check that notes and old one-to-one chats stayed separate.
 6. Check that Help deliver messages for others starts on. Switch it off and restart. Confirm your choice is remembered.
-7. Report the build, operating system, steps and expected result. Leave out chat contents, invitation codes, keys, addresses and backups. Use private vulnerability reporting for security issues.
+7. Create a group invitation. Review its reference on both devices and approve the reply. Check that the new member can send and receive messages.
+8. Report the build, operating system, steps and expected result. Leave out chat contents, invitation codes, keys, addresses and backups. Use private vulnerability reporting for security issues.
 
 ### Reviewer notes
 
-Mycel creates a local identity. No central login or test password is needed. Install on two supported devices with network access. Choose separate display names and add a contact using the code from the second device. Approve the request and send a reply. Local discovery can require platform permissions. The code-entry path avoids camera access. Notification delivery while the app is closed depends on the build and device state.
+Mycel creates a local identity. No central login or test password is needed. Install on two supported devices with network access. Choose the same network mode, enter separate display names and add a contact using the code from the second device. Approve the request and send a reply. Local discovery can require platform permissions. The code-entry path avoids camera access. Notification delivery while the app is closed depends on the build and device state.
 
 Before submission, rehearse this path with the actual review build. Supply a second accessible installation path or a staffed review peer and a short demonstration if the reviewer cannot use two devices. Keep live invitation codes and reviewer contact details in the private console.
 

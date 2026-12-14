@@ -349,6 +349,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       threadKey: c.id,
       title: titleOf(c),
       direct: !!c.selfChat || isDirect(c),
+      canInviteByCode: false,
       selfChat: !!c.selfChat,
       members: c.members.map((m) => ({ id: m.id, name: nameOf(m.id), role: m.role, isMe: m.id === meId })),
       lastMessage: last ? msgView(c, last) : null,
@@ -1190,6 +1191,12 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
     return blobPath(b);
   }
 
+  const resources = { relay: true, relayAvailable: true, cacheAvailable: true, cacheMiB: 1024, usedBytes: 0 };
+  // The preview has no device signing keys. Never fabricate a usable invitation or show an unverified identity.
+  const signedGroupCode = (): never => {
+    throw "Group invitations need a connected Mycel runtime.";
+  };
+
   const handlersByCmd: { [C in Command]: (args: ArgsOf<C>) => ResultOf<C> | Promise<ResultOf<C>> } = {
     get_profile: () => ({ ...profile }),
     set_name: ({ name }) => {
@@ -1260,6 +1267,18 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       nextMode = mode;
       emit({ type: "networkChanged" });
       return handlersByCmd.network_status({} as Record<string, never>) as NetworkStatus;
+    },
+    resource_settings: () => ({ ...resources }),
+    set_resource_settings: ({ relay, cacheMiB }) => {
+      if (relay == null && cacheMiB == null) throw "Choose a setting to change.";
+      if (cacheMiB != null) {
+        if (!Number.isInteger(cacheMiB) || cacheMiB < 0 || cacheMiB > 1024) {
+          throw "Choose a file cache between 0 and 1024 MiB.";
+        }
+        resources.cacheMiB = cacheMiB;
+      }
+      if (relay != null) resources.relay = relay;
+      return { ...resources };
     },
     network_status: (): NetworkStatus => ({
       mode: opts.mode,
@@ -1473,6 +1492,11 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       if (getConv(id).invitedBy) throw "accept this message request before replying";
       return null;
     },
+    group_invite_create: signedGroupCode,
+    group_invite_revoke: signedGroupCode,
+    group_invite_preview: signedGroupCode,
+    group_invite_respond: signedGroupCode,
+    group_invite_approve: signedGroupCode,
     add_members: ({ id, members }) => {
       const c = getConv(id);
       requireAdmin(c);

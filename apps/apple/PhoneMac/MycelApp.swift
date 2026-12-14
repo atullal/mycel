@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Where the New message sheet starts.
-enum ComposeRoute: Hashable { case group, nearby }
+enum ComposeRoute: Hashable { case group, nearby, groupCode }
 
 /// A list that opens in the conversation pane from the chat list.
 enum InboxFolder: String, Identifiable {
@@ -66,7 +66,9 @@ struct MycelApp: App {
 
     private var chats: some View {
         Group {
-            if model.restartRequired {
+            if model.choosingNetwork {
+                InitialNetworkChoice()
+            } else if model.restartRequired {
                 EmptyState(title: "Your profile is ready",
                            message: "Quit and reopen Mycel to use the restored profile. You can check its name in Settings after it opens.") {
                     #if os(macOS)
@@ -127,7 +129,11 @@ struct MycelApp: App {
         .commands { ShellCommands(model: model, shell: shell) }
 
         Settings {
-            SettingsRoot().environmentObject(model).environmentObject(shell).tint(Theme.accent)
+            if model.choosingNetwork {
+                Text("Choose your network in the main Mycel window first.").padding(Theme.Space.xl)
+            } else {
+                SettingsRoot().environmentObject(model).environmentObject(shell).tint(Theme.accent)
+            }
         }
         #else
         WindowGroup { chats }

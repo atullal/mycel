@@ -899,6 +899,23 @@ impl Router {
         &self.cfg
     }
 
+    /// Change forwarding without disconnecting this device or discarding its own routes.
+    pub(super) fn set_forwarding(&mut self, on: bool) {
+        if self.cfg.relay == on {
+            return;
+        }
+        self.cfg.relay = on;
+        if !on {
+            self.set_relaying(false);
+            self.greet_q.clear();
+            self.flush_q.clear();
+            for route in self.origins.values_mut() {
+                route.pending = None;
+            }
+        }
+        self.next_announce = 0;
+    }
+
     fn step_rng(rng: &mut u64) -> u64 {
         // xorshift64*
         let mut x = *rng;

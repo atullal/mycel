@@ -4,13 +4,15 @@ NATIVE_LIBRARY ?= $(ROOT)/target/release/libmycel_native.so
 APP_ID := com.atullal.mycel.nativeapp
 HICOLOR := $(DESTDIR)$(PREFIX)/share/icons/hicolor
 INTER_DIR := $(ROOT)/design/fonts/inter
-CATALOGS := $(wildcard locale/*/LC_MESSAGES/mycel.mo)
-# Shown in Settings as "Version {x}". Packaging sets MYCEL_NATIVE_VERSION; otherwise the workspace version.
-VERSION ?= $(or $(MYCEL_NATIVE_VERSION),$(shell sed -n 's/^version = "\(.*\)"/\1/p' $(ROOT)/Cargo.toml | head -n 1))
+CATALOGS := $(patsubst %.po,%.mo,$(wildcard locale/*/LC_MESSAGES/mycel.po))
+# Shared by Settings, direct installs and Debian packaging.
+VERSION ?= $(or $(MYCEL_NATIVE_VERSION),$(shell cat VERSION))
 all:
 	cd $(ROOT) && cargo build --locked -p mycel-native --release
 install: all install-files
-install-files:
+%.mo: %.po
+	msgfmt --check -o $@ $<
+install-files: $(CATALOGS)
 	install -Dm755 mycel-gtk $(DESTDIR)$(PREFIX)/bin/mycel-gtk
 	install -Dm755 $(NATIVE_LIBRARY) $(DESTDIR)$(PREFIX)/lib/mycel/libmycel_native.so
 	install -Dm644 mycel_media.py $(DESTDIR)$(PREFIX)/lib/mycel/mycel_media.py

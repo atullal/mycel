@@ -1,0 +1,369 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: Mycel 0.1\n"
+"Language: es\n"
+"Language-Team: Spanish\n"
+"Last-Translator: Mycel contributors\n"
+"PO-Revision-Date: 2026-12-14 15:00-0500\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Welcome"
+msgstr "Te damos la bienvenida"
+
+msgid "How do you want to connect?"
+msgstr "¿Cómo quieres conectarte?"
+
+msgid "Any network"
+msgstr "Cualquier red"
+
+msgid "Local only"
+msgstr "Solo red local"
+
+msgid "Connect nearby and over the internet."
+msgstr "Conéctate con dispositivos cercanos y por internet."
+
+msgid "Use nearby devices and the local network without internet discovery."
+msgstr "Usa dispositivos cercanos y la red local sin buscar contactos por internet."
+
+msgid "Messages that go from device to device"
+msgstr "Mensajes de un dispositivo a otro"
+
+msgid "Your chats live on your devices. Connect nearby or over the internet without an account."
+msgstr "Tus chats se guardan en tus dispositivos. Conéctate con personas cercanas o por internet sin crear una cuenta."
+
+msgid "Your name"
+msgstr "Tu nombre"
+
+msgid "Only people you add see this name. You can change it later."
+msgstr "Solo las personas que añadas verán este nombre. Puedes cambiarlo más adelante."
+
+msgid "Enter your name"
+msgstr "Escribe tu nombre"
+
+msgid "Continue"
+msgstr "Continuar"
+
+msgid "Restore from a backup"
+msgstr "Restaurar una copia de seguridad"
+
+msgid "Your photo is shared with your chats, encrypted. People nearby never see it."
+msgstr "Tu foto se comparte cifrada en tus chats. Los dispositivos cercanos no pueden verla."
+
+msgid "Skip"
+msgstr "Omitir"
+
+msgid "Add a photo"
+msgstr "Añadir una foto"
+
+msgid "Chats"
+msgstr "Chats"
+
+msgid "New chat"
+msgstr "Nuevo chat"
+
+msgid "Search"
+msgstr "Buscar"
+
+msgid "Find a person"
+msgstr "Buscar a alguien"
+
+msgid "New group chat"
+msgstr "Nuevo grupo"
+
+msgid "Use a group code"
+msgstr "Usar un código de grupo"
+
+msgid "Add someone by code"
+msgstr "Añadir con un código"
+
+msgid "Find people nearby"
+msgstr "Buscar personas cercanas"
+
+msgid "On the same Wi‑Fi or close by"
+msgstr "En la misma red wifi o cerca de ti"
+
+msgid "Your code"
+msgstr "Tu código"
+
+msgid "Group invitation"
+msgstr "Invitación al grupo"
+
+msgid "Create a new code"
+msgstr "Crear un código"
+
+msgid "Review a response"
+msgstr "Revisar una respuesta"
+
+msgid "Revoke the current code"
+msgstr "Revocar el código"
+
+msgid "Group invitation revoked"
+msgstr "Invitación al grupo revocada"
+
+msgid "A new code replaces the previous one and shows your name and group title. Each person needs your approval and will see past messages."
+msgstr "Cada código nuevo sustituye al anterior y muestra tu nombre y el del grupo. Cada persona necesita tu aprobación y podrá ver los mensajes anteriores."
+
+msgid "Show this response to the group admin for approval."
+msgstr "Muestra esta respuesta a quien administra el grupo para que apruebe tu solicitud."
+
+msgid "Share this invitation. Scan each person’s response to approve them. The code ends if you quit Mycel."
+msgstr "Comparte la invitación y escanea cada respuesta para aprobarla. El código caduca al salir de Mycel."
+
+#, python-brace-format
+msgid "Expires at {time}."
+msgstr "Caduca a las {time}."
+
+#, python-brace-format
+msgid "Check code {ref}."
+msgstr "Comprueba el código {ref}."
+
+msgid "Copy code"
+msgstr "Copiar código"
+
+msgid "Your response"
+msgstr "Tu respuesta"
+
+msgid "Unnamed device"
+msgstr "Dispositivo sin nombre"
+
+#, python-brace-format
+msgid "Add {person} to {group}?"
+msgstr "¿Añadir a {person} a {group}?"
+
+msgid "They will be added to your contacts and can read the group’s past messages."
+msgstr "Se añadirá a tus contactos y podrá leer los mensajes anteriores del grupo."
+
+#, python-brace-format
+msgid "Ask to join {group}?"
+msgstr "¿Solicitar acceso a {group}?"
+
+#, python-brace-format
+msgid "Add {person} to your contacts. Your response shares your name, public keys and a connection address if available."
+msgstr "Añade a {person} a tus contactos. La respuesta incluye tu nombre, tus claves públicas y una dirección de conexión si está disponible."
+
+#, python-brace-format
+msgid "Compare the code with the other person before continuing. {reference}"
+msgstr "Antes de continuar, compara el código con la otra persona. {reference}"
+
+msgid "Group member added"
+msgstr "Se añadió al grupo"
+
+msgid "Add member"
+msgstr "Añadir al grupo"
+
+msgid "Create response"
+msgstr "Crear respuesta"
+
+msgid "Paste their code or link"
+msgstr "Pega el código o enlace"
+
+msgid "Scan QR code"
+msgstr "Escanear código QR"
+
+msgid "Scan from image"
+msgstr "Escanear una imagen"
+
+msgid "QR unavailable. You can still copy the code."
+msgstr "No se puede mostrar el QR. Puedes copiar el código."
+
+msgid "Close"
+msgstr "Cerrar"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Settings"
+msgstr "Ajustes"
+
+msgid "Privacy"
+msgstr "Privacidad"
+
+msgid "Blocked people"
+msgstr "Personas bloqueadas"
+
+msgid "Show my name to people nearby"
+msgstr "Mostrar mi nombre a personas cercanas"
+
+msgid "Show when I’m typing"
+msgstr "Mostrar cuando estoy escribiendo"
+
+msgid "Network"
+msgstr "Red"
+
+msgid "Restart Mycel"
+msgstr "Reiniciar Mycel"
+
+msgid "To switch to Local only"
+msgstr "Para usar solo la red local"
+
+msgid "To switch to Any network"
+msgstr "Para usar cualquier red"
+
+msgid "To switch"
+msgstr "Para cambiar"
+
+msgid "Reach people over"
+msgstr "Conectar por"
+
+msgid "Local only never uses the internet: the same network, peer‑to‑peer Wi‑Fi and Bluetooth. Changes apply the next time Mycel starts."
+msgstr "El modo local solo usa la red local, wifi directo y Bluetooth. Los cambios se aplicarán al reiniciar Mycel."
+
+msgid "Delivery"
+msgstr "Entrega"
+
+msgid "Delivery device"
+msgstr "Dispositivo de entrega"
+
+msgid "Help deliver messages for others"
+msgstr "Ayudar a entregar mensajes de otros"
+
+msgid "Hold sealed messages for later delivery for up to seven days, up to 64 MiB."
+msgstr "Guarda hasta 64 MiB de mensajes cifrados durante siete días como máximo para entregarlos más tarde."
+
+msgid "Forward live traffic"
+msgstr "Reenviar tráfico en directo"
+
+msgid "Pass encrypted traffic between connected devices without saving it for later."
+msgstr "Transmite tráfico cifrado entre dispositivos conectados sin guardarlo."
+
+msgid "File cache for others"
+msgstr "Caché de archivos de otros"
+
+#, python-brace-format
+msgid "{n:.1f} MiB used for encrypted files outside your chats."
+msgstr "{n:.1f} MiB para archivos cifrados ajenos a tus chats."
+
+msgid "Lowering the limit frees space. Files in your conversations stay on this device."
+msgstr "Al reducir el límite liberas espacio. Los archivos de tus chats se conservan."
+
+msgid "Stop all delivery help"
+msgstr "Desactivar toda la ayuda de entrega"
+
+msgid "Stop helping with delivery?"
+msgstr "¿Dejar de ayudar con las entregas?"
+
+msgid "Stop live forwarding, discard messages held for others and clear their file cache. Your chats and files stay on this device."
+msgstr "Se detendrá el reenvío y se borrarán los mensajes y la caché de archivos de otros. Tus chats y archivos se conservarán."
+
+msgid "Stop helping"
+msgstr "Desactivar"
+
+msgid "Off"
+msgstr "Desactivado"
+
+msgid "None"
+msgstr "Ninguno"
+
+msgid "Notifications"
+msgstr "Notificaciones"
+
+msgid "Message alerts"
+msgstr "Avisos de mensajes"
+
+msgid "Name and message"
+msgstr "Nombre y mensaje"
+
+msgid "Name only"
+msgstr "Solo nombre"
+
+msgid "Nothing"
+msgstr "Nada"
+
+msgid "Show in alerts"
+msgstr "Mostrar en avisos"
+
+msgid "Muted chats"
+msgstr "Chats silenciados"
+
+msgid "No muted chats"
+msgstr "No hay chats silenciados"
+
+msgid "Select a chat to unmute it. Message alerts must also be on in Settings."
+msgstr "Selecciona un chat para reactivar sus avisos. Activa también los avisos de mensajes en Ajustes."
+
+msgid "Keep running when the window is closed"
+msgstr "Seguir en segundo plano al cerrar la ventana"
+
+msgid "Start when I sign in"
+msgstr "Iniciar al abrir sesión"
+
+msgid "Messages and calls still arrive. Quit Mycel to stop them."
+msgstr "Seguirás recibiendo mensajes y llamadas. Sal de Mycel para dejar de recibirlos."
+
+msgid "Mycel builds alerts on this device. Names and messages never go to the wake service."
+msgstr "Mycel crea los avisos en este dispositivo. El servicio de activación no recibe nombres ni mensajes."
+
+msgid "Linked devices"
+msgstr "Dispositivos vinculados"
+
+msgid "Each device keeps its own notes and existing chats. You choose which groups to share."
+msgstr "Cada dispositivo conserva sus notas y chats. Tú eliges qué grupos compartir."
+
+msgid "Selected groups include past messages. Your existing private chats and notes stay on this device. Sharing future private messages requires the other person’s approval."
+msgstr "Los grupos incluyen mensajes anteriores. Tus chats privados y notas se quedan en este dispositivo. Para compartir futuros mensajes privados, la otra persona debe dar su aprobación."
+
+msgid "Message info"
+msgstr "Información del mensaje"
+
+msgid "Messages can travel through other devices. Delivered means a recipient’s device confirmed arrival. That confirmation may take time to reach you."
+msgstr "Los mensajes pueden pasar por otros dispositivos. Entregado significa que un dispositivo del destinatario confirmó la recepción. La confirmación puede tardar."
+
+msgid "No live connection"
+msgstr "Sin conexión en directo"
+
+msgid "Private notes"
+msgstr "Notas privadas"
+
+msgid "Message request"
+msgstr "Solicitud de mensaje"
+
+msgid "Nearby"
+msgstr "Cerca"
+
+msgid "Online"
+msgstr "En línea"
+
+msgid "Read-only chat"
+msgstr "Chat de solo lectura"
+
+msgid "Chat info"
+msgstr "Información del chat"
+
+msgid "Video call"
+msgstr "Videollamada"
+
+msgid "Audio call"
+msgstr "Llamada de voz"
+
+#, python-brace-format
+msgid "{n} day"
+msgid_plural "{n} days"
+msgstr[0] "{n} día"
+msgstr[1] "{n} días"
+
+#, python-brace-format
+msgid "{n} hour"
+msgid_plural "{n} hours"
+msgstr[0] "{n} hora"
+msgstr[1] "{n} horas"
+
+#, python-brace-format
+msgid "Holding {n} message for others, kept for up to {d}."
+msgid_plural "Holding {n} messages for others, kept for up to {d}."
+msgstr[0] "Se conserva {n} mensaje para otras personas durante un máximo de {d}."
+msgstr[1] "Se conservan {n} mensajes para otras personas durante un máximo de {d}."
+
+#, python-brace-format
+msgid "{n} person"
+msgid_plural "{n} people"
+msgstr[0] "{n} persona"
+msgstr[1] "{n} personas"
+
+#, python-brace-format
+msgid "{n} unread message"
+msgid_plural "{n} unread messages"
+msgstr[0] "{n} mensaje sin leer"
+msgstr[1] "{n} mensajes sin leer"

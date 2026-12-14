@@ -19,13 +19,13 @@ struct LinkedDevicesView: View {
     @State private var status: String?
     @State private var copied = false
 
-    private var available: [Chat] { model.chats.filter { !$0.direct && $0.active && !$0.request && $0.myRole == "admin" } }
-    private let labels = ["accept": "Accept invitation", "authorize": "Authorize device", "finish": "Finish linking"]
+    private var available: [Chat] { model.chats.filter { !$0.direct && !$0.isSelfChat && $0.active && !$0.request && $0.myRole == "admin" } }
+    private let labels: [String: LocalizedStringKey] = ["accept": "Accept invitation", "authorize": "Authorize device", "finish": "Finish linking"]
 
     var body: some View {
         Page {
             Card(title: "Your devices",
-                 footer: "Both devices keep their profiles and existing chats. A linked device joins the groups you choose and can read their history. To share future messages in a private chat, ask the other person for approval in Chat info.") {
+                 footer: "Both devices keep their profiles, private messages and personal notes. To share future private messages, ask the other person for approval in Chat info.") {
                 if devices.isEmpty {
                     CardRow(icon: "laptopcomputer", title: "This device only", showsDivider: false)
                 }
@@ -79,7 +79,7 @@ struct LinkedDevicesView: View {
             // A fresh link_offer returns only the code. Restored offers include the step.
             let step = output?.step ?? "offer"
             let number = step == "response" ? 2 : step == "receipt" ? 3 : 1
-            let instruction = step == "response"
+            let instruction: LocalizedStringKey = step == "response"
                 ? "On your first device, scan or paste this response and choose Authorize device. Then enter its final code below."
                 : step == "receipt" ? "On the second device, scan or paste this final code and choose Finish linking."
                 : "Open Linked devices on the second device. Scan or paste this code there and accept the invitation. Then enter its response below."
@@ -133,7 +133,13 @@ struct LinkedDevicesView: View {
                             showsDivider: false)
                     DetailsDisclosure { Text(preview.id).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink2).textSelection(.enabled) }
                 }
-                Text("Expires at " + Date(timeIntervalSince1970: preview.expiresAt / 1000).formatted(date: .omitted, time: .shortened))
+                VStack(alignment: .leading, spacing: Theme.Space.s) {
+                    Label(preview.groups.isEmpty ? "No group messages will be shared." : "All past messages in the listed groups will be shared.", systemImage: "person.2")
+                    Label("Private chats and personal notes stay on their original devices.", systemImage: "lock")
+                }
+                .mycelType(Theme.Typo.preview).foregroundStyle(Theme.ink2)
+                .fixedSize(horizontal: false, vertical: true)
+                Text("Expires at \(Date(timeIntervalSince1970: preview.expiresAt / 1000), style: .time)")
                     .font(Theme.meta).foregroundStyle(Theme.ink3)
                 HStack {
                     Button(labels[preview.step] ?? "Continue") { run {
@@ -149,7 +155,7 @@ struct LinkedDevicesView: View {
             }
         } else {
             Card(title: "Link a new device",
-                 footer: "Choose the groups the new device should join. Then Mycel gives you a code that expires in ten minutes.") {
+                 footer: "The second device can read the full history of each selected group. You can link without sharing groups. Codes expire in ten minutes.") {
                 if available.isEmpty {
                     CardRow(icon: "person.2", title: "No groups to share", detail: "Only groups you manage can be shared with a new device.", showsDivider: false)
                 }

@@ -38,7 +38,11 @@ from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Graphene, Gsk, Gtk, Pango
 
 
 class Node:
-    def __init__(self):
+    @staticmethod
+    def profile_directory():
+        return Path(os.environ.get("MYCEL_DATA_DIR") or Path(GLib.get_user_data_dir()) / "mycel-native")
+
+    def __init__(self, mode=None):
         here = Path(__file__).resolve()
         installed = here.parent.parent / "lib/mycel/libmycel_native.so"
         library = os.environ.get("MYCEL_NATIVE_LIB") or (
@@ -48,6 +52,7 @@ class Node:
         ptr, string = ctypes.c_void_p, ctypes.c_char_p
         for name, args, result in (
             ("open", [string, ctypes.POINTER(ptr)], ptr),
+            ("open_with_mode", [string, string, ctypes.POINTER(ptr)], ptr),
             ("call", [ptr, string, string], ptr),
             ("revision", [ptr], ctypes.c_uint64),
             ("video_next", [ptr, string, ctypes.POINTER(ctypes.c_size_t)], ptr),
@@ -58,13 +63,16 @@ class Node:
         ):
             fn = getattr(self.lib, "mycel_native_" + name)
             fn.argtypes, fn.restype = args, result
-        directory = os.environ.get("MYCEL_DATA_DIR") or str(Path(GLib.get_user_data_dir()) / "mycel-native")
-        self.directory = Path(directory)
+        self.directory = self.profile_directory()
+        directory = os.fsencode(self.directory)
         self.condition = threading.Condition()
         self.users = 0
         self.closing = False
         self.handle = ptr()
-        self.decode(self.lib.mycel_native_open(os.fsencode(directory), ctypes.byref(self.handle)))
+        if mode is None:
+            self.decode(self.lib.mycel_native_open(directory, ctypes.byref(self.handle)))
+        else:
+            self.decode(self.lib.mycel_native_open_with_mode(directory, mode.encode(), ctypes.byref(self.handle)))
 
     def decode(self, pointer):
         try:
@@ -1577,6 +1585,8 @@ button.toast-action {{ background: transparent; border: none; box-shadow: none; 
   background: {on_black_fill}; color: {white}; border: none; box-shadow: none; border-radius: 12px;
   min-height: 40px; padding: 0 14px; caret-color: {white};
 }}
+.black button.pill.on-black-quiet {{ background: {on_black_fill}; color: {white}; }}
+.black button.pill.on-black-quiet:hover {{ background: alpha({white}, 0.20); }}
 .black button.pill.primary {{ background: {accent_on_black}; color: {accent_ink_on_black}; }}
 .black button.pill.primary:hover, .black button.pill.primary:active {{ background: {accent_hover_on_black}; }}
 .black entry:focus-within {{ box-shadow: 0 0 0 2px alpha({accent_on_black}, 0.45); }}
@@ -2231,7 +2241,60 @@ class Messenger(Gtk.Application):
             self.hold_in_background()
         else:
             self.window.present()
-        self.submit(Node, self.opened, failed=self.open_failed)
+        directory = Node.profile_directory()
+        existing = any((directory / marker).exists() for marker in ("mycel.redb", "active-recovered-profile"))
+        if existing or os.environ.get("MYCEL_NET") in ("lan", "local"):
+            self.submit(Node, self.opened, failed=self.open_failed)
+        else:
+            self.choose_first_network()
+
+    def choose_first_network(self):
+        """Open no transports (including background launches) before selection."""
+        self.hide_launch()
+        screen, center = self.onboarding_screen()
+        self.set_window_title(_("Welcome"))
+        center.append(lockup(88, on_black=True))
+        title = label(_("How do you want to connect?"), "call-name t-display", 0.5, heading=1)
+        title.set_margin_top(36)
+        title.set_wrap(True)
+        title.set_max_width_chars(26)
+        title.set_justify(Gtk.Justification.CENTER)
+        center.append(title)
+        self.onboarding = screen
+        self.root.add_overlay(screen)
+
+        def open_mode(mode):
+            if not screen.get_sensitive():
+                return
+            screen.set_sensitive(False)
+
+            def ready(node):
+                self.root.remove_overlay(screen)
+                self.onboarding = None
+                self.opened(node)
+
+            def failed(error):
+                screen.set_sensitive(True)
+                self.open_failed(error)
+
+            self.submit(lambda: Node(mode), ready, failed=failed)
+
+        def option(caption, detail, mode, primary):
+            pick = button(caption, lambda: open_mode(mode), "primary" if primary else "quiet")
+            if not primary:
+                pick.add_css_class("on-black-quiet")
+            pick.set_margin_top(24)
+            pick.update_property([Gtk.AccessibleProperty.DESCRIPTION], [detail])
+            center.append(pick)
+            help_text = label(detail, "on-black-2 t-preview", 0.5)
+            help_text.set_wrap(True)
+            help_text.set_max_width_chars(40)
+            help_text.set_justify(Gtk.Justification.CENTER)
+            help_text.set_margin_top(6)
+            center.append(help_text)
+
+        option(_("Any network"), _("Connect nearby and over the internet."), "internet", True)
+        option(_("Local only"), _("Use nearby devices and the local network without internet discovery."), "lan", False)
 
     def open_failed(self, error):
         self.hide_launch()
@@ -4349,7 +4412,7 @@ class Messenger(Gtk.Application):
         """A sheet. One action sits in the header's trailing slot; a destructive one, or
         several, become buttons at the bottom of the sheet."""
         destructive = {
-            _("Block"), _("Delete"), _("Remove"), _("Leave"), _("Revoke access"), _("Disable"), _("Move to Trash"), _("Delete chat")
+            _("Block"), _("Stop helping"), _("Delete"), _("Remove"), _("Leave"), _("Revoke access"), _("Disable"), _("Move to Trash"), _("Delete chat")
         }
         single = len(actions) == 1 and actions[0][0] not in destructive
         sheet = Sheet(self.window, title, actions[0] if single else None, _("Cancel") if actions else _("Close"))
@@ -4559,6 +4622,7 @@ class Messenger(Gtk.Application):
         sheet.add(box)
         start = section()
         start.group.append(list_row(_("New group chat"), "users", action=lambda: sheet.respond(self.create_group)))
+        start.group.append(list_row(_("Use a group code"), "qr-code", action=lambda: sheet.respond(self.group_input)))
         start.group.append(list_row(_("Add someone by code"), "user-plus", action=lambda: sheet.respond(self.add_by_code)))
         start.group.append(
             list_row(
@@ -4695,6 +4759,8 @@ class Messenger(Gtk.Application):
             people = section(f"{len(people_in)} people")
             if admin:
                 people.group.append(list_row("Add people", "user-plus", action=lambda: self.choose_members(chat)))
+                if chat.get("canInviteByCode"):
+                    people.group.append(list_row(_("Group invitation"), "qr-code", action=lambda: self.group_actions(chat)))
 
             def member_row(member):
                 lead = avatar(member["id"], member["name"], 28, ground="raised")
@@ -4867,7 +4933,7 @@ class Messenger(Gtk.Application):
         """§6: one scrolling list, in the same order and words as every platform."""
 
         def show(result):
-            network, privacy, carrier, keeper, wake_status, name_nearby = result
+            network, privacy, carrier, keeper, wake_status, name_nearby, resources = result
             sheet = Sheet(self.window, _("Settings"), None, _("Close"), width=480)
             self.settings_window = sheet
 
@@ -4982,9 +5048,59 @@ class Messenger(Gtk.Application):
                     list_row(
                         _("Help deliver messages for others"),
                         "arrow-left-right",
+                        subtitle=_("Hold sealed messages for later delivery for up to seven days, up to 64 MiB."),
                         toggle=(carrier["enabled"], lambda v: self.command("set_carrier", enabled=v)),
                     )
                 )
+            if resources["relayAvailable"]:
+                def change_forwarding(value):
+                    def failed(error):
+                        with live.switch.handler_block(live.toggle_handler):
+                            live.switch.set_active(not value)
+                        self.dialog(_("Couldn’t change forwarding"), str(error))
+
+                    self.submit(lambda: self.node.call("set_resource_settings", relay=value), lambda _r: None, failed=failed)
+
+                live = list_row(
+                    _("Forward live traffic"), "radio",
+                    subtitle=_("Pass encrypted traffic between connected devices without saving it for later."),
+                    toggle=(resources["relay"], change_forwarding),
+                )
+                deliver.group.append(live)
+            if resources["cacheAvailable"]:
+                size = resources["cacheMiB"]
+                value = _("{n} MiB").format(n=size) if size else _("Off")
+                deliver.group.append(list_row(
+                    _("File cache for others"), "server", value=value,
+                    subtitle=_("{n:.1f} MiB used for encrypted files outside your chats.").format(n=resources["usedBytes"] / 1048576),
+                    action=later(self.cache_options),
+                ))
+            def stop_helping():
+                def stop():
+                    errors = []
+                    calls = [("set_resource_settings", dict(relay=False))]
+                    if resources["cacheAvailable"]:
+                        calls.append(("set_resource_settings", dict(cacheMiB=0)))
+                    if carrier["available"]:
+                        calls.append(("set_carrier", dict(enabled=False)))
+                    for cmd, kwargs in calls:
+                        try:
+                            self.node.call(cmd, **kwargs)
+                        except ValueError as error:
+                            errors.append(str(error))
+                    if errors:
+                        raise ValueError("\n".join(errors))
+
+                self.dialog(
+                    _("Stop helping with delivery?"),
+                    _("Stop live forwarding, discard messages held for others and clear their file cache. "
+                      "Your chats and files stay on this device."),
+                    [(_("Stop helping"), lambda: self.submit(stop, lambda _r: self.settings_sheet()))],
+                )
+
+            deliver.group.append(list_row(
+                _("Stop all delivery help"), "arrow-left-right", action=later(stop_helping), chevron=False,
+            ))
             deliver.group.append(
                 list_row(
                     _("Delivery device"),
@@ -5075,6 +5191,10 @@ class Messenger(Gtk.Application):
                 _("Show in alerts"), "message-square-text", value=contents[self.alert_content], action=choose_content
             )
             alerts.group.append(content_row)
+            muted = [c for c in self.chats if self.chat_pref(c).get("muted")]
+            alerts.group.append(list_row(
+                _("Muted chats"), "bell-off", value=str(len(muted)), action=later(self.muted_chats),
+            ))
             keep_row = list_row(
                 _("Keep running when the window is closed"),
                 "app-window",
@@ -5159,9 +5279,50 @@ class Messenger(Gtk.Application):
                 self.node.call("keeper_preferences"),
                 wake,
                 name_nearby,
+                self.node.call("resource_settings"),
             )
 
         self.submit(fetch, show, title=_("Couldn’t open Settings"))
+
+    def cache_options(self):
+        def show(result):
+            def choose(size):
+                self.submit(lambda: self.node.call("set_resource_settings", cacheMiB=size), lambda _r: self.settings_sheet())
+
+            choices = [
+                (_("{n} MiB").format(n=size) if size else _("Off"), lambda n=size: choose(n),
+                 Glyph("check", 16) if size == result["cacheMiB"] else None)
+                for size in (0, 64, 256, 1024)
+            ]
+            self.options(
+                _("File cache for others"), choices,
+                footnote=_("Lowering the limit frees space. Files in your conversations stay on this device."),
+            )
+        self.submit(lambda: self.node.call("resource_settings"), show)
+
+    def muted_chats(self):
+        def resume(chat):
+            prefs = self.chat_pref(chat)
+            key = chat.get("threadKey") or chat["id"]
+            prefs["muted"] = False
+            try:
+                self.save_pref(key)
+            except sqlite3.Error as error:
+                prefs["muted"] = True
+                self.dialog(_("Couldn’t update alerts"), str(error))
+                return
+            self.refresh(True)
+            self.muted_chats()
+
+        choices = [
+            (chat["title"], lambda c=chat: resume(c), chat_avatar(chat, 32))
+            for chat in self.chats if self.chat_pref(chat).get("muted")
+        ]
+        self.options(
+            _("Muted chats"), choices,
+            footnote=_("Select a chat to unmute it. Message alerts must also be on in Settings.") if choices else None,
+            empty=_("No muted chats"),
+        )
 
     def edit_name(self):
         entry = Gtk.Entry(text=self.profile["name"])
@@ -5459,7 +5620,12 @@ class Messenger(Gtk.Application):
                 rows.append(label("No other recipients for this message."))
             scroll = Gtk.ScrolledWindow(min_content_width=300, max_content_height=360, propagate_natural_height=True)
             scroll.set_child(rows)
-            self.dialog("Message info", content=scroll)
+            self.dialog(
+                _("Message info"),
+                _("Messages can travel through other devices. Delivered means a recipient’s device confirmed arrival. "
+                  "That confirmation may take time to reach you."),
+                content=scroll,
+            )
 
         self.submit(lambda: self.node.call("message_delivery_details", id=chat, message=message), show)
 
@@ -6088,7 +6254,10 @@ class Messenger(Gtk.Application):
                     self.dialog(d["name"], groups + "\n" + d["id"], [("Revoke access", revoke)])
 
                 choices.append((title, details))
-            self.options("Linked devices", choices)
+            self.options(
+                _("Linked devices"), choices,
+                footnote=_("Each device keeps its own notes and existing chats. You choose which groups to share."),
+            )
 
         self.submit(lambda: self.node.call("link_devices"), show)
 
@@ -6113,7 +6282,7 @@ class Messenger(Gtk.Application):
         fields = stack(6)
         boxes = []
         for chat in self.chats:
-            if chat["active"] and not chat["request"] and not chat["direct"] and chat["myRole"] == "admin":
+            if chat["active"] and not chat["request"] and not chat["direct"] and not chat.get("selfChat") and chat["myRole"] == "admin":
                 toggle = Gtk.CheckButton(label=chat["title"])
                 fields.append(toggle)
                 boxes.append((chat["id"], toggle))
@@ -6124,27 +6293,37 @@ class Messenger(Gtk.Application):
 
         self.dialog(
             "Link another device",
-            "Choose groups to share. Each device keeps its own identity.",
+            _("Selected groups include past messages. Your existing private chats and notes stay on this device. "
+              "Sharing future private messages requires the other person’s approval."),
             [("Create linking code", offer)],
             fields,
         )
 
 
-    def link_code(self, code):
+    def code_picture(self, code):
         fields = stack(6)
         try:
             # Pass the one-time code over a pipe so it stays out of the process list.
+            # Keep an integer number of screen pixels per module. Scaling
+            # a long public key to an arbitrary width makes cameras miss it.
+            scale = "2" if len(code.encode()) > 800 else "3" if len(code.encode()) > 400 else "4"
             png = subprocess.run(
-                ["qrencode", "-l", "L", "-s", "4", "-o", "-"],
+                ["qrencode", "-l", "L", "-s", scale, "-o", "-"],
                 input=code.encode(),
                 check=True,
                 capture_output=True,
             ).stdout
             picture = Gtk.Picture.new_for_paintable(Gdk.Texture.new_from_bytes(GLib.Bytes.new(png)))
-            picture.set_size_request(255, 255)
+            picture.set_halign(Gtk.Align.CENTER)
+            picture.set_valign(Gtk.Align.CENTER)
+            picture.set_can_shrink(False)
             fields.append(picture)
         except (OSError, subprocess.SubprocessError, GLib.Error):
-            pass
+            fields.append(label(_("QR unavailable. You can still copy the code."), "t-meta"))
+        return fields
+
+    def link_code(self, code):
+        fields = self.code_picture(code)
         self.dialog(
             "Continue on your other device",
             "Scan or copy this code into Linked devices.",
@@ -6382,8 +6561,70 @@ class Messenger(Gtk.Application):
         box.append(button("Share as a link", lambda: choose(self.share_link)))
         box.append(button("Add someone by code", lambda: choose(self.add_by_code)))
 
-    def add_by_code(self):
-        entry = Gtk.Entry(placeholder_text="Paste their code or link")
+    def group_actions(self, chat):
+        def create():
+            self.submit(lambda: self.node.call("group_invite_create", id=chat["id"]), self.group_code)
+
+        def revoke():
+            self.submit(
+                lambda: self.node.call("group_invite_revoke", id=chat["id"]),
+                lambda _r: self.toast(_("Group invitation revoked")),
+            )
+
+        self.options(
+            _("Group invitation"),
+            [(_("Create a new code"), create), (_("Review a response"), self.group_input),
+             (_("Revoke the current code"), revoke)],
+            footnote=_("A new code replaces the previous one and shows your name and group title. "
+                       "Each person needs your approval and will see past messages."),
+        )
+
+    def group_code(self, result):
+        code = result["code"]
+        responding = code.startswith("MR1-")
+        text = (_("Show this response to the group admin for approval.") if responding else
+                _("Share this invitation. Scan each person’s response to approve them. The code ends if you quit Mycel."))
+        deadline = datetime.fromtimestamp(result["expiresAt"] / 1000).strftime("%H:%M")
+        text += " " + _("Expires at {time}.").format(time=deadline)
+        if result.get("reference"):
+            text += " " + _("Check code {ref}.").format(ref=result["reference"])
+        actions = [(_("Copy code"), lambda: self.window.get_clipboard().set(code))]
+        if not responding:
+            actions.append((_("Review a response"), self.group_input))
+        self.dialog(_("Your response") if responding else _("Group invitation"), text, actions, self.code_picture(code))
+
+    def group_input(self):
+        self.add_by_code(group=True)
+
+    def group_review(self, code):
+        def preview(info):
+            approve = info["step"] == "approve"
+            name = info["name"] or _("Unnamed device")
+            title = info["title"]
+            if approve:
+                heading = _("Add {person} to {group}?").format(person=name, group=title)
+                description = _("They will be added to your contacts and can read the group’s past messages.")
+            else:
+                heading = _("Ask to join {group}?").format(group=title)
+                description = _("Add {person} to your contacts. Your response shares your name, public keys and a connection address if available.").format(person=name)
+            description += " " + _("Compare the code with the other person before continuing. {reference}").format(
+                reference=info.get("reference") or info["id"][:12])
+
+            def confirm():
+                def accepted(result):
+                    self.refresh(True)
+                    self.select(result["id"])
+                    self.toast(_("Group member added"))
+
+                cmd = "group_invite_approve" if approve else "group_invite_respond"
+                self.submit(lambda: self.node.call(cmd, code=code), accepted if approve else self.group_code)
+
+            self.dialog(heading, description, [(_("Add member") if approve else _("Create response"), confirm)])
+
+        self.submit(lambda: self.node.call("group_invite_preview", code=code), preview)
+
+    def add_by_code(self, group=False):
+        entry = Gtk.Entry(placeholder_text=_("Paste their code or link"))
         entry.add_css_class("field-entry")
         box = stack(8)
         box.append(entry)
@@ -6393,10 +6634,11 @@ class Messenger(Gtk.Application):
             dialog.close()
             action()
 
-        box.append(button("Scan QR code", lambda: choose(self.scan)))
-        box.append(button("Scan from image", lambda: choose(self.scan_image)))
+        box.append(button(_("Scan QR code"), lambda: choose(self.scan)))
+        box.append(button(_("Scan from image"), lambda: choose(self.scan_image)))
         dialog = self.dialog(
-            "Add someone by code", actions=[("Continue", lambda: self.read_invite(entry.get_text()))], content=box
+            _("Use a group code") if group else _("Add someone by code"),
+            actions=[(_("Continue"), lambda: self.read_invite(entry.get_text()))], content=box
         )
 
 
@@ -6406,7 +6648,9 @@ class Messenger(Gtk.Application):
 
     def read_invite(self, value):
         value = value.strip()
-        if value.startswith(("mycel://", "mycel-native://", "https://")):
+        if value.startswith(("MG1-", "MR1-")):
+            self.group_review(value)
+        elif value.startswith(("mycel://", "mycel-native://", "https://")):
             self.invite(value)
         else:
             self.preview_code(value)

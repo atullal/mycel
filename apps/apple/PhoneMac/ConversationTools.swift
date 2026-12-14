@@ -190,7 +190,7 @@ struct MessageDeliveryInfo: View {
                         VStack(alignment: .leading, spacing: Theme.Space.s) {
                             Label("Waiting to send", systemImage: "clock").font(Theme.title).foregroundStyle(Theme.ink)
                                 .labelStyle(AccentIconLabel())
-                            Text("Saved on this device. Mycel will try again when a connection is available.")
+                            Text("Saved here. Mycel will try again when there’s a route, including through other devices.")
                                 .font(Theme.body).foregroundStyle(Theme.ink2).fixedSize(horizontal: false, vertical: true)
                         }
                         PanelRow(icon: "info.circle", title: "Connection details") { explaining = true }
@@ -243,10 +243,12 @@ private struct ConnectionExplanation: View {
                 Label(reachable ? "Reconnecting" : "No connection yet", systemImage: "clock")
                     .font(Theme.title).foregroundStyle(Theme.ink).labelStyle(AccentIconLabel())
                 Text(reachable
-                     ? "Mycel can reach \(name) again and will send your message shortly."
-                     : "Your message is saved here. Other Mycel devices can help it reach \(name).")
+                     ? "A route to \(name) is available again. Mycel will retry your message."
+                     : "Other devices can carry your encrypted message to \(name), even if you leave. Keep Mycel open for nearby connections.")
                     .font(Theme.body).foregroundStyle(Theme.ink2).fixedSize(horizontal: false, vertical: true)
             }
+            Text("Delivered means the recipient’s device confirmed it. That confirmation can take time to get back to you.")
+                .mycelType(Theme.Typo.meta).foregroundStyle(Theme.ink2)
             if let network {
                 VStack(spacing: 0) {
                     InfoRow(title: "Nearby devices",

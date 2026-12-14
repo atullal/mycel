@@ -13,7 +13,9 @@ struct Invitation: Identifiable {
 final class ChatsModel: ObservableObject {
     static let shared = ChatsModel()
     let backgroundDelivery = BackgroundDelivery()
-    let engine = Engine()
+    let engine: Engine
+    @Published private(set) var choosingNetwork: Bool
+    private var pendingInvitationURL: URL?
     let preferences = ChatPreferencesStore()
     @Published var chats: [Chat] = []
     @Published var friends: [Friend] = []
@@ -188,10 +190,27 @@ final class ChatsModel: ObservableObject {
     }
 
     init() {
+        let engine = Engine()
+        self.engine = engine
+        self.choosingNetwork = engine.needsInitialChoice
         ComposerFiles.prune()
+        #if os(iOS)
+        if !choosingNetwork { PhoneCompanion.shared.start(engine: engine) }
+        #endif
+    }
+
+    func begin(_ mode: ConnectionMode) async throws {
+        try await engine.begin(mode)
+        choosingNetwork = false
         #if os(iOS)
         PhoneCompanion.shared.start(engine: engine)
         #endif
+    }
+
+    func presentPendingInvitation() {
+        guard let url = pendingInvitationURL else { return }
+        pendingInvitationURL = nil
+        Task { await receive(url) }
     }
 
     func observe() async {
@@ -220,6 +239,8 @@ final class ChatsModel: ObservableObject {
     /// Restart Mycel inside the app, so a new network mode takes effect (iPhone).
     func restartEngine() async throws {
         try await engine.restart()
+        let network: MycelNetwork = try await engine.call("network_status")
+        backgroundDelivery.networkChanged(network, model: self)
         try await refresh()
     }
 
@@ -249,6 +270,10 @@ final class ChatsModel: ObservableObject {
     }
 
     func receive(_ url: URL) async {
+        if choosingNetwork {
+            pendingInvitationURL = url
+            return
+        }
         let token = UUID()
         latestInvite = token
         do {
@@ -279,9 +304,17 @@ final class ChatsModel: ObservableObject {
         } catch { self.error = error.localizedDescription }
     }
 
+    var mutedChats: [Chat] {
+        chats.filter { !$0.isSelfChat && !$0.request && preferences.get($0).muted }
+    }
+
     func update(_ chat: Chat, _ change: (inout ChatPreferences) -> Void) {
         do {
+            let muted = preferences.get(chat).muted
             try preferences.update(chat, change)
+            if preferences.get(chat).muted != muted {
+                alerts.updateBadge(chats.filter { !$0.request && !preferences.get($0).muted }.reduce(0) { $0 + $1.unread })
+            }
             objectWillChange.send()
         } catch { self.error = error.localizedDescription }
     }

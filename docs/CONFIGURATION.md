@@ -140,10 +140,13 @@ a hop in the mesh, as a gateway and as an internet relay. The device still
 uses all three itself. `MYCEL_FILE_CACHE_MB=0` stops it holding files for
 others.
 
-The device still carries store-and-forward bundles for other devices.
-Only `MYCEL_MESH=0` stops that, and it takes the device off the mesh
-altogether. [The mesh and relaying](#the-mesh-and-relaying) has the detail,
-and the switch that stops relaying over the internet only.
+In native clients, delayed bundles have a separate **Help deliver messages
+for others** setting. Disabling this clears transit custody while preserving
+your messages. Live forwarding and the encrypted file cache can be controlled
+independently while the app runs. Environment limits on live forwarding and
+file storage still apply. The client saves these choices on this device
+and retains them through a backup restore. [Mesh details](#the-mesh-and-relaying)
+cover the internet-only relay switch.
 
 ### Run several copies on one computer
 

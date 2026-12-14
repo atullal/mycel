@@ -14,11 +14,12 @@ final class NearbyRadios {
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static final Set<Activity> visible = Collections.newSetFromMap(new WeakHashMap<>());
     private static NativeBle driver;
+    private static boolean session;
     private static android.net.wifi.WifiManager.MulticastLock multicast;
     private static Context application;
     private static final Runnable stop =
             () -> {
-                if (visible.isEmpty()) {
+                if (visible.isEmpty() && !session) {
                     close();
                     if (multicast != null) {
                         try {
@@ -40,7 +41,7 @@ final class NearbyRadios {
         return new String[] {Manifest.permission.ACCESS_FINE_LOCATION};
     }
 
-    private static boolean granted(Context context) {
+    static boolean granted(Context context) {
         for (String p : permissions())
             if (context.checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) return false;
         return true;
@@ -48,6 +49,17 @@ final class NearbyRadios {
 
     static void foreground(Activity app) {
         visible.add(app);
+        hold(app);
+    }
+
+    // All lifecycle callbacks, including the service's, run on the main looper.
+    static void session(Context context, boolean on) {
+        session = on;
+        if (on) hold(context);
+        else stop.run();
+    }
+
+    private static void hold(Context app) {
         if (multicast == null) {
             android.net.wifi.WifiManager wifi =
                     app.getApplicationContext()
@@ -77,7 +89,7 @@ final class NearbyRadios {
     static void restore() {
         if (Build.VERSION.SDK_INT < 29
                 || application == null
-                || visible.isEmpty()
+                || (visible.isEmpty() && !session)
                 || Core.profileId() == null) return;
         if (!Core.profileSettings(application).getBoolean("nearbyBluetooth", false)
                 || !granted(application)) {
@@ -136,6 +148,7 @@ final class NearbyRadios {
                                         .edit()
                                         .putBoolean("nearbyBluetooth", false)
                                         .apply();
+                                NearbySession.end(app);
                                 close();
                             } else if (granted(app)) enable(app);
                             else app.requestPermissions(permissions(), PERMISSION_REQUEST);
@@ -168,6 +181,7 @@ final class NearbyRadios {
     static void set(ChatsActivity app, boolean on) {
         if (!on) {
             Core.profileSettings(app).edit().putBoolean("nearbyBluetooth", false).apply();
+            NearbySession.end(app);
             close();
         } else if (granted(app)) enable(app);
         else app.requestPermissions(permissions(), PERMISSION_REQUEST);

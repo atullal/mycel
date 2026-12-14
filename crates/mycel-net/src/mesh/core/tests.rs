@@ -1643,3 +1643,26 @@ fn relayed_signed_announcement_keeps_empty_name_and_valid_signature() {
     assert!(verify_announce(&relayed));
     assert_eq!(relayed.hops, 1);
 }
+
+#[test]
+fn forwarding_switch_only_stops_other_peoples_traffic() {
+    let mut net = Net::fast(4);
+    net.link(0, 1);
+    net.link(1, 2);
+    net.link(2, 3);
+    net.run(3_000);
+    net.send(0, 2, 1, b"before");
+    assert_eq!(net.delivered.len(), 1);
+    net.nodes[1].set_forwarding(false);
+    net.send(0, 2, 1, b"blocked despite cached route");
+    assert_eq!(net.delivered.len(), 1);
+    net.send(1, 3, 2, b"origin");
+    net.send(3, 1, 2, b"destination");
+    assert_eq!(net.delivered.len(), 3);
+    net.run(8_000);
+    net.nodes[1].set_forwarding(true);
+    net.run(3_000);
+    net.send(0, 2, 1, b"again");
+    assert_eq!(net.delivered.len(), 4);
+    assert_eq!(net.frame_loops, 0);
+}
