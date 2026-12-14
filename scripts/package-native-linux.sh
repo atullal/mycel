@@ -50,7 +50,7 @@ Architecture: $arch
 Maintainer: Mycel <maintainers@users.noreply.github.com>
 Section: net
 Priority: optional
-Depends: $depends, python3, python3-gi, gir1.2-gtk-4.0 (>= 4.14), gir1.2-gdkpixbuf-2.0, qrencode, zbar-tools, gir1.2-gstreamer-1.0, gir1.2-gst-plugins-base-1.0, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-plugins-ugly, gstreamer1.0-libav
+Depends: $depends, python3, python3-gi, gir1.2-gtk-4.0 (>= 4.14), gir1.2-gdkpixbuf-2.0, librsvg2-common, qrencode, zbar-tools, gir1.2-gstreamer-1.0, gir1.2-gst-plugins-base-1.0, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-plugins-ugly, gstreamer1.0-libav
 Recommends: libsecret-tools
 Description: Mycel native GTK messenger
  Encrypted messaging, nearby delivery and native calls.
