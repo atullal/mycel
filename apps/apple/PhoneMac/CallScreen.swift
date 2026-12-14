@@ -10,7 +10,15 @@ struct CallScreen: View {
     @ObservedObject private var presence = PresenceStore.shared
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var pulse = false
+    #if os(iOS)
+    @ObservedObject private var route = CallAudioRoute.shared
+    #endif
+    /// VoiceOver starts on the caller's name, then the status, then Decline and Accept.
+    @AccessibilityFocusState private var nameFocused: Bool
+    @ScaledMetric(relativeTo: .title3) private var chevron: CGFloat = 18
+    @ScaledMetric(relativeTo: .title3) private var messageGlyph: CGFloat = 18
 
     private var avatarKey: String {
         model.chat(for: call)?.portraitKey ?? (call.group ? call.conversation : call.peer)
@@ -20,36 +28,52 @@ struct CallScreen: View {
         VStack(spacing: 0) {
             HStack {
                 Button { stage.minimize(call.id) } label: {
-                    Image(systemName: "chevron.down").font(.system(size: 18, weight: .medium)).foregroundStyle(Color.white)
+                    Image(systemName: "chevron.down").font(.system(size: min(chevron, 26), weight: .medium))
+                        .foregroundStyle(Color.white)
                         .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                     .buttonStyle(.plain)
                     .keyboardShortcut(.cancelAction)
-                    .help("Back to chats")
+                    .help("Back to Chats")
                     .accessibilityLabel("Back to chats")
+                    .accessibilitySortPriority(0)
                 Spacer()
             }
             Spacer(minLength: Theme.Space.l)
-            media
+            media.accessibilitySortPriority(1)
             VStack(spacing: Theme.Space.xs) {
-                Text(call.name).mycelType(Theme.Typo.callName).foregroundStyle(Color.white)
-                    .multilineTextAlignment(.center).lineLimit(2)
-                status.font(.system(size: 15)).foregroundStyle(call.needsAttention ? Theme.danger : Theme.onBlack2)
+                // Two lines, then the middle goes, so both ends of a long name stay readable.
+                Text(verbatim: call.name).mycelType(Theme.Typo.callName).foregroundStyle(Color.white)
+                    .multilineTextAlignment(.center).lineLimit(2).truncationMode(.middle)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityFocused($nameFocused)
+                    .accessibilitySortPriority(4)
+                status.mycelType(Theme.Typo.timer)
+                    .foregroundStyle(call.needsAttention ? Theme.OnBlack.danger : Theme.onBlack2)
+                    .multilineTextAlignment(.center)
+                    .accessibilitySortPriority(3)
             }
+            .accessibilityElement(children: .contain)
+            .accessibilitySortPriority(4)
             .padding(.top, Theme.Space.xl)
             if let note {
-                Text(note).font(Theme.meta).foregroundStyle(Theme.onBlack2).multilineTextAlignment(.center)
+                note.mycelType(Theme.Typo.meta).foregroundStyle(Theme.onBlack2).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 360).padding(.top, Theme.Space.m)
+                    .accessibilitySortPriority(3)
             }
             Spacer(minLength: Theme.Space.l)
-            controls
+            controls.accessibilitySortPriority(2)
         }
         .padding(Theme.Space.xl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.brandGround)
         .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Call with " + call.name)
+        .accessibilityLabel(Text("Call with \(call.name)"))
+        // The call covers the window: VoiceOver stays inside it until it's minimised.
+        .accessibilityAddTraits(.isModal)
+        .onAppear { nameFocused = true }
+        .onChange(of: call.id) { _, _ in nameFocused = true }
     }
 
     // MARK: Picture
@@ -80,37 +104,37 @@ struct CallScreen: View {
         if call.state == "active" {
             if call.video.paused {
                 Text("Video paused · audio continues")
+            } else if call.group {
+                let people = call.participants.count + 1
+                CallClock(call: call) { time in Text("\(people) people · \(time)") }
+            } else if call.isVideo {
+                CallClock(call: call) { time in Text("Video call · \(time)") }
             } else {
-                CallClock(call: call) { activeLabel + " · " + $0 }
+                CallClock(call: call) { time in Text("Audio call · \(time)") }
             }
         } else if call.state == "ringing" && call.incoming
                     && presence.presence(of: call.peer) == .nearby {
-            Text(call.waitingText + " · Nearby")
+            Text("\(call.waitingText) · Nearby")
         } else {
-            Text(call.waitingText)
+            Text(verbatim: call.waitingText)
         }
     }
 
-    private var activeLabel: String {
-        if call.group { return "\(call.participants.count + 1) people" }
-        return call.isVideo ? "Video call" : "Audio call"
-    }
-
-    private var note: String? {
+    private var note: Text? {
         if call.unreachable {
-            return "Try again later or leave \(call.firstName) a message. Mycel will send it when there’s a connection."
+            return Text("Try again later or leave \(call.firstName) a message. Mycel will send it when there’s a connection.")
         }
         switch call.endReason {
         case "micDenied":
             #if os(macOS)
-            return "Allow microphone access for Mycel in System Settings to join a call."
+            return Text("Allow microphone access for Mycel in System Settings to join a call.")
             #else
-            return "Allow microphone access for Mycel in Settings to join a call."
+            return Text("Allow microphone access for Mycel in Settings to join a call.")
             #endif
-        case "full": return "Try again when someone leaves."
+        case "full": return Text("Try again when someone leaves.")
         default: break
         }
-        if call.state == "active", let error = call.video.error { return error }
+        if call.state == "active", let error = call.video.error { return Text(verbatim: error) }
         return nil
     }
 
@@ -124,20 +148,37 @@ struct CallScreen: View {
                 stage.minimize(call.id)
             } label: {
                 VStack(spacing: Theme.Space.s) {
-                    Image(systemName: "bubble.left.fill").font(.system(size: 18, weight: .semibold))
+                    Image(systemName: "bubble.left.fill").font(.system(size: min(messageGlyph, 26), weight: .semibold))
                         .foregroundStyle(Color.white)
                         .frame(width: MycelTokens.Sizes.callMessageButton, height: MycelTokens.Sizes.callMessageButton)
                         .overlay(Circle().strokeBorder(Theme.onBlackFill, lineWidth: 1))
-                    Text("Message").font(.system(size: 13)).foregroundStyle(Theme.onBlack3)
+                        .accessibilityHidden(true)
+                    Text("Message").mycelType(Theme.Typo.meta).foregroundStyle(Theme.onBlack3)
                 }
+                .frame(minWidth: 64, minHeight: 64)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Message")
+            .accessibilityLabel(Text("Message"))
+            .accessibilityHint(Text("Opens the chat instead of answering"))
             .padding(.bottom, Theme.Space.xl)
         }
-        // Decline left, accept right, centres 112 apart (DESIGN.md §7.18).
-        HStack(alignment: .top, spacing: 48) {
+        // Decline left (read first), accept right, centres 112 apart (DESIGN.md §7.18); at
+        // accessibility text sizes each button takes a wider slot, centres 180 apart, and a
+        // row that no longer fits wraps two to a line.
+        let large = typeSize.isAccessibilitySize
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: large ? CallButton.accessibleGap : 48) { buttons }
+            // Four buttons on a narrow phone (Mute, Video, Speaker, End).
+            HStack(alignment: .top, spacing: large ? CallButton.accessibleGap : Theme.Space.l) { buttons }
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(CallButton.accessibleSlot), spacing: CallButton.accessibleGap,
+                                                         alignment: .top), count: 2),
+                      spacing: Theme.Space.l) { buttons }
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        Group {
             switch call.state {
             case "ringing" where call.incoming:
                 CallButton(icon: "phone.down.fill", title: "Decline", role: .danger) { model.control("decline_call", id: call.id) }
@@ -154,18 +195,21 @@ struct CallScreen: View {
                            role: call.muted ? .on : .neutral) {
                     model.control("set_muted", id: call.id, muted: !call.muted)
                 }
-                .accessibilityValue(call.muted ? "On" : "Off")
+                .accessibilityValue(call.muted ? Text("On") : Text("Off"))
                 CallButton(icon: call.video.camera == "on" ? "video.fill" : "video.slash.fill", title: "Video",
                            role: call.video.camera == "on" ? .on : .neutral) {
                     model.control("set_camera", id: call.id, camera: call.video.camera != "on")
                 }
-                .accessibilityValue(call.video.camera == "on" ? "On" : "Off")
+                .accessibilityValue(call.video.camera == "on" ? Text("On") : Text("Off"))
+                #if os(iOS)
+                speakerButton
+                #endif
                 CallButton(icon: "phone.down.fill", title: "End", role: .danger) {
                     model.control("end_call", id: call.id)
                 }
             case "joinable":
                 CallButton(icon: "phone.fill", title: "Join", role: .accept) { model.answer(call, video: false) }
-                CallButton(icon: "chevron.down", title: "Not now") { stage.minimize(call.id) }
+                CallButton(icon: "chevron.down", title: "Not Now") { stage.minimize(call.id) }
             case "ended":
                 endedControls
             default:
@@ -176,15 +220,40 @@ struct CallScreen: View {
         }
     }
 
+    #if os(iOS)
+    /// Speaker (Paper Pb3 row 10): toggles the loudspeaker, or with headphones or Bluetooth
+    /// connected opens the system's route menu (CallAudioRoute).
+    @ViewBuilder private var speakerButton: some View {
+        if route.hasExternalRoutes {
+            VStack(spacing: Theme.Space.s) {
+                AudioRoutePicker(tint: .white, activeTint: .white)
+                    .frame(width: MycelTokens.Sizes.callButton, height: MycelTokens.Sizes.callButton)
+                    .background(Theme.onBlackFill, in: Circle())
+                Text("Audio").mycelType(Theme.Typo.meta).foregroundStyle(Theme.onBlack3).lineLimit(1)
+                    .accessibilityHidden(true)
+            }
+            .frame(minWidth: 64)
+            .frame(width: typeSize.isAccessibilitySize ? CallButton.accessibleSlot : nil)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(Text("Audio output"))
+            .accessibilityValue(Text(verbatim: route.routeName))
+        } else {
+            CallButton(icon: route.speaker ? "speaker.wave.3.fill" : "speaker.wave.2.fill", title: "Speaker",
+                       role: route.speaker ? .on : .neutral) { route.toggleSpeaker() }
+                .accessibilityValue(route.speaker ? Text("On") : Text("Off"))
+        }
+    }
+    #endif
+
     @ViewBuilder private var endedControls: some View {
         let chat = model.chat(for: call)
         if call.unreachable {
             if let chat {
-                CallButton(icon: "bubble.left.fill", title: "Send a message", role: .accept) {
+                CallButton(icon: "bubble.left.fill", title: "Send a Message", role: .accept) {
                     model.selection = chat.id
                     model.dismissCall(call)
                 }
-                CallButton(icon: "arrow.clockwise", title: "Try again") { model.callAgain(call) }
+                CallButton(icon: "arrow.clockwise", title: "Try Again") { model.callAgain(call) }
             }
             close
         } else if call.endReason == "micDenied" {
@@ -192,12 +261,12 @@ struct CallScreen: View {
             close
         } else if call.endReason == "missed" {
             if chat != nil {
-                CallButton(icon: "phone.fill", title: "Call back", role: .accept) { model.callAgain(call) }
+                CallButton(icon: "phone.fill", title: "Call Back", role: .accept) { model.callAgain(call) }
             }
             close
         } else {
             if chat != nil, call.endReason != "full" {
-                CallButton(icon: "arrow.counterclockwise", title: "Call again") { model.callAgain(call) }
+                CallButton(icon: "arrow.counterclockwise", title: "Call Again") { model.callAgain(call) }
             }
             close
         }

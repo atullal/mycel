@@ -100,8 +100,19 @@ impl Hub {
         self.name.lock().clone()
     }
 
+    /// The name in the GATT characteristic and in hellos. A change is sent
+    /// as a fresh hello on every open channel, so linked peers drop the old
+    /// name (an empty one too) right away. (Builds before this one close
+    /// the channel on a second hello and relink, which also updates it.)
     pub fn set_name(&self, name: &str) {
-        *self.name.lock() = name.to_string();
+        let changed = std::mem::replace(&mut *self.name.lock(), name.to_string()) != name;
+        if changed {
+            let hello = crate::wire::encode_hello(&self.me, name);
+            let sinks: Vec<Arc<dyn PacketSink>> = self.routes.lock().sinks.values().cloned().collect();
+            for sink in sinks {
+                sink.send(hello.clone());
+            }
+        }
     }
 
     pub fn set_events(&self, events: Option<mpsc::UnboundedSender<LinkEvent>>) {
@@ -242,7 +253,11 @@ impl ChannelRx {
                     self.key = Some(key);
                     cmds.extend(hub.input(Input::Hello { chan, key, name }));
                 }
-                (Frame::Hello { .. }, Some(_)) => return Err(BadStream("second hello")),
+                // the same node again: its name changed (see `Hub::set_name`)
+                (Frame::Hello { key, name }, Some(k)) if key == k => {
+                    cmds.extend(hub.input(Input::Hello { chan, key, name }));
+                }
+                (Frame::Hello { .. }, Some(_)) => return Err(BadStream("another node's hello")),
                 (Frame::Packet(_), None) => return Err(BadStream("packet before hello")),
                 (Frame::Packet(p), Some(k)) => hub.deliver(k, p),
                 (Frame::Ping, _) => {}

@@ -16,55 +16,9 @@ final class PrivateMedia {
         if (!directory.isDirectory() && !directory.mkdirs())
             throw new IOException("Couldn’t prepare media");
         if (mime != null && mime.startsWith("video/")) return remux(context, source, directory);
-        Bitmap bitmap;
-        if (android.os.Build.VERSION.SDK_INT >= 28) {
-            bitmap =
-                    ImageDecoder.decodeBitmap(
-                            ImageDecoder.createSource(context.getContentResolver(), source),
-                            (decoder, info, src) -> {
-                                int w = info.getSize().getWidth(), h = info.getSize().getHeight();
-                                double scale = Math.min(1, 4096.0 / Math.max(w, h));
-                                decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
-                                decoder.setTargetSize(
-                                        Math.max(1, (int) (w * scale)),
-                                        Math.max(1, (int) (h * scale)));
-                            });
-        } else {
-            BitmapFactory.Options opts = new BitmapFactory.Options();
-            opts.inJustDecodeBounds = true;
-            try (InputStream in = context.getContentResolver().openInputStream(source)) {
-                BitmapFactory.decodeStream(in, null, opts);
-            }
-            if (opts.outWidth <= 0 || opts.outHeight <= 0)
-                throw new IOException("Unsupported photo");
-            opts.inSampleSize = 1;
-            while (Math.max(opts.outWidth, opts.outHeight) / opts.inSampleSize > 4096)
-                opts.inSampleSize *= 2;
-            opts.inJustDecodeBounds = false;
-            try (InputStream in = context.getContentResolver().openInputStream(source)) {
-                bitmap = BitmapFactory.decodeStream(in, null, opts);
-            }
-            if (bitmap == null) throw new IOException("Unsupported photo");
-            try (InputStream in = context.getContentResolver().openInputStream(source)) {
-                int o =
-                        new android.media.ExifInterface(in)
-                                .getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1);
-                Matrix m = new Matrix();
-                if (o == 3 || o == 4) m.postRotate(180);
-                if (o == 5 || o == 6) m.postRotate(90);
-                if (o == 7 || o == 8) m.postRotate(270);
-                if (o == 2 || o == 4 || o == 5 || o == 7) m.postScale(-1, 1);
-                if (!m.isIdentity()) {
-                    Bitmap oriented =
-                            Bitmap.createBitmap(
-                                    bitmap, 0, 0, bitmap.getWidth(), bitmap.getHeight(), m, true);
-                    if (oriented != bitmap) bitmap.recycle();
-                    bitmap = oriented;
-                }
-            } catch (IOException ignored) {
-                /* Some image formats have no EXIF. */
-            }
-        }
+        // Upright (EXIF orientation applied), then re-encoded so no metadata travels (A-M9).
+        Bitmap bitmap = ProfilePhoto.decodeOriented(context, source, 4096);
+        if (bitmap == null) throw new IOException("Unsupported photo");
         boolean alpha = bitmap.hasAlpha();
         File out = File.createTempFile("Photo-", alpha ? ".png" : ".jpg", directory);
         boolean success = false;

@@ -211,7 +211,7 @@ struct AvailablePathsView: View {
                 let all = rows(network)
                 Card(footer: "Mycel picks the fastest path that works and switches when one stops.") {
                     ForEach(all) { row in
-                        ValueRow(icon: "point.3.connected.trianglepath.dotted", title: row.title, value: row.value, detail: row.detail,
+                        ValueRow(icon: "point.3.connected.trianglepath.dotted", verbatim: row.title, value: row.value, detail: row.detail,
                                  valueTint: row.good ? Theme.ink2 : Theme.ink3, showsDivider: row.id != all.last?.id)
                     }
                 }
@@ -244,7 +244,7 @@ struct ConnectedPeopleView: View {
         .task { await monitor.watch(model) }
     }
 
-    private func people(_ list: [MycelNetwork.Person], title: String?) -> some View {
+    private func people(_ list: [MycelNetwork.Person], title: LocalizedStringKey?) -> some View {
         Card(title: title) {
             ForEach(list) { person in
                 NavigationLink { PersonPathsView(monitor: monitor, id: person.id) } label: {
@@ -268,7 +268,7 @@ struct PersonRow<Trailing: View>: View {
             HStack(spacing: Theme.Space.m) {
                 Avatar(key: id, size: 36)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(name).font(Theme.bodyStrong).foregroundStyle(Theme.ink).lineLimit(1)
+                    Text(name).font(Theme.name).foregroundStyle(Theme.ink).lineLimit(1)
                     if let detail { Text(detail).font(Theme.meta).foregroundStyle(Theme.ink2).lineLimit(2) }
                 }
                 Spacer(minLength: Theme.Space.s)
@@ -295,7 +295,7 @@ struct PersonPathsView: View {
                 HStack(spacing: Theme.Space.m) {
                     Avatar(key: person.id, size: 48)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(person.name).font(Theme.display(22)).foregroundStyle(Theme.ink)
+                        Text(person.name).mycelType(Theme.Typo.emptyTitle).foregroundStyle(Theme.ink)
                         HStack(spacing: Theme.Space.xs) {
                             if person.online { StatusDot(color: Theme.online) }
                             Text(person.online ? "Connected" : "Not connected right now")
@@ -306,7 +306,7 @@ struct PersonPathsView: View {
                 Card {
                     ValueRow(icon: "arrow.triangle.branch", title: "In use", value: PathName.route(person), showsDivider: !person.available.isEmpty)
                     ForEach(person.available, id: \.self) { kind in
-                        ValueRow(icon: "point.3.connected.trianglepath.dotted", title: PathName.of(kind), value: "Available", showsDivider: kind != person.available.last)
+                        ValueRow(icon: "point.3.connected.trianglepath.dotted", verbatim: PathName.of(kind), value: "Available", showsDivider: kind != person.available.last)
                     }
                 }
             } else if monitor.status != nil {
@@ -314,7 +314,7 @@ struct PersonPathsView: View {
                            message: "Mycel can't reach this device right now.").frame(maxWidth: .infinity)
             } else { PageLoader() }
         }
-        .settingsTitle(person?.name ?? "Connection")
+        .settingsTitle(verbatim: person?.name ?? String(localized: "Connection"))
         .task { await monitor.watch(model) }
     }
 }
@@ -329,9 +329,9 @@ struct RelayingView: View {
                 let relay = network.relay
                 let gateway = network.peers.compactMap(\.mesh).first { $0.gateway }
                 if let relay, relay.relaying, relay.clients > 0 {
-                    PageIntro(text: "This device forwards encrypted traffic for \(relay.clients) \(relay.clients == 1 ? "device" : "devices") that can't connect directly. It can't read it.")
+                    PageIntro("This device forwards encrypted traffic for \(relay.clients) devices that can’t connect directly. It can’t read it.")
                 } else {
-                    PageIntro(text: "This device can forward encrypted traffic for nearby devices. It can't read it.")
+                    PageIntro("This device can forward encrypted traffic for nearby devices. It can’t read it.")
                 }
                 Card {
                     ValueRow(icon: "globe", title: "Internet relay", value: relayValue(network),
@@ -351,7 +351,7 @@ struct RelayingView: View {
                                     .textSelection(.enabled)
                                 Spacer(minLength: Theme.Space.s)
                                 Button { mycelCopy(address) } label: { Image(systemName: "doc.on.doc") }
-                                    .buttonStyle(IconButtonStyle()).help("Copy address").accessibilityLabel("Copy address")
+                                    .buttonStyle(QuietIconButtonStyle()).help("Copy address").accessibilityLabel("Copy address")
                             }
                             .padding(.horizontal, Theme.Space.m).padding(.vertical, Theme.Space.xs)
                             if address != network.addresses.last {

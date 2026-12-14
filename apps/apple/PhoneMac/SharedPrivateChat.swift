@@ -151,18 +151,18 @@ struct SharedPrivateChat: View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
             HStack(spacing: Theme.Space.s) {
                 Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.accent)
-                Text(title).font(Theme.display(20)).foregroundStyle(Theme.ink)
+                Text(title).mycelType(Theme.Typo.emptyTitle).foregroundStyle(Theme.ink)
             }
             Text(message).font(Theme.body).foregroundStyle(Theme.ink2).fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder private func devices(_ list: [SharingDevice], title: String) -> some View {
+    @ViewBuilder private func devices(_ list: [SharingDevice], title: LocalizedStringKey) -> some View {
         Card(title: title) {
-            if list.isEmpty { CardRow(icon: "minus.circle", iconTint: Theme.ink3, title: "No devices", showsDivider: false) }
+            if list.isEmpty { CardRow(icon: "minus.circle", title: "No devices", showsDivider: false) }
             ForEach(list) { device in
-                CardRow(icon: "laptopcomputer", title: device.name, showsDivider: device.id != list.last?.id)
+                CardRow(icon: "laptopcomputer", verbatim: device.name, showsDivider: device.id != list.last?.id)
             }
         }
     }
@@ -171,12 +171,12 @@ struct SharedPrivateChat: View {
         Card(title: "Your other devices",
              footer: available.isEmpty ? "You haven’t linked another device yet. Link one in Settings, under Devices." : "Choose up to six.") {
             ForEach(available) { device in
-                ChoiceRow(title: device.name, selected: selected.contains(device.id), showsDivider: device.id != available.last?.id) {
+                ChoiceRow(verbatim: device.name, selected: selected.contains(device.id), showsDivider: device.id != available.last?.id) {
                     if !selected.insert(device.id).inserted { selected.remove(device.id) }
                     else if selected.count > 6 { selected.remove(device.id) }
                 }
             }
-            if available.isEmpty { CardRow(icon: "laptopcomputer", iconTint: Theme.ink3, title: "No linked devices", showsDivider: false) }
+            if available.isEmpty { CardRow(icon: "laptopcomputer", title: "No linked devices", showsDivider: false) }
         }
     }
 

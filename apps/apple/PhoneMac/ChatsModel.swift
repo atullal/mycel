@@ -5,6 +5,8 @@ struct Invitation: Identifiable {
     let code: String
     let name: String
     var title: String { name.isEmpty ? "Add this person?" : "Chat with \(name)?" }
+    /// A compact or Device code from someone who hasn't added you carries no name.
+    var displayName: String { name.isEmpty ? String(localized: "Mycel contact") : name }
 }
 
 @MainActor
@@ -29,12 +31,22 @@ final class ChatsModel: ObservableObject {
     #endif
     private var latestInvite = UUID()
     let alerts = AppleAlerts()
-    @Published var calls: [PhoneCall] = []
+    @Published var calls: [PhoneCall] = [] {
+        didSet { CallEffects.shared.update(calls) }
+    }
     @Published private(set) var typing: [String: Date] = [:]
     @Published private(set) var transfers: [String: Double] = [:]
     private var lastTyped = [String: Date]()
     @Published var profileVisible = false
-    var appActive = true
+    var appActive = true {
+        didSet {
+            guard appActive, !oldValue else { return }
+            Task {
+                await alerts.refreshStatus()
+                await ShareOutbox.shared.drain(self)
+            }
+        }
+    }
     var visibleChat: String?
     private var observer: Task<Void, Never>?
     private var eventCursor: UInt64?
@@ -64,6 +76,7 @@ final class ChatsModel: ObservableObject {
         observer?.cancel()
         error = nil
         alerts.clearCurrentProfile()
+        ShareOutbox.shared.reset()
     }
 
     func startObserving() {
@@ -164,7 +177,7 @@ final class ChatsModel: ObservableObject {
                 let chat = chats.first { $0.stableID == alert.thread }
                 if chat.map({ preferences.get($0).muted }) == true { continue }
                 if appActive && (visibleChat == alert.thread || !alert.foreground) { continue }
-                try? await alerts.show(alert)
+                try? await alerts.show(alert, model: self)
             case "alertWithdrawn":
                 if let thread = event.thread { try? alerts.withdraw(thread: thread, key: event.key) }
             default: break
@@ -215,12 +228,16 @@ final class ChatsModel: ObservableObject {
         let newProfile: Profile = try await engine.call("get_profile")
         try Task.checkCancellation()
         do { try await preferences.load(newChats, profile: engine.profileLocation()) } catch { self.error = error.localizedDescription }
+        let firstLoad = profile == nil
         chats = newChats
         friends = newFriends
         profile = newProfile
         #if os(iOS)
         PhoneCompanion.shared.publish(newChats)
         #endif
+        alerts.updateBadge(newChats.filter { !$0.request && !preferences.get($0).muted }.reduce(0) { $0 + $1.unread })
+        ShareOutbox.shared.publish(newChats, profile: newProfile)
+        if firstLoad { Task { await ShareOutbox.shared.drain(self) } }
     }
 
     func preview(_ input: String) async throws -> Invitation {

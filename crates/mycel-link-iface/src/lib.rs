@@ -124,6 +124,10 @@ impl Drop for Active {
     }
 }
 
+/// A peer heard on one interface: where, when last, and the name it
+/// advertises.
+type Heard = (IfaceAddr, Instant, Option<String>);
+
 struct Shared {
     me: SignPk,
     name: Mutex<String>,
@@ -133,7 +137,8 @@ struct Shared {
     /// The last enumeration, and what was decided for each interface.
     seen: Mutex<Vec<(IfaceInfo, Decision)>>,
     /// Peers heard on each interface: (interface, key) → (address, last beacon).
-    peers: Mutex<HashMap<(u32, SignPk), (IfaceAddr, Instant)>>,
+    /// Peers heard, by interface.
+    peers: Mutex<HashMap<(u32, SignPk), Heard>>,
     events: Mutex<Option<mpsc::UnboundedSender<LinkEvent>>>,
     inbound: mpsc::Sender<Packet>,
     problem: Mutex<Option<String>>,
@@ -189,7 +194,7 @@ impl IfaceLink {
             .peers
             .lock()
             .iter()
-            .map(|((idx, k), (a, _))| {
+            .map(|((idx, k), (a, _, _))| {
                 (*k, a.kind, active.get(idx).map_or_else(|| idx.to_string(), |x| x.info.name.clone()))
             })
             .collect()
@@ -337,7 +342,7 @@ impl Shared {
             let lost: Vec<(SignPk, IfaceAddr)> = {
                 let mut peers = self.peers.lock();
                 let keys: Vec<(u32, SignPk)> = peers.keys().filter(|(i, _)| *i == idx).copied().collect();
-                keys.into_iter().filter_map(|k| peers.remove(&k).map(|(a, _)| (k.1, a))).collect()
+                keys.into_iter().filter_map(|k| peers.remove(&k).map(|(a, _, _)| (k.1, a))).collect()
             };
             for (peer, addr) in lost {
                 self.emit(LinkEvent::Lost { peer, addr: addr.to_custom() });
@@ -393,8 +398,8 @@ impl Shared {
         let quiet: Vec<(SignPk, IfaceAddr)> = {
             let mut peers = self.peers.lock();
             let keys: Vec<(u32, SignPk)> =
-                peers.iter().filter(|(_, (_, t))| now.duration_since(*t) > PEER_TIMEOUT).map(|(k, _)| *k).collect();
-            keys.into_iter().filter_map(|k| peers.remove(&k).map(|(a, _)| (k.1, a))).collect()
+                peers.iter().filter(|(_, (_, t, _))| now.duration_since(*t) > PEER_TIMEOUT).map(|(k, _)| *k).collect();
+            keys.into_iter().filter_map(|k| peers.remove(&k).map(|(a, _, _)| (k.1, a))).collect()
         };
         for (peer, addr) in quiet {
             log(format_args!("lost {} on interface {}", short(&peer), addr.index));
@@ -417,10 +422,13 @@ impl Shared {
         };
         let Some(kind) = self.active.lock().get(&index).map(|a| a.kind) else { return };
         let addr = IfaceAddr { kind, index, ip: *from.ip(), port: from.port() };
+        // New, moved, or advertising another name (an empty one: it hid
+        // its name): tell the node, so it never keeps a stale name.
         let fresh = {
             let mut peers = self.peers.lock();
-            let prev = peers.insert((index, b.key), (addr, Instant::now()));
-            prev.map(|(a, _)| a) != Some(addr)
+            let name = (!b.name.is_empty()).then(|| b.name.clone());
+            let prev = peers.insert((index, b.key), (addr, Instant::now(), name.clone()));
+            prev.is_none_or(|(a, _, n)| a != addr || n != name)
         };
         if fresh {
             log(format_args!("found {} \"{}\" on {} at {}", short(&b.key), b.name, kind.label(), addr.socket()));

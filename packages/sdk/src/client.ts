@@ -15,6 +15,7 @@ import type {
   MessageView,
   MessageWindow,
   MycelEvent,
+  NearbyNamePreference,
   NearbyPeer,
   NetworkMode,
   NetworkStatus,
@@ -78,6 +79,8 @@ export interface Mycel {
     get(): Promise<Profile>;
     /** `set_name` */
     setName(name: string): Promise<Profile>;
+    /** `set_photo`: a JPEG of at most 256 KB (crop and strip it first), or null to remove it. */
+    setPhoto(path: string | null): Promise<Profile>;
   };
 
   contacts: {
@@ -94,6 +97,10 @@ export interface Mycel {
   nearby: {
     /** `list_nearby` */
     list(): Promise<NearbyPeer[]>;
+    /** `show_name_nearby` */
+    showsName(): Promise<NearbyNamePreference>;
+    /** `set_show_name_nearby`: whether strangers nearby see this device's name. */
+    setShowName(show: boolean): Promise<NearbyNamePreference>;
   };
 
   network: {
@@ -262,6 +269,7 @@ export function createMycel(transport: Transport): Mycel {
     profile: {
       get: () => call("get_profile", none),
       setName: (name) => call("set_name", { name }),
+      setPhoto: (path) => call("set_photo", { path }),
     },
     contacts: {
       list: () => call("list_contacts", none),
@@ -271,6 +279,8 @@ export function createMycel(transport: Transport): Mycel {
     },
     nearby: {
       list: () => call("list_nearby", none),
+      showsName: () => call("show_name_nearby", none),
+      setShowName: (show) => call("set_show_name_nearby", { showNameNearby: show }),
     },
     network: {
       status: () => call("network_status", none),

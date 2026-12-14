@@ -52,7 +52,7 @@ struct LinkedDevicesView: View {
 
     private func deviceRow(_ device: LinkedDevice, last: Bool) -> some View {
         VStack(spacing: 0) {
-            CardRow(icon: device.role == "companion" ? "iphone" : "laptopcomputer", title: device.name,
+            CardRow(icon: device.role == "companion" ? "iphone" : "laptopcomputer", verbatim: device.name,
                     detail: (device.state == "linked" ? "Linked" : "Waiting to finish")
                         + (device.groups.isEmpty ? "" : " · " + device.groups.map(\.title).joined(separator: ", ")),
                     showsDivider: false) {
@@ -85,7 +85,7 @@ struct LinkedDevicesView: View {
                 StepIndicator(current: number, total: 3)
                 Text(step == "response" ? "Enter this code on your first device"
                      : step == "receipt" ? "Check both devices" : "Enter this code on your new device")
-                    .font(Theme.display(20)).foregroundStyle(Theme.ink)
+                    .mycelType(Theme.Typo.emptyTitle).foregroundStyle(Theme.ink)
                 Text(instruction).font(Theme.body).foregroundStyle(Theme.ink2)
                 codeBlock(code)
                 if step == "response" {
@@ -114,12 +114,13 @@ struct LinkedDevicesView: View {
             let number = preview.step == "accept" ? 1 : preview.step == "authorize" ? 2 : 3
             VStack(alignment: .leading, spacing: Theme.Space.l) {
                 StepIndicator(current: number, total: 3)
-                Text(labels[preview.step] ?? "Review device").font(Theme.display(20)).foregroundStyle(Theme.ink)
+                Text(labels[preview.step] ?? "Review device").mycelType(Theme.Typo.emptyTitle).foregroundStyle(Theme.ink)
                 Text(preview.step == "authorize" ? "Check that this is the device you just set up."
                      : "Check the name below, then continue.").font(Theme.body).foregroundStyle(Theme.ink2)
                 Card {
-                    CardRow(icon: "laptopcomputer", title: preview.name,
-                            detail: preview.groups.isEmpty ? nil : "Will join " + preview.groups.map(\.title).joined(separator: ", "),
+                    CardRow(icon: "laptopcomputer", verbatim: preview.name,
+                            detail: preview.groups.isEmpty ? nil
+                                : String(localized: "Will join \(preview.groups.map(\.title).formatted(.list(type: .and)))"),
                             showsDivider: false)
                     DetailsDisclosure { Text(preview.id).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink2).textSelection(.enabled) }
                 }
@@ -144,11 +145,10 @@ struct LinkedDevicesView: View {
                     CardRow(icon: "person.2", title: "No groups to share", detail: "Only groups you manage can be shared with a new device.", showsDivider: false)
                 }
                 ForEach(Array(available.enumerated()), id: \.element.id) { index, chat in
-                    CardRow(icon: "person.2", title: chat.title, showsDivider: index < available.count - 1) {
-                        RowToggle(isOn: Binding(get: { groups.contains(chat.id) }, set: { chosen in
-                            if chosen { groups.insert(chat.id) } else { groups.remove(chat.id) }
-                        })).disabled(!groups.contains(chat.id) && groups.count >= 12)
-                    }
+                    ToggleRow(icon: "person.2", verbatim: chat.title, isOn: Binding(get: { groups.contains(chat.id) }, set: { chosen in
+                        if chosen { groups.insert(chat.id) } else { groups.remove(chat.id) }
+                    }), showsDivider: index < available.count - 1)
+                    .disabled(!groups.contains(chat.id) && groups.count >= 12)
                 }
             }
             Button("Link a new device") { run {

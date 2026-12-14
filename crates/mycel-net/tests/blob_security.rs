@@ -185,7 +185,7 @@ async fn a_trickling_stranger_does_not_starve_members() {
         b.unwrap();
         assert_eq!(bob.with_space(&space, |r| r.doc_json(&doc)).unwrap(), serde_json::json!({ "n": i }));
     }
-    assert_eq!(alice.fetch_card(bob.id()).await.unwrap().name, "synthetic test node");
+    assert_eq!(alice.fetch_card(bob.id()).await.unwrap().keys, bob.keys().public());
     drop(trickling);
     for n in [alice, bob, mallory] {
         n.shutdown().await.unwrap();

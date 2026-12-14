@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App copy (SCREENS.md). Sentence case, typographic apostrophes, British spelling. Area files
+     (strings_calls.xml, strings_notifications.xml, strings_media.xml) hold their own screens. -->
+<resources>
+    <string name="app_name" translatable="false">Mycel</string>
+
+    <!-- Split window (600 dp and wider), before a chat is chosen -->
+    <string name="choose_a_chat">Choose a chat</string>
+
+    <!-- Permissions (SCREENS.md section 11) -->
+    <string name="open_settings">Open settings</string>
+    <string name="not_now">Not now</string>
+    <string name="denied_bluetooth_title">Mycel can’t use Bluetooth</string>
+    <string name="denied_bluetooth_body">Allow it in settings to reach people close by without a network. In settings, choose Permissions, then Nearby devices.</string>
+    <string name="denied_camera_scan">Mycel can’t use the camera. Allow it in settings to scan codes, or choose a QR image instead.</string>
+    <string name="denied_camera_call">Your camera is off for Mycel. The call continues without video.</string>
+    <string name="denied_camera_photo_title">Mycel can’t use the camera</string>
+    <string name="denied_camera_photo_body">Allow it in settings to take photos. In settings, choose Permissions, then Camera.</string>
+    <string name="denied_mic_voice_title">Mycel can’t use the microphone</string>
+    <string name="denied_mic_voice_body">Allow it in settings to record voice messages. In settings, choose Permissions, then Microphone.</string>
+    <string name="denied_mic_call">Mycel needs the microphone for calls.</string>
+    <string name="denied_save">Mycel can’t save to your photo library.</string>
+    <string name="denied_notifications">Turned off in system settings</string>
+    <string name="bluetooth_off">Bluetooth is off.</string>
+    <string name="turn_on_bluetooth">Turn on Bluetooth</string>
+</resources>

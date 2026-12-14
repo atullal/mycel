@@ -122,7 +122,7 @@ struct MessageRow: View {
     /// Group chats: each sender's bubbles take the pale form of their avatar tone.
     private var tinted: Bool { group && !mine }
     /// The bubble's colour for glyphs: accent on mine and theirs, the sender's tone on a tint.
-    private var bubbleTone: Color { tinted ? Theme.tone(for: toneKey) : Theme.accent }
+    private var bubbleTone: Color { tinted ? Theme.avatarInk(for: toneKey) : Theme.accent }
     private var showsMeta: Bool { !joinsBelow || showsOwnMeta }
 
     var body: some View {
@@ -210,7 +210,7 @@ struct MessageRow: View {
             Button { handlers.openSharing(message) } label: {
                 Label(mine ? "Shared chat offer sent" : "Review the shared chat offer",
                       systemImage: "laptopcomputer.and.iphone")
-                    .font(Theme.bodyStrong).foregroundStyle(Theme.accent)
+                    .font(Theme.name).foregroundStyle(Theme.accent)
                     .padding(.horizontal, Self.padX).padding(.vertical, Self.padY)
                     .background(Theme.accentSoft, in: shape)
             }
@@ -688,7 +688,7 @@ struct MissedCallRow: View {
                 .font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.danger)
                 .frame(width: 32, height: 32).background(Theme.dangerSoft, in: Circle())
             VStack(alignment: .leading, spacing: 1) {
-                Text("Missed call").font(Theme.bodyStrong).foregroundStyle(Theme.ink)
+                Text("Missed call").font(Theme.name).foregroundStyle(Theme.ink)
                 Text("From " + call.name).font(Theme.meta).foregroundStyle(Theme.ink2)
             }
             Spacer(minLength: Theme.Space.s)

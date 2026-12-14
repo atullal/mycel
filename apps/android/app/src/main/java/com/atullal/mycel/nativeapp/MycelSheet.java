@@ -143,7 +143,7 @@ final class MycelSheet {
     private TextView slot(String label, boolean strong) {
         TextView t =
                 MycelUi.text(a, label, MycelUi.Type.BODY, MycelUi.color(a, R.color.mycel_accent));
-        if (strong) t.setTypeface(MycelUi.medium());
+        if (strong) t.setTypeface(MycelUi.semibold(a));
         t.setGravity(strong ? Gravity.END | Gravity.CENTER_VERTICAL : Gravity.START | Gravity.CENTER_VERTICAL);
         t.setPadding(MycelUi.dp(a, 16), 0, MycelUi.dp(a, 16), 0);
         t.setSingleLine(true);
@@ -201,7 +201,7 @@ final class MycelSheet {
             rule.setBackgroundColor(MycelUi.color(a, R.color.mycel_line_soft));
             LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(-1, MycelUi.hairPx(a));
             Object inset = r.getTag();
-            at.leftMargin = MycelUi.dp(a, inset instanceof Integer ? (Integer) inset : 16);
+            at.setMarginStart(MycelUi.dp(a, inset instanceof Integer ? (Integer) inset : 16));
             rowGroup.addView(rule, at);
         }
         rows.add(r);
@@ -225,10 +225,11 @@ final class MycelSheet {
                             dismiss();
                             if (run != null) run.run();
                         });
-        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(-1, MycelUi.dp(a, 44));
+        b.setMinHeight(MycelUi.dp(a, 48));
+        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(-1, -2);
         at.setMargins(MycelUi.dp(a, 20), MycelUi.dp(a, 8), MycelUi.dp(a, 20), 0);
         body.addView(b, at);
-        return b == null ? this : this;
+        return this;
     }
 
     MycelSheet show() {

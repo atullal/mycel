@@ -107,7 +107,7 @@ struct NoticeBanner: View {
                 .foregroundStyle(notice.isProblem ? Theme.danger : Theme.accent)
                 .frame(width: 22).padding(.top, 1)
             VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                Text(notice.title).font(Theme.bodyStrong)
+                Text(notice.title).font(Theme.name)
                     .foregroundStyle(notice.isProblem ? Theme.danger : Theme.ink)
                 Text(notice.message).font(Theme.meta).foregroundStyle(Theme.ink2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -118,7 +118,7 @@ struct NoticeBanner: View {
             Spacer(minLength: 0)
             if notice.dismissible, let onDismiss {
                 Button(action: onDismiss) { Image(systemName: "xmark") }
-                    .buttonStyle(IconButtonStyle())
+                    .buttonStyle(QuietIconButtonStyle())
                     .help("Dismiss")
                     .accessibilityLabel("Dismiss")
             }

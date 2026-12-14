@@ -126,9 +126,9 @@ struct NearbyRoot: View {
         if adding.contains(person.id) {
             MycelLoader(scale: .small)
         } else if person.isContact {
-            Button("Message") { message(person) }.buttonStyle(HostButtonStyle(quiet: true, small: true))
+            Button("Message") { message(person) }.buttonStyle(SecondaryButtonStyle())
         } else {
-            Button("Add") { add(person) }.buttonStyle(HostButtonStyle(small: true))
+            Button("Add") { add(person) }.buttonStyle(PrimaryButtonStyle())
                 .accessibilityLabel("Add \(person.name)")
         }
     }

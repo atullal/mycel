@@ -18,12 +18,8 @@ install-files:
 	install -Dm644 mycel-tokens.css $(DESTDIR)$(PREFIX)/lib/mycel/mycel-tokens.css
 	install -Dm644 mycel-tokens-dark.css $(DESTDIR)$(PREFIX)/lib/mycel/mycel-tokens-dark.css
 	install -Dm644 mycel-tokens-vars.css $(DESTDIR)$(PREFIX)/lib/mycel/mycel-tokens-vars.css
-
-# The integrated GTK client loads these files together.
-ifneq ($(wildcard mycel_desktop.py),)
 	install -Dm644 -t $(DESTDIR)$(PREFIX)/lib/mycel mycel_desktop.py mycel_photo.py mycel-tokens-hc.css mycel-tokens-hc-dark.css
 	install -Dm644 -t $(DESTDIR)$(PREFIX)/lib/mycel/fonts $(INTER_DIR)/InterVariable.ttf $(INTER_DIR)/OFL.txt
-endif
 	for catalog in $(CATALOGS); do install -Dm644 "$$catalog" "$(DESTDIR)$(PREFIX)/share/$$catalog" || exit 1; done
 	install -Dm644 $(ROOT)/design/brand/wordmark-black.svg $(DESTDIR)$(PREFIX)/lib/mycel/mycel-wordmark-black.svg
 	install -Dm644 $(ROOT)/design/brand/wordmark-white.svg $(DESTDIR)$(PREFIX)/lib/mycel/mycel-wordmark-white.svg

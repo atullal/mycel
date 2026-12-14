@@ -73,7 +73,7 @@ jobs:
           rustup target add aarch64-linux-android
           cargo install --locked cargo-ndk --version 4.1.2
           echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
-      - run: apps/host/src-tauri/gen/android/gradlew -p apps/android testReleaseUnitTest assembleDebug bundleRelease
+      - run: apps/host/src-tauri/gen/android/gradlew -p apps/android testReleaseUnitTest lintRelease assembleDebug bundleRelease
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: native-android-candidates

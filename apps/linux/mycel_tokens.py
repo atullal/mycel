@@ -5,7 +5,7 @@ from typing import NamedTuple
 
 
 class TypeStyle(NamedTuple):
-    """Size and line height in px, CSS weight, tracking in em, family "ui" or "mono"."""
+    """Size and line height in px, CSS weight, tracking in em, family "ui" (Inter) or "display" (Inter Display)."""
 
     size: float
     line: float
@@ -43,9 +43,13 @@ COLORS_LIGHT = {
     "accent_hover": "#4546A6",
     "accent_ink": "#F9FAFF",
     "accent_soft": "#E2E6FF",
-    "mine": "#D4E3FF",
-    "mine_ink": "#151A29",
-    "mine_meta": "#4F5D80",
+    "mine": "#5355B2",
+    "mine_top": "#655EBA",
+    "mine_bottom": "#414CAA",
+    "mine_ink": "#FFFFFF",
+    "mine_meta": "#EBEDFF",
+    "mine_delivered": "#C9CFF2",
+    "mine_read": "#FFFFFF",
     "theirs": "#E4E7F1",
     "theirs_ink": "#191C2B",
     "nearby": "#B07D1C",
@@ -57,16 +61,25 @@ COLORS_LIGHT = {
     "read": "#367687",
     "tone_mint": "#2F7F69",
     "tone_slate": "#56708C",
-    "tone_ochre": "#A47A2A",
+    "tone_olive": "#6D783C",
     "tone_plum": "#81607D",
     "tone_clay": "#A2634A",
     "tone_tide": "#367687",
     "tint_mint": "#CDEFE3",
     "tint_slate": "#DAE8F8",
-    "tint_ochre": "#F3E6C9",
+    "tint_olive": "#E3EBC9",
     "tint_plum": "#F7DDF3",
     "tint_clay": "#FFDED2",
     "tint_tide": "#CAEDF8",
+    "avatar_ink_mint": "#20735E",
+    "avatar_ink_slate": "#4F6884",
+    "avatar_ink_olive": "#616B2F",
+    "avatar_ink_plum": "#7B5A77",
+    "avatar_ink_clay": "#93553D",
+    "avatar_ink_tide": "#2E6E7F",
+    "toggle_off_ring": "#838594",
+    "on_black_danger": "#A23B2B",
+    "on_black_accept": "#2F7F69",
     "brand_black": "#000000",
 }
 COLORS_DARK = {
@@ -86,9 +99,13 @@ COLORS_DARK = {
     "accent_hover": "#BCC5FF",
     "accent_ink": "#0E0F23",
     "accent_soft": "#282A4B",
-    "mine": "#273054",
-    "mine_ink": "#EBEEF7",
-    "mine_meta": "#A8B3D5",
+    "mine": "#5355B2",
+    "mine_top": "#655EBA",
+    "mine_bottom": "#414CAA",
+    "mine_ink": "#FFFFFF",
+    "mine_meta": "#EBEDFF",
+    "mine_delivered": "#C9CFF2",
+    "mine_read": "#FFFFFF",
     "theirs": "#1B1C25",
     "theirs_ink": "#E6E7EF",
     "nearby": "#DCB05A",
@@ -100,17 +117,50 @@ COLORS_DARK = {
     "read": "#4F8E9F",
     "tone_mint": "#499780",
     "tone_slate": "#6B86A3",
-    "tone_ochre": "#B58C3D",
+    "tone_olive": "#818D51",
     "tone_plum": "#977391",
     "tone_clay": "#B67760",
     "tone_tide": "#4F8E9F",
     "tint_mint": "#28302D",
     "tint_slate": "#262F38",
-    "tint_ochre": "#3A3020",
+    "tint_olive": "#2D2F23",
     "tint_plum": "#342A33",
     "tint_clay": "#372B26",
     "tint_tide": "#233035",
+    "avatar_ink_mint": "#57A58D",
+    "avatar_ink_slate": "#7D99B7",
+    "avatar_ink_olive": "#909C5F",
+    "avatar_ink_plum": "#AF8AA8",
+    "avatar_ink_clay": "#C7876F",
+    "avatar_ink_tide": "#61A0B1",
+    "toggle_off_ring": "#6E7080",
+    "on_black_danger": "#A23B2B",
+    "on_black_accept": "#2F7F69",
     "brand_black": "#000000",
+}
+
+# Increased contrast: overrides applied when GNOME high-contrast is on. GTK CSS: mycel-tokens-hc*.css.
+COLORS_LIGHT_HC = {
+    "ink_3": "#515465",
+    "line_soft": "#D2D5E1",
+    "line": "#8E91A0",
+    "theirs": "#D9DCE8",
+    "surface_3": "#D9DCE8",
+    "mine_meta": "#FFFFFF",
+    "mine_delivered": "#E4E7FF",
+    "toggle_off_ring": "#646774",
+    "nearby": "#8E6210",
+}
+COLORS_DARK_HC = {
+    "ink_3": "#AAADBB",
+    "line_soft": "#2E2F3B",
+    "line": "#5A5C6B",
+    "theirs": "#262733",
+    "surface_3": "#2A2B37",
+    "mine_meta": "#FFFFFF",
+    "mine_delivered": "#E4E7FF",
+    "toggle_off_ring": "#858897",
+    "nearby": "#DCB05A",
 }
 
 # Derived colours: (#RRGGBB, alpha) of an existing colour. GTK CSS: @mycel_<name>.
@@ -118,23 +168,47 @@ DERIVED_LIGHT = {
     "quote_fill": ("#191C2B", 0.06),
     "ring_translucent": ("#191C2B", 0.12),
     "scrim": ("#191C2B", 0.3),
-    "focus_ring": ("#5558B9", 0.45),
-    "photo_meta_bg": ("#000000", 0.4),
+    "focus_ring": ("#5558B9", 1),
+    "photo_meta_bg": ("#000000", 0.55),
     "on_black_2": ("#FFFFFF", 0.6),
     "on_black_3": ("#FFFFFF", 0.7),
     "on_black_fill": ("#FFFFFF", 0.12),
-    "waveform_rest": ("#191C2B", 0.18),
+    "waveform_rest": ("#191C2B", 0.3),
+    "mine_quote_fill": ("#000000", 0.14),
+    "mine_wave_rest": ("#FFFFFF", 0.45),
+    "avatar_edge": ("#191C2B", 0.1),
+    "mine_selection": ("#FFFFFF", 0.35),
+    "search_hit": ("#5558B9", 0.22),
+    "mine_search_hit": ("#000000", 0.28),
 }
 DERIVED_DARK = {
     "quote_fill": ("#E6E7EF", 0.06),
     "ring_translucent": ("#E6E7EF", 0.12),
     "scrim": ("#000000", 0.5),
-    "focus_ring": ("#A8B1F7", 0.45),
-    "photo_meta_bg": ("#000000", 0.4),
+    "focus_ring": ("#A8B1F7", 1),
+    "photo_meta_bg": ("#000000", 0.55),
     "on_black_2": ("#FFFFFF", 0.6),
     "on_black_3": ("#FFFFFF", 0.7),
     "on_black_fill": ("#FFFFFF", 0.12),
-    "waveform_rest": ("#E6E7EF", 0.18),
+    "waveform_rest": ("#E6E7EF", 0.3),
+    "mine_quote_fill": ("#000000", 0.14),
+    "mine_wave_rest": ("#FFFFFF", 0.45),
+    "avatar_edge": ("#E6E7EF", 0.1),
+    "mine_selection": ("#FFFFFF", 0.35),
+    "search_hit": ("#A8B1F7", 0.22),
+    "mine_search_hit": ("#000000", 0.28),
+}
+
+# Derived overrides under high contrast.
+DERIVED_LIGHT_HC = {
+    "waveform_rest": ("#191C2B", 0.5),
+    "mine_wave_rest": ("#FFFFFF", 0.65),
+    "avatar_edge": ("#191C2B", 0.2),
+}
+DERIVED_DARK_HC = {
+    "waveform_rest": ("#E6E7EF", 0.5),
+    "mine_wave_rest": ("#FFFFFF", 0.65),
+    "avatar_edge": ("#E6E7EF", 0.2),
 }
 
 # Shadows.
@@ -185,36 +259,42 @@ SPACE_XXXL = 48
 
 # Type. Linux uses TYPE_DESKTOP; TYPE_PHONE is there for phone-sized shells.
 TYPE_DESKTOP = {
-    "display": TypeStyle(24, 30, 600, -0.02, "ui"),
+    "display": TypeStyle(24, 30, 600, -0.02, "display"),
     "empty_title": TypeStyle(17, 22, 600, -0.01, "ui"),
-    "call_name": TypeStyle(24, 30, 600, -0.01, "ui"),
+    "call_name": TypeStyle(24, 30, 600, -0.01, "display"),
     "title": TypeStyle(15, 20, 600, 0, "ui"),
     "name": TypeStyle(14, 18, 600, 0, "ui"),
     "body": TypeStyle(14, 20, 400, 0, "ui"),
     "preview": TypeStyle(13, 18, 400, 0, "ui"),
+    "quote": TypeStyle(12, 16, 400, 0, "ui"),
+    "toast": TypeStyle(13, 18, 500, 0, "ui"),
+    "timer": TypeStyle(13, 18, 400, 0, "ui"),
     "meta": TypeStyle(12, 16, 400, 0, "ui"),
+    "footnote": TypeStyle(12, 16, 400, 0, "ui"),
     "bubble_meta": TypeStyle(11, 14, 400, 0, "ui"),
     "badge": TypeStyle(11, 14, 600, 0, "ui"),
     "section_label": TypeStyle(11, 14, 600, 0, "ui"),
     "button": TypeStyle(13, 16, 600, 0, "ui"),
-    "code": TypeStyle(15, 20, 500, 0, "mono"),
-    "caption": TypeStyle(11, 14, 500, 0, "ui"),
+    "code": TypeStyle(15, 20, 500, 0, "ui"),
 }
 TYPE_PHONE = {
-    "display": TypeStyle(32, 38, 600, -0.02, "ui"),
+    "display": TypeStyle(32, 38, 600, -0.02, "display"),
     "empty_title": TypeStyle(20, 26, 600, -0.01, "ui"),
-    "call_name": TypeStyle(28, 34, 600, -0.01, "ui"),
+    "call_name": TypeStyle(28, 34, 600, -0.01, "display"),
     "title": TypeStyle(17, 22, 600, 0, "ui"),
     "name": TypeStyle(16, 22, 600, 0, "ui"),
     "body": TypeStyle(16, 22, 400, 0, "ui"),
     "preview": TypeStyle(15, 20, 400, 0, "ui"),
+    "quote": TypeStyle(14, 18, 400, 0, "ui"),
+    "toast": TypeStyle(15, 20, 500, 0, "ui"),
+    "timer": TypeStyle(15, 20, 400, 0, "ui"),
     "meta": TypeStyle(13, 16, 400, 0, "ui"),
+    "footnote": TypeStyle(13, 18, 400, 0, "ui"),
     "bubble_meta": TypeStyle(12, 16, 400, 0, "ui"),
     "badge": TypeStyle(12, 16, 600, 0, "ui"),
     "section_label": TypeStyle(13, 16, 600, 0, "ui"),
     "button": TypeStyle(16, 20, 600, 0, "ui"),
-    "code": TypeStyle(15, 20, 500, 0, "mono"),
-    "caption": TypeStyle(11, 14, 500, 0, "ui"),
+    "code": TypeStyle(15, 20, 500, 0, "ui"),
 }
 
 # Sizes, px. The SIZE_ constants are the desktop values.
@@ -326,7 +406,7 @@ SIZES_PHONE = {
 }
 AVATAR_SIZES = (24, 32, 40, 48, 64, 96)
 
-TONE_NAMES = ("mint", "slate", "ochre", "plum", "clay", "tide")
+TONE_NAMES = ("mint", "slate", "olive", "plum", "clay", "tide")
 # GTK colour names for the tones, in the same order: @mycel_tone_<name>.
 TONE_COLORS = tuple("mycel_tone_" + n for n in TONE_NAMES)
 # Pale tones for group-chat bubbles, same order: @mycel_tint_<name>.

@@ -33,6 +33,12 @@ struct Name {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ShowNameNearby {
+    show_name_nearby: bool,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Code {
     code: String,
@@ -224,6 +230,17 @@ pub async fn dispatch(rt: &Runtime, cmd: &str, a: Value) -> Result<Value> {
     match cmd {
         "get_profile" => ok(rt.profile()),
         "set_name" => ok(rt.set_name(args::<Name>(a)?.name)?),
+        "set_photo" => {
+            // `path` must be given: a JPEG, or `null` to remove the photo.
+            let path = match a.get("path") {
+                Some(Value::String(path)) => Some(path.clone()),
+                Some(Value::Null) => None,
+                _ => return Err(anyhow!("bad arguments: set_photo takes {{\"path\": string | null}}")),
+            };
+            ok(rt.set_photo(path).await?)
+        }
+        "show_name_nearby" => ok(rt.show_name_nearby()),
+        "set_show_name_nearby" => ok(rt.set_show_name_nearby(args::<ShowNameNearby>(a)?.show_name_nearby)?),
         "add_contact" => ok(rt.add_contact(args::<Code>(a)?.code)?),
         "add_nearby_contact" => ok(rt.add_nearby_contact(args::<Id>(a)?.id).await?),
         "remove_contact" => ok(rt.remove_contact(args::<Id>(a)?.id)?),

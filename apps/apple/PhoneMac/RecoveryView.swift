@@ -69,7 +69,7 @@ struct RecoveryView: View {
         Card(title: "Back up",
              footer: "Your backup is an encrypted file. Keep it and its recovery key in different places: anyone with both can restore your account.") {
             if let profile = model.profile {
-                CardRow(icon: "person.crop.circle", title: profile.name, detail: "Account on this device", showsDivider: false)
+                CardRow(icon: "person.crop.circle", verbatim: profile.name, detail: String(localized: "Profile on this device"), showsDivider: false)
             }
             VStack(alignment: .leading, spacing: Theme.Space.m) {
                 if output == nil {
@@ -97,7 +97,7 @@ struct RecoveryView: View {
                             if copying { MycelLoader(scale: .small) } else { Text("Save backup file") }
                         }.buttonStyle(SecondaryButtonStyle()).disabled(copying)
                         if let output {
-                            ShareLink(item: output) { Image(systemName: "square.and.arrow.up") }.buttonStyle(IconButtonStyle())
+                            ShareLink(item: output) { Image(systemName: "square.and.arrow.up") }.buttonStyle(QuietIconButtonStyle())
                         }
                         Spacer()
                         if showKey { Button("Hide") { showKey = false }.buttonStyle(.plain).foregroundStyle(Theme.ink2).font(Theme.meta) }

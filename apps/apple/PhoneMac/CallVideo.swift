@@ -72,6 +72,9 @@ private final class CameraTile: Identifiable {
                                   Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
         }
         renderer.enqueue(sample)
+        #if os(iOS)
+        if !local { CallPictureInPicture.shared.mirror(sample) }
+        #endif
         prior = packet.sequence
         return true
     }
@@ -113,11 +116,25 @@ private struct CameraSurfaceView: UIViewRepresentable {
     let tile: CameraTile
     class Host: UIView {
         let video: AVSampleBufferDisplayLayer
-        init(_ video: AVSampleBufferDisplayLayer) { self.video = video; super.init(frame: .zero); layer.addSublayer(video) }
+        let remote: Bool
+        init(_ video: AVSampleBufferDisplayLayer, remote: Bool) {
+            self.video = video
+            self.remote = remote
+            super.init(frame: .zero)
+            // Smart Invert leaves camera pictures as they are (a11y H1).
+            accessibilityIgnoresInvertColors = true
+            layer.addSublayer(video)
+        }
         required init?(coder: NSCoder) { nil }
         override func layoutSubviews() { super.layoutSubviews(); video.frame = bounds }
+        // Their picture on screen is the Picture in Picture source.
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard remote else { return }
+            if window != nil { CallPictureInPicture.shared.attach(self) } else { CallPictureInPicture.shared.detach(self) }
+        }
     }
-    func makeUIView(context: Context) -> Host { Host(tile.layer) }
+    func makeUIView(context: Context) -> Host { Host(tile.layer, remote: !tile.local) }
     func updateUIView(_ uiView: Host, context: Context) {}
 }
 #endif
@@ -171,8 +188,10 @@ struct CallVideo: View {
         }
     }
 
-    private func label(_ tile: CameraTile) -> String {
-        tile.local ? "Your camera" : call.participants.first(where: { $0.id == tile.id })?.name ?? "Camera"
+    private func label(_ tile: CameraTile) -> Text {
+        if tile.local { return Text("Your camera") }
+        if let name = call.participants.first(where: { $0.id == tile.id })?.name { return Text(verbatim: name) }
+        return Text("Camera")
     }
 
     // MARK: In-call bar
@@ -183,7 +202,7 @@ struct CallVideo: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: Theme.Space.xs) {
                         ForEach(showing) { tile in
-                            CameraSurfaceView(tile: tile).frame(width: 160, height: 100)
+                            CameraSurfaceView(tile: tile).accessibilityIgnoresInvertColors().frame(width: 160, height: 100)
                                 .background(Theme.ink)
                                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
                                 .accessibilityLabel(label(tile))
@@ -191,7 +210,7 @@ struct CallVideo: View {
                     }
                 }
             }
-            if let error { Text(error).font(Theme.meta).foregroundStyle(Theme.danger) }
+            if let error { Text(verbatim: error).mycelType(Theme.Typo.meta).foregroundStyle(Theme.OnBlack.danger) }
         }
     }
 
@@ -203,18 +222,18 @@ struct CallVideo: View {
         return VStack(spacing: Theme.Space.s) {
             ZStack(alignment: .topTrailing) {
                 if let remote {
-                    CameraSurfaceView(tile: remote)
+                    CameraSurfaceView(tile: remote).accessibilityIgnoresInvertColors()
                         .aspectRatio(16 / 10, contentMode: .fit)
                         .frame(maxWidth: .infinity)
                         .background(Theme.ground)
                         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
                         .accessibilityLabel(label(remote))
                 } else {
-                    PersonAvatar(id: avatarKey ?? call.peer, name: call.name, size: 128)
+                    Avatar(key: avatarKey ?? call.peer, name: call.name, size: 128, ring: Theme.brandGround)
                         .frame(maxWidth: .infinity, minHeight: 140)
                 }
                 if let mine {
-                    CameraSurfaceView(tile: mine)
+                    CameraSurfaceView(tile: mine).accessibilityIgnoresInvertColors()
                         .frame(width: 132, height: 84)
                         .background(Theme.ground)
                         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.field, style: .continuous))
@@ -224,7 +243,7 @@ struct CallVideo: View {
                         .accessibilityLabel("Your camera")
                 }
             }
-            if let error { Text(error).font(Theme.meta).foregroundStyle(Theme.danger) }
+            if let error { Text(verbatim: error).mycelType(Theme.Typo.meta).foregroundStyle(Theme.OnBlack.danger) }
         }
     }
 
@@ -244,30 +263,33 @@ struct CallVideo: View {
             ForEach(people) { person in
                 let tile = showing.first { person.local ? $0.local : (!$0.local && $0.id == person.id) }
                 ZStack {
-                    Rectangle().fill(Theme.raised)
+                    // Camera off: an on-black tile with the person's picture (Paper Pb3 page 10).
+                    Rectangle().fill(Theme.onBlackFill)
                     if let tile {
-                        CameraSurfaceView(tile: tile)
+                        CameraSurfaceView(tile: tile).accessibilityIgnoresInvertColors()
                     } else {
-                        PersonAvatar(id: person.id, name: person.local ? (model.profile?.name ?? person.name) : person.name, size: 64)
+                        Avatar(key: person.id, name: person.local ? (model.profile?.name ?? person.name) : person.name, size: 64,
+                               ring: Theme.brandGround)
                     }
                 }
                 .aspectRatio(16 / 10, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
                 .overlay(alignment: .bottomLeading) {
-                    Text(person.local ? "You" : person.name.split(separator: " ").first.map(String.init) ?? person.name)
-                        .font(Theme.caption).foregroundStyle(Theme.ink).lineLimit(1)
+                    (person.local ? Text("You") : Text(verbatim: PersonName.first(person.name)))
+                        .mycelType(Theme.Typo.bubbleMeta.weight(.medium)).foregroundStyle(Theme.ink).lineLimit(1)
                         .padding(.horizontal, Theme.Space.xs + 2).padding(.vertical, 2)
                         .background(Theme.raised, in: Capsule())
                         .padding(Theme.Space.s)
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(person.local ? "You" : person.name)
+                .accessibilityLabel(person.local ? Text("You") : Text(verbatim: person.name))
+                .accessibilityValue(tile == nil ? Text("Camera off") : Text(""))
             }
         }
     }
 
     private var youLabel: some View {
-        Text("You").font(Theme.caption).foregroundStyle(Theme.ink)
+        Text("You").mycelType(Theme.Typo.bubbleMeta.weight(.medium)).foregroundStyle(Theme.ink)
             .padding(.horizontal, Theme.Space.xs + 2).padding(.vertical, 2)
             .background(Theme.raised, in: Capsule())
     }

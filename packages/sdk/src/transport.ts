@@ -8,6 +8,7 @@ import type {
   MessageView,
   MessageWindow,
   MycelEvent,
+  NearbyNamePreference,
   NearbyPeer,
   NetworkMode,
   NetworkStatus,
@@ -23,6 +24,10 @@ import type {
 export interface Commands {
   get_profile: [Record<string, never>, Profile];
   set_name: [{ name: string }, Profile];
+  /** A JPEG of at most 256 KB, or null to remove the photo. `path` is required. */
+  set_photo: [{ path: string | null }, Profile];
+  show_name_nearby: [Record<string, never>, NearbyNamePreference];
+  set_show_name_nearby: [{ showNameNearby: boolean }, NearbyNamePreference];
   add_contact: [{ code: string }, Contact];
   add_nearby_contact: [{ id: PeerId }, Contact];
   remove_contact: [{ id: PeerId }, null];

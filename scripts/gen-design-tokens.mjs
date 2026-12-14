@@ -64,6 +64,20 @@ for (const [k, t] of types) {
     if (!(t[form]?.size > 0 && t[form]?.line >= t[form]?.size)) throw new Error(`tokens.json: type.${k}.${form} needs size and line (line >= size)`);
 }
 const family = (t) => t.family ?? "ui";
+const FAMILIES = ["ui", "display"];
+const TEXT_STYLES = ["largeTitle", "title", "title2", "title3", "headline", "body", "callout", "subheadline", "footnote", "caption", "caption2"];
+for (const [k, t] of types) {
+  if (!FAMILIES.includes(family(t))) throw new Error(`tokens.json: type.${k} family must be one of ${FAMILIES.join(", ")}`);
+  if (!TEXT_STYLES.includes(t.relativeTo)) throw new Error(`tokens.json: type.${k} needs relativeTo, one of ${TEXT_STYLES.join(", ")}`);
+}
+const numeric = (t) => (t.features ?? []).includes("tnum");
+
+// Increased contrast: per-colour overrides, { light, dark } hex. Unlisted colours keep their value.
+const hc = Object.fromEntries(items(tokens.increasedContrast).map(([k, v]) => {
+  if (!tokens.colors[k]) throw new Error(`tokens.json: increasedContrast.${k} is not a colour token`);
+  return [k, v];
+}));
+const hcHex = (k, mode) => hc[k]?.[mode] ?? tokens.colors[k][mode].hex;
 
 // Sizes: a number (same everywhere) or { phone, desktop }.
 const sizes = items(tokens.sizes).map(([k, v]) => {
@@ -84,10 +98,15 @@ const derived = items(tokens.derivedColors).map(([k, d]) => {
     const hex = literal ? "#FFFFFF" : tokens.colors[spec.from]?.[mode].hex;
     if (!hex) throw new Error(`tokens.json: derivedColors.${k} comes from ${spec.from}, which is not a colour token`);
     if (!(spec.alpha > 0 && spec.alpha <= 1)) throw new Error(`tokens.json: derivedColors.${k} alpha must be in (0, 1]`);
-    per[mode] = { from: spec.from, literal, hex, alpha: spec.alpha };
+    const hcAlpha = spec.increasedAlpha ?? d.increasedAlpha ?? spec.alpha;
+    if (!(hcAlpha >= spec.alpha && hcAlpha <= 1)) throw new Error(`tokens.json: derivedColors.${k} increasedAlpha must be in [alpha, 1]`);
+    const hcSource = literal ? hex : hcHex(spec.from, mode);
+    per[mode] = { from: spec.from, literal, hex, alpha: spec.alpha, hcHex: hcSource, hcAlpha };
   }
+  per.hc = MODES.some((m) => per[m].hcAlpha !== per[m].alpha || per[m].hcHex !== per[m].hex);
   return [k, per];
 });
+const derivedHC = derived.filter(([, d]) => d.hc);
 const alphaByte = (a) => Math.round(a * 255).toString(16).padStart(2, "0").toUpperCase();
 const argb = (hex, a) => "#" + alphaByte(a) + hex.slice(1);
 
@@ -100,12 +119,14 @@ const out = {};
 {
   const pairs = colorNames.map((k) => {
     const c = tokens.colors[k];
-    return `    public static let ${camel(k)} = Pair(light: ${hex0x(c.light.hex)}, dark: ${hex0x(c.dark.hex)})`;
+    const extra = hc[k] ? `, lightHC: ${hex0x(hcHex(k, "light"))}, darkHC: ${hex0x(hcHex(k, "dark"))}` : "";
+    return `    public static let ${camel(k)} = Pair(light: ${hex0x(c.light.hex)}, dark: ${hex0x(c.dark.hex)}${extra})`;
   });
   const alphaPairs = derived.map(([k, d]) =>
-    `    public static let ${camel(k)} = AlphaPair(light: ${hex0x(d.light.hex)}, lightAlpha: ${d.light.alpha}, dark: ${hex0x(d.dark.hex)}, darkAlpha: ${d.dark.alpha})`);
+    `    public static let ${camel(k)} = AlphaPair(light: ${hex0x(d.light.hex)}, lightAlpha: ${d.light.alpha}, dark: ${hex0x(d.dark.hex)}, darkAlpha: ${d.dark.alpha}` +
+    (d.hc ? `, lightHC: ${hex0x(d.light.hcHex)}, lightAlphaHC: ${d.light.hcAlpha}, darkHC: ${hex0x(d.dark.hcHex)}, darkAlphaHC: ${d.dark.hcAlpha}` : "") + ")");
   const cg = (prefix, list) => list.map(([k, v]) => `    public static let ${prefix}${cap(camel(k))}: CGFloat = ${num(v)}`);
-  const style = (t, form) => `TypeStyle(size: ${t[form].size}, line: ${t[form].line}, weight: .${t.weight}, tracking: ${t.tracking}, family: .${family(t)})`;
+  const style = (t, form) => `TypeStyle(size: ${t[form].size}, line: ${t[form].line}, weight: .${t.weight}, tracking: ${t.tracking}, family: .${family(t)}, relativeTo: .${t.relativeTo}, numeric: ${numeric(t)})`;
   const layer = (l) => `ShadowLayer(x: ${l.x}, y: ${l.y}, blur: ${l.blur}, spread: ${l.spread}, color: ${hex0x(l.color)}, alpha: ${l.alpha})`;
   out["apps/apple/Shared/MycelTokens.swift"] = `// ${NOTE}
 // Foundation and CoreGraphics only: the Watch target compiles this file too.
@@ -118,6 +139,16 @@ public enum MycelTokens {
     public struct Pair {
         public let light: UInt32
         public let dark: UInt32
+        /// Used when the system asks for more contrast (Increase Contrast).
+        public let lightHC: UInt32
+        public let darkHC: UInt32
+
+        public init(light: UInt32, dark: UInt32, lightHC: UInt32? = nil, darkHC: UInt32? = nil) {
+            self.light = light
+            self.dark = dark
+            self.lightHC = lightHC ?? light
+            self.darkHC = darkHC ?? dark
+        }
     }
 
     /// An existing token colour at an alpha, for light and dark appearance. Never a new hue.
@@ -126,6 +157,23 @@ public enum MycelTokens {
         public let lightAlpha: Double
         public let dark: UInt32
         public let darkAlpha: Double
+        /// Used when the system asks for more contrast (Increase Contrast).
+        public let lightHC: UInt32
+        public let lightAlphaHC: Double
+        public let darkHC: UInt32
+        public let darkAlphaHC: Double
+
+        public init(light: UInt32, lightAlpha: Double, dark: UInt32, darkAlpha: Double,
+                    lightHC: UInt32? = nil, lightAlphaHC: Double? = nil, darkHC: UInt32? = nil, darkAlphaHC: Double? = nil) {
+            self.light = light
+            self.lightAlpha = lightAlpha
+            self.dark = dark
+            self.darkAlpha = darkAlpha
+            self.lightHC = lightHC ?? light
+            self.lightAlphaHC = lightAlphaHC ?? lightAlpha
+            self.darkHC = darkHC ?? dark
+            self.darkAlphaHC = darkAlphaHC ?? darkAlpha
+        }
     }
 
     /// CSS-style cubic bezier control points (x1, y1, x2, y2).
@@ -151,10 +199,15 @@ public enum MycelTokens {
     }
 
     public enum Family {
-        /// The system UI font (SF Pro).
+        /// Inter, bundled (Inter-Regular, -Medium, -SemiBold, -Bold).
         case ui
-        /// The system monospaced font (SF Mono).
-        case mono
+        /// Inter Display, bundled (InterDisplay-SemiBold, -Bold), for the largest roles.
+        case display
+    }
+
+    /// The system text style a role scales with under Dynamic Type.
+    public enum TextStyle {
+        case largeTitle, title, title2, title3, headline, body, callout, subheadline, footnote, caption, caption2
     }
 
     /// One text style. size and line height in points, tracking in em (multiply by size for points).
@@ -164,6 +217,10 @@ public enum MycelTokens {
         public let weight: Weight
         public let tracking: CGFloat
         public let family: Family
+        /// Scales with this text style (Dynamic Type).
+        public let relativeTo: TextStyle
+        /// Tabular figures and a slashed zero (codes, times).
+        public let numeric: Bool
     }
 
     /// A text role at iPhone and Mac size. \`current\` picks by platform.
@@ -338,9 +395,9 @@ ${singleSizes.map(([k, m]) => `        public static let ${k}: CGFloat = ${m.pho
   out["apps/android/app/src/main/res/values-night/mycel_tokens.xml"] =
     `<?xml version="1.0" encoding="utf-8"?>\n<!-- ${NOTE} -->\n<resources>\n${colors("dark").join("\n")}\n</resources>\n`;
 
-  // Roboto has no 600: semibold and medium are drawn as Medium (500) from sans-serif-medium.
-  const aWeight = (t) => (t.weight === "regular" ? 400 : 500);
-  const aFamily = (t) => (family(t) === "mono" ? "monospace" : t.weight === "regular" ? "sans-serif" : "sans-serif-medium");
+  // Inter is bundled (res/font): every weight is drawn as specified, 600 included.
+  const aWeight = (t) => WEIGHT[t.weight];
+  const aFamily = (t) => (family(t) === "display" ? "inter_display" : "inter");
   const javaInt = (hex, a) => "0x" + alphaByte(a) + hex.slice(1);
   const jLayer = (l) => `new ShadowLayer(${f(l.x)}, ${f(l.y)}, ${f(l.blur)}, ${f(l.spread)}, ${javaInt(l.color, l.alpha)})`;
   out["apps/android/app/src/main/java/com/atullal/mycel/nativeapp/MycelTokens.java"] = `// ${NOTE}
@@ -360,7 +417,7 @@ public final class MycelTokens {
         public final float lineSp;
         public final int weight;
         public final float tracking;
-        /** Typeface family name for Typeface.create. */
+        /** Bundled family: "inter" (res/font/inter.xml) or "inter_display". */
         public final String family;
 
         TypeStyle(float sizeSp, float lineSp, int weight, float tracking, String family) {
@@ -390,7 +447,7 @@ public final class MycelTokens {
         }
     }
 
-    // Type: phone sizes. Roboto has no 600, so semibold is drawn as Medium (500).
+    // Type: phone sizes, Inter at the specified weight. Sizes in sp, so they follow the system font scale.
 ${types.map(([k, t]) => `    /** ${t.use} */\n    public static final TypeStyle TYPE_${upper(k)} = new TypeStyle(${f(t.phone.size)}, ${f(t.phone.line)}, ${aWeight(t)}, ${f(t.tracking)}, "${aFamily(t)}");`).join("\n")}
 
     // Ratios: multipliers of a size.
@@ -401,6 +458,12 @@ ${ratios.map(([k, v]) => `    public static final float ${upper(k)} = ${f(v)};`)
 
     // Shadows. Light and dark layers; pick by the night mode.
 ${shadows.flatMap(([k, s]) => MODES.map((mode) => `    public static final ShadowLayer[] SHADOW_${upper(k)}_${mode.toUpperCase()} = {${shadowLayers(s, mode).map(jLayer).join(", ")}};`)).join("\n")}
+
+    /** Increased-contrast overrides: {colour resource id, light ARGB, dark ARGB}. Apply when UiModeManager.getContrast() is high. */
+    public static final int[][] INCREASED_CONTRAST = {
+${Object.keys(hc).map((k) => `        {R.color.mycel_${snake(k)}, ${javaInt(hcHex(k, "light"), 1)}, ${javaInt(hcHex(k, "dark"), 1)}},`).join("\n")}
+${derivedHC.map(([k, d]) => `        {R.color.mycel_${snake(k)}, ${javaInt(d.light.hcHex, d.light.hcAlpha)}, ${javaInt(d.dark.hcHex, d.dark.hcAlpha)}},`).join("\n")}
+    };
 
     /** Tone names in order. */
     public static final String[] TONE_NAMES = {${tones.map((t) => `"${t}"`).join(", ")}};
@@ -489,6 +552,11 @@ ${tones.map((t) => `        R.color.mycel_tint_${t},`).join("\n")}
     "\n\n/* Derived: an existing colour at an alpha. */\n" +
     derived.map(([k, d]) => `@define-color mycel_${snake(k)} ${gtkAlpha(d[mode])};`).join("\n") + "\n";
   out["apps/linux/mycel-tokens.css"] = defs("light");
+  const hcDefs = (mode) => `/* ${NOTE} */\n/* Increased contrast: load after mycel-tokens${mode === "dark" ? "-dark" : ""}.css. */\n` +
+    Object.keys(hc).map((k) => `@define-color mycel_${snake(k)} ${hcHex(k, mode)};`).join("\n") + "\n" +
+    derivedHC.map(([k, d]) => `@define-color mycel_${snake(k)} ${gtkAlpha({ ...d[mode], alpha: d[mode].hcAlpha })};`).join("\n") + "\n";
+  out["apps/linux/mycel-tokens-hc.css"] = hcDefs("light");
+  out["apps/linux/mycel-tokens-hc-dark.css"] = hcDefs("dark");
   out["apps/linux/mycel-tokens-dark.css"] = defs("dark");
 
   const vars = [
@@ -522,7 +590,7 @@ from typing import NamedTuple
 
 
 class TypeStyle(NamedTuple):
-    """Size and line height in px, CSS weight, tracking in em, family "ui" or "mono"."""
+    """Size and line height in px, CSS weight, tracking in em, family "ui" (Inter) or "display" (Inter Display)."""
 
     size: float
     line: float
@@ -546,9 +614,17 @@ class ShadowLayer(NamedTuple):
 ${pyDict("COLORS_LIGHT", colorNames.map((k) => [snake(k), `"${tokens.colors[k].light.hex}"`]))}
 ${pyDict("COLORS_DARK", colorNames.map((k) => [snake(k), `"${tokens.colors[k].dark.hex}"`]))}
 
+# Increased contrast: overrides applied when GNOME high-contrast is on. GTK CSS: mycel-tokens-hc*.css.
+${pyDict("COLORS_LIGHT_HC", Object.keys(hc).map((k) => [snake(k), `"${hcHex(k, "light")}"`]))}
+${pyDict("COLORS_DARK_HC", Object.keys(hc).map((k) => [snake(k), `"${hcHex(k, "dark")}"`]))}
+
 # Derived colours: (#RRGGBB, alpha) of an existing colour. GTK CSS: @mycel_<name>.
 ${pyDict("DERIVED_LIGHT", derived.map(([k, d]) => [snake(k), `("${d.light.hex}", ${d.light.alpha})`]))}
 ${pyDict("DERIVED_DARK", derived.map(([k, d]) => [snake(k), `("${d.dark.hex}", ${d.dark.alpha})`]))}
+
+# Derived overrides under high contrast.
+${pyDict("DERIVED_LIGHT_HC", derivedHC.map(([k, d]) => [snake(k), `("${d.light.hcHex}", ${d.light.hcAlpha})`]))}
+${pyDict("DERIVED_DARK_HC", derivedHC.map(([k, d]) => [snake(k), `("${d.dark.hcHex}", ${d.dark.hcAlpha})`]))}
 
 # Shadows.
 ${pyDict("SHADOWS_LIGHT", shadows.map(([k, s]) => [k, `(${shadowLayers(s, "light").map(pyLayer).join(", ")},)`]))}
@@ -656,7 +732,7 @@ def initials(name: str) -> str:
   const sizeVars = (form, ind, list) => list.map(([k, m]) => `${ind}--size-${kebab(k)}: ${m[form]}px;`);
   const light = [
     "  color-scheme: light;", "", ...vars("light", "  "), "", ...der("light", "  "), "", ...sh("light", "  "), "",
-    ...Object.entries(tokens.fonts).map(([k, v]) => `  --font-${k}: ${v};`), "",
+    ...items(tokens.fonts).map(([k, v]) => `  --font-${k}: ${v};`), "",
     ...radii.map(([k, v]) => `  --r-${kebab(k)}: ${v}px;`), "",
     ...ratios.map(([k, v]) => `  --${kebab(k)}: ${v};`), "",
     ...spacing.map(([k, v]) => `  --space-${kebab(k)}: ${v}px;`), "",
@@ -699,6 +775,20 @@ ${dark("    ").join("\n")}
 
 :root[data-theme="dark"] {
 ${dark("  ").join("\n")}
+}
+
+@media (prefers-contrast: more) {
+  :root {
+${Object.keys(hc).map((k) => `    --${k}: ${hcHex(k, "light")};`).join("\n")}
+${derivedHC.map(([k, d]) => `    --${k}: ${cssAlpha({ ...d.light, alpha: d.light.hcAlpha })};`).join("\n")}
+  }
+}
+
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+${Object.keys(hc).map((k) => `    --${k}: ${hcHex(k, "dark")};`).join("\n")}
+${derivedHC.map(([k, d]) => `    --${k}: ${cssAlpha({ ...d.dark, alpha: d.dark.hcAlpha })};`).join("\n")}
+  }
 }
 `;
 }

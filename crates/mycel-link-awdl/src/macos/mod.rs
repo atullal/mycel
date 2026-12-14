@@ -711,12 +711,13 @@ impl Shared {
                 best.insert(peer, f.clone());
             }
         }
-        let name_of = |st: &State, peer: &SignPk| {
-            st.services.values().find(|s| s.advert.key == *peer).and_then(|s| s.advert.name.clone())
+        let advertised = |st: &State, peer: &SignPk| {
+            st.services.values().find(|s| s.advert.key == *peer).map(|s| s.advert.name.clone())
         };
-        // keep the last name we knew if its advertisement is gone for now
+        // the advertised name (none if it hides it); the last one we knew
+        // only while its advertisement is gone for now
         let now_up: HashMap<SignPk, Option<String>> =
-            best.keys().map(|p| (*p, name_of(&st, p).or_else(|| st.reported.get(p).cloned().flatten()))).collect();
+            best.keys().map(|p| (*p, wire::reported_name(advertised(&st, p), st.reported.get(p)))).collect();
         *self.routes.write() = best;
         for (peer, name) in &now_up {
             // new, or its name became known (an inbound-only peer we then browsed)

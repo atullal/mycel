@@ -2,22 +2,39 @@ import SwiftUI
 
 // Components shared by the settings, connection and nearby screens.
 
-/// A one-of-several choice inside a Card (Paper: Appearance, Connection settings).
+/// A one-of-several choice inside a Card (Paper: Connection settings).
 struct ChoiceRow: View {
-    let title: String
-    var detail: String? = nil
+    let title: Text
+    var detail: Text? = nil
     let selected: Bool
     var showsDivider = true
     let action: () -> Void
+
+    init(title: LocalizedStringKey, detail: LocalizedStringKey? = nil, selected: Bool, showsDivider: Bool = true,
+         action: @escaping () -> Void) {
+        self.title = Text(title)
+        self.detail = detail.map { Text($0) }
+        self.selected = selected
+        self.showsDivider = showsDivider
+        self.action = action
+    }
+    init(verbatim title: String, detail: String? = nil, selected: Bool, showsDivider: Bool = true,
+         action: @escaping () -> Void) {
+        self.title = Text(verbatim: title)
+        self.detail = detail.map { Text(verbatim: $0) }
+        self.selected = selected
+        self.showsDivider = showsDivider
+        self.action = action
+    }
 
     var body: some View {
         Button(action: action) {
             VStack(spacing: 0) {
                 HStack(spacing: Theme.Space.m) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(title).font(Theme.bodyStrong).foregroundStyle(Theme.ink)
+                        title.mycelType(Theme.Typo.name).foregroundStyle(Theme.ink)
                         if let detail {
-                            Text(detail).font(Theme.meta).foregroundStyle(Theme.ink2)
+                            detail.mycelType(Theme.Typo.meta).foregroundStyle(Theme.ink2)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -25,6 +42,7 @@ struct ChoiceRow: View {
                     ChoiceMark(selected: selected)
                 }
                 .padding(.horizontal, Theme.Space.m).padding(.vertical, 11)
+                .frame(minHeight: Theme.Size.hitTarget)
                 .contentShape(Rectangle())
                 if showsDivider {
                     Rectangle().fill(Theme.lineSoft).frame(height: 1).padding(.leading, Theme.Space.m)
@@ -40,15 +58,16 @@ struct ChoiceRow: View {
 /// The filled check or empty circle at the end of a ChoiceRow.
 struct ChoiceMark: View {
     let selected: Bool
+    @ScaledMetric(relativeTo: .body) private var side: CGFloat = 20
     var body: some View {
         ZStack {
             Circle().fill(selected ? Theme.accent : Theme.field)
             Circle().strokeBorder(selected ? Theme.accent : Theme.line, lineWidth: 1)
             if selected {
-                Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.onAccent)
+                Image(systemName: "checkmark").font(.system(size: side * 0.5, weight: .bold)).foregroundStyle(Theme.onAccent)
             }
         }
-        .frame(width: 20, height: 20)
+        .frame(width: side, height: side)
         .accessibilityHidden(true)
     }
 }
@@ -56,14 +75,31 @@ struct ChoiceMark: View {
 /// A row in a Card that opens another screen when used as a NavigationLink or Button label.
 struct LinkRow: View {
     var icon: String? = nil
-    let title: String
-    var detail: String? = nil
+    let title: Text
+    var detail: Text? = nil
     var value: String? = nil
     var showsDivider = true
+
+    init(icon: String? = nil, title: LocalizedStringKey, detail: LocalizedStringKey? = nil, value: String? = nil,
+         showsDivider: Bool = true) {
+        self.icon = icon
+        self.title = Text(title)
+        self.detail = detail.map { Text($0) }
+        self.value = value
+        self.showsDivider = showsDivider
+    }
+    init(icon: String? = nil, verbatim title: String, detail: String? = nil, value: String? = nil, showsDivider: Bool = true) {
+        self.icon = icon
+        self.title = Text(verbatim: title)
+        self.detail = detail.map { Text(verbatim: $0) }
+        self.value = value
+        self.showsDivider = showsDivider
+    }
+
     var body: some View {
-        CardRow(icon: icon, title: title, detail: detail, showsDivider: showsDivider) {
+        CardRow(icon: icon, titleText: title, detailText: detail, showsDivider: showsDivider) {
             HStack(spacing: Theme.Space.s) {
-                if let value { Text(value).font(Theme.meta).foregroundStyle(Theme.ink2) }
+                if let value { Text(value).mycelType(Theme.Typo.meta).foregroundStyle(Theme.ink2) }
                 Disclosure()
             }
         }
@@ -71,35 +107,45 @@ struct LinkRow: View {
     }
 }
 
-/// An action row (DESIGN.md §7.11): icon tile, label in accent, optional detail line, no
+/// An action row (DESIGN.md §7.11): a glyph, label in accent, optional detail line, no
 /// chevron and no trailing control. It does something in place ("Restart Mycel").
 struct ActionRow: View {
     let icon: String
-    let title: String
-    var detail: String? = nil
+    let title: Text
+    var detail: Text? = nil
     var showsDivider = true
     let action: () -> Void
+
+    init(icon: String, title: LocalizedStringKey, detail: LocalizedStringKey? = nil, showsDivider: Bool = true,
+         action: @escaping () -> Void) {
+        self.icon = icon
+        self.title = Text(title)
+        self.detail = detail.map { Text($0) }
+        self.showsDivider = showsDivider
+        self.action = action
+    }
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: Theme.Space.m) {
-                SettingsIconTile(symbol: icon)
+                SettingsIcon(symbol: icon)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).mycelType(Theme.Typo.body).foregroundStyle(Theme.accent)
+                    title.mycelType(Theme.Typo.body).foregroundStyle(Theme.accent)
                     if let detail {
-                        Text(detail).mycelType(Theme.Typo.meta).foregroundStyle(Theme.ink2)
+                        detail.mycelType(Theme.Typo.meta).foregroundStyle(Theme.ink2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, Theme.Space.l)
-            .padding(.vertical, detail == nil ? 0 : 10)
+            .padding(.vertical, detail == nil ? Theme.Space.xs : 10)
             .frame(minHeight: Theme.Size.settingsRow)
             .contentShape(Rectangle())
             .overlay(alignment: .bottom) {
                 if showsDivider {
                     Rectangle().fill(Theme.lineSoft).frame(height: 1)
-                        .padding(.leading, Theme.Space.l + SettingsIconTile.size + Theme.Space.m)
+                        .padding(.leading, Theme.Space.l + SettingsIcon.size + Theme.Space.m)
                 }
             }
         }
@@ -112,14 +158,34 @@ struct ActionRow: View {
 /// A label and a plain value in a Card (Paper: Network details, Available paths).
 struct ValueRow: View {
     var icon: String? = nil
-    let title: String
+    let title: Text
     let value: String
     var detail: String? = nil
     var valueTint: Color = Theme.ink2
     var showsDivider = true
+
+    init(icon: String? = nil, title: LocalizedStringKey, value: String, detail: String? = nil,
+         valueTint: Color = Theme.ink2, showsDivider: Bool = true) {
+        self.icon = icon
+        self.title = Text(title)
+        self.value = value
+        self.detail = detail
+        self.valueTint = valueTint
+        self.showsDivider = showsDivider
+    }
+    init(icon: String? = nil, verbatim title: String, value: String, detail: String? = nil,
+         valueTint: Color = Theme.ink2, showsDivider: Bool = true) {
+        self.icon = icon
+        self.title = Text(verbatim: title)
+        self.value = value
+        self.detail = detail
+        self.valueTint = valueTint
+        self.showsDivider = showsDivider
+    }
+
     var body: some View {
-        CardRow(icon: icon, title: title, detail: detail, showsDivider: showsDivider) {
-            Text(value).font(Theme.meta).foregroundStyle(valueTint).multilineTextAlignment(.trailing)
+        CardRow(icon: icon, titleText: title, detailText: detail.map { Text(verbatim: $0) }, showsDivider: showsDivider) {
+            Text(value).mycelType(Theme.Typo.meta).foregroundStyle(valueTint).multilineTextAlignment(.trailing)
         }
         .accessibilityElement(children: .combine)
     }
@@ -129,18 +195,33 @@ struct ValueRow: View {
 /// (Paper: "Notifications are allowed", "Using local connections").
 struct SettingsHeading: View {
     let icon: String
-    let title: String
-    var message: String? = nil
+    let title: Text
+    var message: Text? = nil
     var tint: Color = Theme.accent
+    @ScaledMetric(relativeTo: .title3) private var glyph: CGFloat = 16
+
+    init(icon: String, title: LocalizedStringKey, message: LocalizedStringKey? = nil, tint: Color = Theme.accent) {
+        self.icon = icon
+        self.title = Text(title)
+        self.message = message.map { Text($0) }
+        self.tint = tint
+    }
+    init(icon: String, titleText: Text, messageText: Text? = nil, tint: Color = Theme.accent) {
+        self.icon = icon
+        self.title = titleText
+        self.message = messageText
+        self.tint = tint
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
             HStack(spacing: Theme.Space.m) {
-                Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundStyle(tint)
-                    .frame(width: 22)
-                Text(title).font(Theme.display(22)).foregroundStyle(Theme.ink)
+                Image(systemName: icon).font(.system(size: glyph, weight: .semibold)).foregroundStyle(tint)
+                    .frame(minWidth: 22)
+                title.mycelType(Theme.Typo.emptyTitle).foregroundStyle(Theme.ink)
             }
             if let message {
-                Text(message).font(Theme.body).foregroundStyle(Theme.ink2)
+                message.mycelType(Theme.Typo.body).foregroundStyle(Theme.ink2)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -150,31 +231,39 @@ struct SettingsHeading: View {
 
 /// One sentence under a screen title explaining what the screen shows.
 struct PageIntro: View {
-    let text: String
+    let text: Text
+    init(_ text: LocalizedStringKey) { self.text = Text(text) }
+    init(text: Text) { self.text = text }
     var body: some View {
-        Text(text).font(Theme.body).foregroundStyle(Theme.ink2).fixedSize(horizontal: false, vertical: true)
+        text.mycelType(Theme.Typo.body).foregroundStyle(Theme.ink2).fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, Theme.Space.xs)
     }
 }
 
 /// A centred loader for a screen that is still reading from Mycel.
 struct PageLoader: View {
-    var label = "Loading"
+    var label: String = String(localized: "Loading")
     var body: some View {
         HStack { Spacer(); MycelLoader(label: label); Spacer() }.padding(.top, Theme.Space.xxl)
     }
 }
 
 extension View {
-    /// Navigation title for a settings screen: inline on iPhone so the content leads.
-    func settingsTitle(_ title: String) -> some View {
+    /// Navigation title for a settings screen: inline everywhere in a stack, so titles
+    /// never jump between large and inline. The system bar keeps its material and its
+    /// soft scroll edge (hig-audit, iPhone › Settings).
+    func settingsTitle(_ title: LocalizedStringKey) -> some View {
         #if os(iOS)
-        // A solid bar, so scrolled rows never run under the title (no glass on our content).
         return navigationTitle(title).navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Theme.ground, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
         #else
         return navigationTitle(title)
+        #endif
+    }
+    func settingsTitle(verbatim title: String) -> some View {
+        #if os(iOS)
+        return navigationTitle(Text(verbatim: title)).navigationBarTitleDisplayMode(.inline)
+        #else
+        return navigationTitle(Text(verbatim: title))
         #endif
     }
 }

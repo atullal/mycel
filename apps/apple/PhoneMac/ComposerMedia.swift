@@ -344,7 +344,7 @@ struct AttachmentReview: View {
                         .frame(width: 36, height: 36)
                         .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: Theme.Radius.field, style: .continuous))
                 }
-                Text(file.lastPathComponent).font(Theme.bodyStrong).foregroundStyle(Theme.ink)
+                Text(file.lastPathComponent).font(Theme.name).foregroundStyle(Theme.ink)
                     .lineLimit(1).truncationMode(.middle)
                 Spacer()
                 if let size { Text(ByteFormat.string(size)).font(Theme.meta).foregroundStyle(Theme.ink2) }
@@ -360,7 +360,7 @@ struct AttachmentReview: View {
             if isPhoto {
                 Toggle(isOn: $stripDetails) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Remove location and camera details").font(Theme.bodyStrong).foregroundStyle(Theme.ink)
+                        Text("Remove location and camera details").font(Theme.name).foregroundStyle(Theme.ink)
                         Text(stripDetails ? "Sends a clean copy of the picture." : "The original may include where it was taken.")
                             .font(Theme.meta).foregroundStyle(Theme.ink2)
                     }
@@ -400,7 +400,7 @@ struct AttachmentReview: View {
         Button(action: choose) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(Theme.bodyStrong).foregroundStyle(Theme.ink)
+                    Text(title).font(Theme.name).foregroundStyle(Theme.ink)
                     Text(detail).font(Theme.meta).foregroundStyle(Theme.ink2)
                 }
                 Spacer()

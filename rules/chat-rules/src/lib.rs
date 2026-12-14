@@ -6,7 +6,9 @@
 //!   Writer (or above);
 //! - bodies are at most 16 KiB; reactions are 1..=32 bytes; profile names at most 64 bytes;
 //!   titles at most 256 bytes; at most 10 attachments, each with name and MIME type at most
-//!   256 bytes.
+//!   256 bytes;
+//! - a profile photo is `image/jpeg`, at most 256 KiB, with name and MIME type at most 256
+//!   bytes.
 //!
 //! Author-only edit/delete is *not* checked here: the deterministic chat reducer
 //! (`mycel_kit_chat::reduce`) enforces it over the causally ordered feed, so the validator
@@ -14,10 +16,10 @@
 #![no_std]
 
 use mycel_rules_abi::chat::{
-    ChatOp, MAX_ATTACHMENT_FIELD, MAX_ATTACHMENTS, MAX_BODY, MAX_EMOJI, MAX_NAME, MAX_TITLE,
+    ChatOp, MAX_ATTACHMENT_FIELD, MAX_ATTACHMENTS, MAX_BODY, MAX_EMOJI, MAX_NAME, MAX_PHOTO, MAX_TITLE, PHOTO_MIME,
     codes::{
-        BAD_ATTACHMENT, BAD_EMOJI, BODY_TOO_LONG, MALFORMED_PAYLOAD, NAME_TOO_LONG, NOT_ADMIN, NOT_READER, NOT_WRITER,
-        WRONG_STREAM,
+        BAD_ATTACHMENT, BAD_EMOJI, BAD_PHOTO, BODY_TOO_LONG, MALFORMED_PAYLOAD, NAME_TOO_LONG, NOT_ADMIN, NOT_READER,
+        NOT_WRITER, WRONG_STREAM,
     },
 };
 use mycel_rules_guest::{RuleInput, StreamKind, Verdict, abi};
@@ -59,5 +61,13 @@ fn check(input: &RuleInput) -> Result<(), u32> {
         ChatOp::Receipt { up_to: _ } => Ok(()),
         ChatOp::Profile { name } => require(name.len() <= MAX_NAME, NAME_TOO_LONG),
         ChatOp::Meta { title, direct: _ } => require(title.is_none_or(|t| t.len() <= MAX_TITLE), NAME_TOO_LONG),
+        ChatOp::Photo { photo: None } => Ok(()),
+        ChatOp::Photo { photo: Some(p) } => require(
+            p.mime == PHOTO_MIME
+                && p.size <= MAX_PHOTO
+                && p.name.len() <= MAX_ATTACHMENT_FIELD
+                && p.mime.len() <= MAX_ATTACHMENT_FIELD,
+            BAD_PHOTO,
+        ),
     }
 }

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Calls (SCREENS.md section 7), call notifications (section 10) and the video call. -->
+<resources>
+    <string name="call_audio">Audio call</string>
+    <string name="call_video">Video call</string>
+    <string name="call_with_nearby">%1$s · Nearby</string>
+    <string name="call_ringing">Ringing…</string>
+    <string name="call_connecting">Connecting…</string>
+    <string name="call_group_in_progress">Group call in progress</string>
+    <string name="call_incoming">Incoming call</string>
+    <string name="call_ongoing">Ongoing call</string>
+    <string name="call_missed">Missed call</string>
+    <string name="call_ended">Call ended</string>
+    <string name="call_no_answer">No answer</string>
+    <string name="call_declined">Declined</string>
+    <string name="call_camera_off">Camera off</string>
+    <string name="call_video_paused">Video paused</string>
+    <string name="call_group">Group call</string>
+
+    <string name="call_accept">Accept</string>
+    <string name="call_answer">Answer</string>
+    <string name="call_decline">Decline</string>
+    <string name="call_join">Join</string>
+    <string name="call_message">Message</string>
+    <string name="call_accept_with_video">Accept with video</string>
+    <string name="call_mute">Mute</string>
+    <string name="call_speaker">Speaker</string>
+    <string name="call_video_button">Video</string>
+    <string name="call_camera">Camera</string>
+    <string name="call_flip">Flip</string>
+    <string name="call_end">End</string>
+    <string name="call_hang_up">Hang up</string>
+    <string name="call_back">Call back</string>
+    <string name="call_back_to_chat">Back to the chat</string>
+    <string name="call_minimise">Minimise</string>
+    <string name="call_close">Close</string>
+    <string name="call_state_on">On</string>
+    <string name="call_state_off">Off</string>
+
+    <string name="call_route_title">Call audio</string>
+    <string name="call_route_phone">Phone</string>
+    <string name="call_route_speaker">Speaker</string>
+    <string name="call_route_headphones">Headphones</string>
+    <string name="call_route_bluetooth">Bluetooth</string>
+
+    <string name="call_pane_incoming">Incoming call from %1$s</string>
+    <string name="call_pane">Call with %1$s</string>
+    <string name="call_self_view">Your camera</string>
+    <string name="call_move_top">Move to the top</string>
+    <string name="call_move_bottom">Move to the bottom</string>
+    <string name="call_move_side">Move to the other side</string>
+    <string name="call_show_controls">Show call controls</string>
+
+    <string name="call_fullscreen_denied">Calls can’t show on the lock screen</string>
+    <string name="call_failed">Mycel couldn’t start the call.</string>
+</resources>

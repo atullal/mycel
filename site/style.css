@@ -153,9 +153,8 @@ a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; 
   text-align: center;
 }
 .pearl { width: var(--mark-size); height: var(--mark-size); }
-/* The opening's mark is a short video (design/brand/mark-3d), drawn at
-   the mark size from a 480 px render, so it stays sharp at 2x and 3x. */
-video.pearl { object-fit: contain; background: transparent; }
+.hero-mark { background: url("assets/mark/mycel-grow-end.webp") center / contain no-repeat; }
+.hero-mark video { display: none; width: 100%; height: 100%; }
 .hero h1 {
   max-width: 900px;
   text-wrap: wrap;
@@ -173,13 +172,22 @@ video.pearl { object-fit: contain; background: transparent; }
   line-height: 30px;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .hero h1, .hero .lede {
+  .js .hero-mark:not(.is-still) video { display: block; }
+  .hero h1, .hero .lede, .hero .actions, .hero .fine, .hero-art-frame {
     animation: hero-text-enter var(--dur-enter) var(--ease-enter) backwards;
   }
-  .hero .lede { animation-delay: var(--stagger); }
+  .hero h1 { --intro-rise: 16px; }
+  .hero .lede { --intro-rise: 12px; animation-delay: var(--stagger); }
+  .hero .actions, .hero .fine { --intro-rise: 8px; animation-delay: calc(var(--stagger) * 1.75); }
+  .hero-art-frame { --intro-rise: 10px; animation-delay: calc(var(--stagger) * 2.25); }
+
+  :is(.button, .pill-download, .file-button, .route-controls button) {
+    transition: background-color var(--dur-swap) var(--ease-move), scale var(--dur-swap) var(--ease-enter);
+  }
+  :is(.button, .pill-download, .file-button, .route-controls button):active:not(:focus-visible) { scale: 0.97; }
 }
 @keyframes hero-text-enter {
-  from { opacity: 0.38; transform: translateY(8px); }
+  from { opacity: 0.3; transform: translateY(var(--intro-rise)); }
   to { opacity: 1; transform: translateY(0); }
 }
 .actions {

@@ -306,6 +306,7 @@ trailing bytes, and an op is only valid on a Feed stream.
 | `Receipt` | Reader or above | none |
 | `Profile` | Writer or above | name at most 64 bytes |
 | `Meta` | Admin | title at most 256 bytes |
+| `Photo` | Writer or above | none to remove; else MIME type exactly `image/jpeg`, size at most 256 KiB, name and MIME type at most 256 bytes each |
 
 The reject codes are in `mycel_rules_abi::chat::codes`:
 
@@ -320,6 +321,18 @@ The reject codes are in `mycel_rules_abi::chat::codes`:
 | 7 | `NOT_ADMIN` | The op needs the Admin role. |
 | 8 | `NAME_TOO_LONG` | The profile name or the title is too long. |
 | 9 | `BAD_ATTACHMENT` | Too many attachments, or an attachment name or MIME type is too long. |
+| 10 | `BAD_PHOTO` | A profile photo that is not `image/jpeg`, is over 256 KiB, or has a name or MIME type over 256 bytes. |
+
+`Photo` (variant 7) is the newest op. A bundle built before it, such as the
+published beta's, rejects it as `MALFORMED_PAYLOAD`, so a peer on an older
+build never shows photos. It loses nothing else: a rejected entry is still a
+valid envelope, stored and counted in sync inventories, so it is never asked
+for again, and a later entry that lists it as a dependency is ordered by the
+dependencies the peer does have. The test
+`a_peer_on_older_rules_keeps_receiving_messages_after_a_photo` in
+`mycel-node` runs the beta's bundle (`crates/mycel-rules/fixtures/chat_rules_beta.wasm`)
+against a peer posting photos. Adding an op changes the bundle and its hash,
+not the ABI, so the ABI version stays 2.
 
 Author-only edit and delete is not a validator rule. The deterministic chat
 reducer, `mycel_kit_chat::reduce`, enforces it over the causally ordered feed,

@@ -463,8 +463,31 @@ mod tests {
         let link = air.link(keys.sign_pk(), name);
         let mut opts = NodeOptions::new(NetMode::Local, name);
         opts.ip = false;
+        opts.show_name_nearby = true;
         opts.links = vec![link.clone() as Arc<dyn Link>];
         (Node::spawn(keys, opts).await.unwrap(), link)
+    }
+
+    /// A name changed or hidden after linking reaches the linked peer at
+    /// once (a fresh hello on the channel), and the old one isn't kept.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_changed_or_hidden_name_reaches_linked_peers() {
+        let air = Air::new();
+        let (alice, _) = node(&air, "alice").await;
+        let (bob, _) = node(&air, "bob").await;
+        let name = |n: &Node, of: &Node| n.peers().get(&of.id()).and_then(|p| p.name.clone());
+        eventually("alice knows bob's name", || name(&alice, &bob).as_deref() == Some("bob")).await;
+        bob.set_name("Robert");
+        eventually("alice sees the new name", || name(&alice, &bob).as_deref() == Some("Robert")).await;
+        bob.set_show_name_nearby(false);
+        eventually("alice forgets the name", || name(&alice, &bob).is_none()).await;
+        assert!(alice.peers()[&bob.id()].links.contains(&PathKind::Bluetooth), "still linked");
+        assert_eq!(air.channels(), 1, "on the same channel");
+        bob.set_show_name_nearby(true);
+        eventually("shown again", || name(&alice, &bob).as_deref() == Some("Robert")).await;
+        for n in [alice, bob] {
+            n.shutdown().await.unwrap();
+        }
     }
 
     /// Real QUIC between two nodes over the BLE link stack (framing, state

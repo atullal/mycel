@@ -5,6 +5,8 @@ struct Profile: Decodable {
     let name: String
     let compactCode: String
     let contactCodeFull: String
+    /// Your profile photo (`set_photo`); its `localPath` is always set.
+    var photo: ChatMessage.Attachment? = nil
     var inviteURL: URL? { InviteLink.shareURL(code: contactCodeFull) }
 }
 
@@ -12,6 +14,8 @@ struct Friend: Decodable, Identifiable {
     let id: String
     let name: String
     let awaitingKeys: Bool
+    /// Their profile photo, if they shared one.
+    var photo: ChatMessage.Attachment? = nil
 }
 
 struct Chat: Decodable, Identifiable {
@@ -21,6 +25,8 @@ struct Chat: Decodable, Identifiable {
         let name: String
         let role: String
         let isMe: Bool
+        /// Their profile photo: none for keepers, your own when `isMe`.
+        var photo: ChatMessage.Attachment? = nil
     }
     let members: [Member]
     let threadKey: String?

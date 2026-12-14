@@ -17,7 +17,7 @@ struct DetailsQuickAction: View {
                     .foregroundStyle(on ? Theme.onAccent : Theme.accent)
                     .frame(width: 42, height: 42)
                     .background(on ? Theme.accent : Theme.accentSoft, in: Circle())
-                Text(title).font(Theme.caption).foregroundStyle(Theme.ink).lineLimit(1)
+                Text(title).mycelType(Theme.Typo.bubbleMeta.weight(.medium)).foregroundStyle(Theme.ink).lineLimit(1)
             }
             .frame(minWidth: 56)
             .opacity(enabled ? 1 : 0.45)
@@ -53,7 +53,7 @@ struct MemberRow<Trailing: View>: View {
             HStack(spacing: Theme.Space.m) {
                 PersonAvatar(id: key, name: avatarName ?? name, size: size)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(name).font(Theme.bodyStrong).foregroundStyle(Theme.ink).lineLimit(1)
+                    Text(name).font(Theme.name).foregroundStyle(Theme.ink).lineLimit(1)
                     if let detail { Text(detail).font(Theme.meta).foregroundStyle(Theme.ink2).lineLimit(1) }
                 }
                 Spacer(minLength: Theme.Space.s)
@@ -114,10 +114,10 @@ struct DetailsDialog<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.l) {
             HStack(alignment: .firstTextBaseline) {
-                Text(title).font(Theme.display(20)).foregroundStyle(Theme.ink)
+                Text(title).mycelType(Theme.Typo.emptyTitle).foregroundStyle(Theme.ink)
                 Spacer()
                 Button { dismiss() } label: { Image(systemName: "xmark") }
-                    .buttonStyle(IconButtonStyle())
+                    .buttonStyle(QuietIconButtonStyle())
                     .keyboardShortcut(.cancelAction)
                     .accessibilityLabel("Close")
             }
@@ -154,11 +154,11 @@ struct DetailsPageHeader: View {
                         .buttonStyle(HeaderIconButtonStyle())
                         .padding(.leading, -Theme.Space.s)
                 }
-                Text(title).font(Theme.display(18)).foregroundStyle(Theme.ink).lineLimit(1)
+                Text(title).mycelType(Theme.Typo.emptyTitle).foregroundStyle(Theme.ink).lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: Theme.Space.s)
                 if let done {
-                    Button("Done", action: done).font(Theme.bodyStrong).foregroundStyle(Theme.accent).buttonStyle(.plain)
+                    Button("Done", action: done).font(Theme.name).foregroundStyle(Theme.accent).buttonStyle(.plain)
                 }
                 if let close {
                     Button(action: close) { Label("Close details", systemImage: "xmark") }

@@ -97,7 +97,19 @@ actor Engine {
         let data = try JSONSerialization.data(withJSONObject: args)
         let input = String(decoding: data, as: UTF8.self)
         switch command {
-        case "send_message", "fetch_attachment", "start_call", "accept_call", "preview_invite", "set_camera", "export_backup", "restore_backup", "import_legacy_profile", "link_confirm", "link_revoke", "link_retry", "direct_share_offer", "direct_share_confirm", "direct_share_retry", "set_default_keeper":
+        case "send_message", "send_text_once", "fetch_attachment", "direct_share_offer", "direct_share_confirm", "direct_share_retry":
+            // Something the person started: let it finish if they leave the app.
+            let work = await BackgroundWork.begin("Mycel " + command)
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try Self.decode(mycel_native_call(handle.pointer, command, input), as: T.self) }
+            }.value
+            await work.end()
+            let value = try result.get()
+            if command == "send_message" || command == "send_text_once", let id = args["id"] as? String {
+                Task { @MainActor in await CommunicationIntents.didSend(to: id) }
+            }
+            return value
+        case "start_call", "accept_call", "preview_invite", "set_camera", "set_photo", "export_backup", "restore_backup", "import_legacy_profile", "link_confirm", "link_revoke", "link_retry", "set_default_keeper":
             return try await Task.detached(priority: .userInitiated) {
                 try Self.decode(mycel_native_call(handle.pointer, command, input), as: T.self)
             }.value

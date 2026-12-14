@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="someone_nearby">Someone nearby</string>
+    <string name="not_in_contacts">not in contacts</string>
+    <string name="someone_nearby_note">Swap codes in person to add each other and start a chat.</string>
+    <string name="swap_codes">Swap codes</string>
+    <string name="request_pill">Request</string>
+    <string name="request_a11y">message request</string>
+    <plurals name="unread_messages">
+        <item quantity="one">%1$d unread message</item>
+        <item quantity="other">%1$d unread messages</item>
+    </plurals>
+    <string name="muted">muted</string>
+    <string name="pinned">pinned</string>
+    <string name="draft_label">Draft:</string>
+</resources>

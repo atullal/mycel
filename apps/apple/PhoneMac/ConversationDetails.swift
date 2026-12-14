@@ -299,7 +299,7 @@ struct ConversationDetails: View {
     private var peopleCard: some View {
         let shown = Array(people.prefix(5))
         let more = people.count > shown.count
-        return Card(title: peopleCount) {
+        return Card(verbatimTitle: peopleCount) {
             if canManage && !candidates.isEmpty {
                 Button { sheet = .addPeople } label: { LinkRow(icon: "plus", title: "Add people") }.buttonStyle(.plain)
             }
@@ -435,11 +435,11 @@ struct ConversationDetails: View {
                      footer: isAdmin ? "A delivery device stores messages for the chat but can’t read them."
                                      : "Only admins of this chat can change its delivery devices.") {
                     if devices.isEmpty {
-                        CardRow(icon: "moon.zzz", iconTint: Theme.ink3, title: "No delivery device",
+                        CardRow(icon: "moon.zzz", title: "No delivery device",
                                 detail: "Messages wait until the person they’re for is online.", showsDivider: isAdmin)
                     }
                     ForEach(devices) { device in
-                        CardRow(icon: "desktopcomputer", title: device.name, detail: "Keeps new messages while people are offline",
+                        CardRow(icon: "desktopcomputer", titleText: Text(verbatim: device.name), detailText: Text("Keeps new messages while people are offline"),
                                 showsDivider: isAdmin || device.id != devices.last?.id) {
                             if isAdmin {
                                 Button("Remove") { confirm = .removeDevice(device) }
@@ -632,7 +632,7 @@ private struct AddDeviceSheet: View {
                 ScrollView {
                     VStack(spacing: 0) {
                         ForEach(candidates) { friend in
-                            ChoiceRow(title: friend.name, selected: choice == friend.id,
+                            ChoiceRow(verbatim: friend.name, selected: choice == friend.id,
                                       showsDivider: friend.id != candidates.last?.id) { choice = friend.id }
                         }
                     }

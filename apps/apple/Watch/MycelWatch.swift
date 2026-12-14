@@ -1,5 +1,6 @@
 import SwiftUI
 import WatchConnectivity
+import WatchKit
 import Darwin
 
 @MainActor
@@ -112,6 +113,7 @@ private final class WatchInbox: NSObject, ObservableObject, WCSessionDelegate {
             try save { $0.acknowledge(result) }
             attempted[token] = nil
             if state.replies.contains(where: { $0.id == token && $0.state == .accepted }) {
+                WKInterfaceDevice.current().play(.success)
                 for transfer in WCSession.default.outstandingUserInfoTransfers
                     where transfer.userInfo["requestId"] as? String == token { transfer.cancel() }
             }
@@ -158,37 +160,102 @@ private final class WatchInbox: NSObject, ObservableObject, WCSessionDelegate {
 @main
 struct MycelWatchApp: App {
     @StateObject private var inbox = WatchInbox()
+    // Mirrored alerts get Reply and Mark as Read on the wrist.
+    init() { WatchAlerts.shared.start() }
     var body: some Scene {
         WindowGroup {
             NavigationStack {
                 List {
                     if inbox.state.chats.isEmpty {
-                        Text(inbox.error ?? (inbox.reachable ? "No chats yet" : "Open Mycel on your iPhone."))
+                        Text(inbox.error ?? (inbox.reachable ? String(localized: "No chats yet") : String(localized: "Open Mycel on your iPhone.")))
+                            .watchType(.preview).foregroundStyle(WatchTheme.ink2)
                     }
                     if inbox.state.replies.contains(where: { $0.profile != inbox.state.profile && $0.state == .failed }) {
-                        NavigationLink("Replies from a previous profile") {
+                        NavigationLink {
                             List(inbox.state.replies.filter { $0.profile != inbox.state.profile && $0.state == .failed }) { row in
-                                Text("Failed · iPhone profile changed")
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(row.body).watchType(.body).lineLimit(2)
+                                    Text("Not sent · Your iPhone profile changed").watchType(.meta).foregroundStyle(WatchTheme.ink2)
+                                }
                                 Button("Dismiss") { inbox.dismissFailure(row.id) }
                             }
+                        } label: {
+                            Text("Replies from a previous profile").watchType(.preview)
                         }
                     }
                     ForEach(inbox.state.chats) { chat in
                         NavigationLink {
                             WatchConversation(chat: chat, inbox: inbox)
                         } label: {
-                            HStack(spacing: 7) {
-                                Portrait(key: chat.portraitKey ?? chat.id, size: 30)
-                                VStack(alignment: .leading) {
-                                Text(chat.title).font(.headline)
-                                if !chat.preview.isEmpty { Text(chat.preview).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-                                }
-                            }
+                            WatchChatRow(chat: chat)
                         }
+                        .listRowBackground(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(WatchTheme.platter))
                     }
-                }.navigationTitle("Chats").refreshable { await inbox.refresh() }
-            }.tint(.primary)
+                }
+                .navigationTitle("Chats")
+                .refreshable { await inbox.refresh() }
+            }
         }
+    }
+}
+
+/// A chat in the list: avatar 28, the name and time on line 1, the preview and the
+/// unread badge on line 2. Unread shows as the badge plus a bold, white time.
+private struct WatchChatRow: View {
+    let chat: WatchChat
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ToneAvatar(key: chat.portraitKey ?? chat.id, name: chat.title, size: 28)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(chat.title).watchType(.name).foregroundStyle(WatchTheme.ink).lineLimit(1)
+                    Spacer(minLength: 2)
+                    if let date = chat.lastDate {
+                        Text(Self.timestamp(date))
+                            .watchType(chat.unread > 0 ? .sender : .meta).monospacedDigit()
+                            .foregroundStyle(chat.unread > 0 ? WatchTheme.ink : WatchTheme.ink2)
+                            .lineLimit(1).fixedSize()
+                    }
+                }
+                HStack(spacing: 4) {
+                    if !chat.preview.isEmpty {
+                        Text(chat.preview).watchType(.preview)
+                            .foregroundStyle(chat.unread > 0 ? WatchTheme.ink2Strong : WatchTheme.ink2).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    if chat.unread > 0 {
+                        Text(chat.unread > 99 ? "99+" : "\(chat.unread)").watchType(.badge)
+                            .foregroundStyle(WatchTheme.badgeInk)
+                            .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18)
+                            .background(WatchTheme.badge, in: Capsule())
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(chat.title))
+        .accessibilityValue(Text(accessibilityValue))
+    }
+
+    private var accessibilityValue: String {
+        var parts: [String] = []
+        if chat.unread > 0 { parts.append(String(localized: "\(chat.unread) unread")) }
+        if !chat.preview.isEmpty { parts.append(chat.preview) }
+        if let date = chat.lastDate { parts.append(Self.timestamp(date)) }
+        return parts.joined(separator: ", ")
+    }
+
+    /// Time today, "Yesterday", the weekday this week, otherwise a short date.
+    static func timestamp(_ date: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return date.formatted(date: .omitted, time: .shortened) }
+        if calendar.isDateInYesterday(date) { return String(localized: "Yesterday") }
+        if let days = calendar.dateComponents([.day], from: date, to: .now).day, days < 7 {
+            return date.formatted(.dateTime.weekday(.abbreviated))
+        }
+        return date.formatted(.dateTime.day().month(.abbreviated))
     }
 }
 
@@ -196,57 +263,117 @@ private struct WatchConversation: View {
     let chat: WatchChat
     @ObservedObject var inbox: WatchInbox
     @State private var messages: [WatchLine] = []
-    @State private var draft = ""
     @State private var status: String?
+    @State private var replying = false
     @Environment(\.scenePhase) private var phase
 
+    private var canReply: Bool { chat.canReply && inbox.state.chats.contains(where: { $0.id == chat.id && $0.canReply }) }
+    private var pending: [WatchReply] {
+        inbox.state.replies.filter { row in
+            row.profile == inbox.state.profile && row.chat == chat.id && !messages.contains(where: { $0.id == row.messageID })
+        }
+    }
+    /// The list row for this chat, which the iPhone refreshes when a message arrives.
+    private var latest: String {
+        let row = inbox.state.chats.first { $0.id == chat.id }
+        return "\(row?.lastSentAt ?? 0)/\(row?.unread ?? 0)"
+    }
+
     var body: some View {
-        List {
-            ForEach(messages) { line in
-                VStack(alignment: .leading) {
-                    if line.mine { Text("You").font(.caption2).foregroundStyle(.secondary) }
-                    Text(line.body)
-                }
-            }
-            ForEach(inbox.state.replies.filter { row in
-                row.profile == inbox.state.profile && row.chat == chat.id && !messages.contains(where: { $0.id == row.messageID })
-            }) { row in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(row.body)
-                    switch row.state {
-                    case .waiting: Text("Waiting for iPhone").font(.caption2).foregroundStyle(.secondary)
-                    case .accepted: Text("On iPhone").font(.caption2).foregroundStyle(.secondary)
-                    case .failed:
-                        Text("Failed").font(.caption2)
-                        if let issue = row.detail { Text(issue).font(.caption2).foregroundStyle(.secondary) }
-                        Button("Retry") { inbox.retry(row.id) }
-                        Button("Dismiss") { inbox.dismissFailure(row.id) }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 2) {
+                ForEach(Array(messages.enumerated()), id: \.element.id) { index, line in
+                    let previous = index > 0 ? messages[index - 1] : nil
+                    if chat.group, !line.mine, previous?.author != line.author || previous?.mine == true,
+                       let name = line.authorName, !name.isEmpty {
+                        Text(name).watchType(.sender).foregroundStyle(WatchTheme.senderInk(for: line.author ?? name))
+                            .lineLimit(1).padding(.leading, 11).padding(.top, 6)
+                    }
+                    WatchBubble(text: line.body, mine: line.mine)
+                        .padding(.top, previous.map { $0.mine != line.mine ? 8 : 0 } ?? 0)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Text(line.mine ? String(localized: "You") : (line.authorName ?? chat.title)))
+                        .accessibilityValue(Text(line.body))
+                    if line.mine, line.id == messages.last(where: \.mine)?.id, pending.isEmpty, let state = Self.status(line) {
+                        Text(state).watchType(.meta).foregroundStyle(WatchTheme.ink2)
+                            .frame(maxWidth: .infinity, alignment: .trailing).padding(.horizontal, 4)
                     }
                 }
-            }
-            if let status { Text(status).font(.footnote) }
-            if chat.canReply && inbox.state.chats.contains(where: { $0.id == chat.id && $0.canReply }) {
-                TextField("Reply", text: $draft)
-                if !draft.isEmpty {
-                    Button("Send") {
-                        do {
-                            try inbox.enqueue(draft, for: chat.id)
-                            draft = ""
-                            status = nil
-                        } catch { status = error.localizedDescription }
-                    }.disabled(draft.utf8.count > 4096 || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                ForEach(pending) { row in
+                    WatchBubble(text: row.body, mine: true).padding(.top, 8)
+                    switch row.state {
+                    case .waiting:
+                        Label("Waiting", systemImage: "clock").watchType(.meta).foregroundStyle(WatchTheme.ink2)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    case .accepted:
+                        Text("Sent").watchType(.meta).foregroundStyle(WatchTheme.ink2)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    case .failed:
+                        VStack(alignment: .trailing, spacing: 4) {
+                            Label("Not sent", systemImage: "exclamationmark.circle").watchType(.meta)
+                                .foregroundStyle(WatchTheme.danger)
+                            if let issue = row.detail { Text(issue).watchType(.meta).foregroundStyle(WatchTheme.ink2) }
+                            Button("Retry") { inbox.retry(row.id) }
+                            Button("Dismiss") { inbox.dismissFailure(row.id) }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                }
+                if let status {
+                    Text(status).watchType(.meta).foregroundStyle(WatchTheme.ink2).padding(.top, 6)
                 }
             }
-        }.navigationTitle(chat.title)
-        .onChange(of: inbox.state.profile) { _, _ in messages = []; draft = ""; status = nil }
-        .task(id: "\(inbox.reachable)/\(phase == .active)") {
+            .padding(.horizontal, 2)
+        }
+        .defaultScrollAnchor(.bottom)
+        .navigationTitle(chat.title)
+        .toolbar {
+            if canReply {
+                ToolbarItem(placement: .bottomBar) {
+                    Button { replying = true } label: {
+                        Label("Reply", systemImage: "arrowshape.turn.up.backward")
+                            .watchType(.name).foregroundStyle(WatchTheme.mineInk)
+                            .padding(.horizontal, 16).frame(minHeight: 40)
+                            .background(WatchTheme.mineGradient, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            }
+        }
+        .sheet(isPresented: $replying) {
+            WatchReplySheet(chat: chat) { text in
+                do {
+                    try inbox.enqueue(text, for: chat.id)
+                    status = nil
+                    replying = false
+                } catch { status = error.localizedDescription; replying = false }
+            }
+        }
+        .onChange(of: inbox.state.profile) { _, _ in messages = []; status = nil }
+        // Load when the chat opens, whenever the iPhone pushes a newer list (a new message
+        // or a read), and otherwise every 30 s while the Watch shows it.
+        .task(id: "\(inbox.reachable)/\(phase == .active)/\(latest)") {
             guard phase == .active else { return }
             while !Task.isCancelled {
                 await load()
-                do { try await Task.sleep(nanoseconds: 6_000_000_000) } catch { return }
+                do { try await Task.sleep(nanoseconds: 30_000_000_000) } catch { return }
             }
         }
     }
+
+    /// Under your last message: "Read 09:41", "Delivered", "Sent" or "Waiting".
+    private static func status(_ line: WatchLine) -> String? {
+        let time = line.date?.formatted(date: .omitted, time: .shortened)
+        switch line.delivery {
+        case "read": return time.map { String(localized: "Read \($0)") } ?? String(localized: "Read")
+        case "delivered": return String(localized: "Delivered")
+        case "sent": return String(localized: "Sent")
+        case "local": return String(localized: "Waiting")
+        default: return nil
+        }
+    }
+
     private func load() async {
         inbox.flush()
         guard inbox.reachable, let account = inbox.state.profile else { return }
@@ -256,5 +383,54 @@ private struct WatchConversation: View {
             if let data = result["rows"] as? Data { messages = try JSONDecoder().decode([WatchLine].self, from: data) }
             status = nil
         } catch { status = error.localizedDescription }
+    }
+}
+
+/// One bubble: yours on the mine gradient with white text, trailing; theirs on the dark
+/// `theirs` with its ink, leading.
+private struct WatchBubble: View {
+    let text: String
+    let mine: Bool
+    var body: some View {
+        Text(text).watchType(.body)
+            .foregroundStyle(mine ? WatchTheme.mineInk : WatchTheme.theirsInk)
+            .padding(.horizontal, 11).padding(.vertical, 7)
+            .background {
+                let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+                if mine { shape.fill(WatchTheme.mineGradient) } else { shape.fill(WatchTheme.theirs) }
+            }
+            .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
+            .padding(mine ? .leading : .trailing, 24)
+    }
+}
+
+/// Reply: dictation, Scribble or the keyboard through the system text input, and preset
+/// replies that send in one tap.
+private struct WatchReplySheet: View {
+    let chat: WatchChat
+    let send: (String) -> Void
+    @State private var draft = ""
+
+    private static let presets: [String] = [
+        String(localized: "OK"), String(localized: "On my way"), String(localized: "Can’t talk now"), "👍",
+    ]
+
+    var body: some View {
+        List {
+            TextFieldLink(prompt: Text("Reply")) {
+                Label("Write a reply", systemImage: "mic")
+                    .watchType(.body).foregroundStyle(WatchTheme.ink)
+            } onSubmit: { text in
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { send(trimmed) }
+            }
+            ForEach(Self.presets, id: \.self) { preset in
+                Button { send(preset) } label: {
+                    Text(preset).watchType(.body).foregroundStyle(WatchTheme.ink)
+                }
+                .listRowBackground(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(WatchTheme.platter))
+            }
+        }
+        .navigationTitle(Text("To \(chat.title)"))
     }
 }

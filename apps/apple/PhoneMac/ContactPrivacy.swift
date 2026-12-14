@@ -66,7 +66,7 @@ struct VerifyContact: View {
                     HStack(spacing: Theme.Space.s) {
                         Image(systemName: "checkmark.shield.fill").foregroundStyle(Theme.accent)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Verified").font(Theme.bodyStrong).foregroundStyle(Theme.ink)
+                            Text("Verified").font(Theme.name).foregroundStyle(Theme.ink)
                             Text("You checked this code with \(who). Mycel will tell you if it changes.")
                                 .font(Theme.meta).foregroundStyle(Theme.ink2)
                                 .fixedSize(horizontal: false, vertical: true)

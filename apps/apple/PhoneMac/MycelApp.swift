@@ -8,6 +8,7 @@ enum InboxFolder: String, Identifiable {
     case requests = "Message requests", archived = "Archived chats"
     var id: Self { self }
     var symbol: String { self == .requests ? "envelope" : "archivebox" }
+    var title: LocalizedStringKey { self == .requests ? "Message requests" : "Archived chats" }
 }
 
 /// Window-level UI state shared by the shell, its menus, the rail and the chat list.
@@ -28,6 +29,9 @@ final class ShellState: ObservableObject {
     #if os(iOS)
     @Published var showSettings = false
     #endif
+    /// A Settings page to open next (You menu › Linked devices, a notice's button).
+    /// Settings pushes it, or selects its pane on the Mac, and then clears it.
+    @Published var settingsPane: SettingsPane?
 
     /// Opens a rail panel, or closes it if it is already open (host App.tsx toggle).
     func toggle(_ next: ShellPanel) {
@@ -57,6 +61,8 @@ struct MycelApp: App {
     #endif
     @StateObject private var model = ChatsModel.shared
     @StateObject private var shell = ShellState.shared
+
+    init() { MycelFonts.register() }
 
     private var chats: some View {
         Group {
@@ -97,6 +103,10 @@ struct MycelApp: App {
             .onOpenURL { url in
                 if url.absoluteString == "mycel://profile/qr" {
                     shell.invite(.mine)
+                    return
+                }
+                if url == ShareInbox.sendURL {
+                    Task { await ShareOutbox.shared.drain(model) }
                     return
                 }
                 Task { await model.receive(url) }

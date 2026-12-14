@@ -34,12 +34,13 @@ final class InvitationTests: XCTestCase {
         parts.fragment = ProcessInfo.processInfo.environment["MYCEL_TEST_INVITE"] ?? code
         let url = try XCTUnwrap(parts.url)
         try await openInvite(url, app: app)
-        XCTAssertTrue(app.buttons["Start chat"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.buttons["Add Contact"].waitForExistence(timeout: 10), app.debugDescription)
         app.buttons["Cancel"].firstMatch.pressControl()
         XCTAssertTrue(app.staticTexts["No chats yet"].firstMatch.exists)
 
         try await openInvite(url, app: app)
-        app.buttons["Start chat"].firstMatch.pressControl()
+        XCTAssertTrue(app.buttons["Add Contact"].firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["Add Contact"].firstMatch.pressControl()
         let composer = app.descendants(matching: .any)["messageComposer"]
         XCTAssertTrue(composer.waitForExistence(timeout: 10), app.debugDescription)
         composer.pressControl()
@@ -62,7 +63,8 @@ final class InvitationTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Second message"].firstMatch.waitForExistence(timeout: 5))
         #endif
         try await openInvite(url, app: app)
-        app.buttons["Start chat"].firstMatch.pressControl()
+        XCTAssertTrue(app.buttons["Add Contact"].firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["Add Contact"].firstMatch.pressControl()
         XCTAssertTrue(app.staticTexts["Hello from Mycel"].waitForExistence(timeout: 10))
         let conversation = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
         conversation.name = "Conversation"
@@ -155,7 +157,7 @@ final class InvitationTests: XCTestCase {
         parts.fragment = code
         let url = try XCTUnwrap(parts.url)
         try await openInvite(url, app: app)
-        let start = app.buttons["Start chat"].firstMatch
+        let start = app.buttons["Add Contact"].firstMatch
         XCTAssertTrue(start.waitForExistence(timeout: 10))
         start.pressControl()
         let composer = app.descendants(matching: .any)["messageComposer"].firstMatch
@@ -238,6 +240,22 @@ final class InvitationTests: XCTestCase {
         field.pressControl()
         field.typeText("Robin Test")
         app.buttons["Continue"].firstMatch.pressControl()
+        let skip = app.buttons["Skip"].firstMatch
+        XCTAssertTrue(skip.waitForExistence(timeout: 10), app.debugDescription)
+        skip.pressControl()
+        for title in ["Find people near you", "Know when a message arrives"] {
+            XCTAssertTrue(app.staticTexts[title].firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+            app.buttons["Continue"].firstMatch.pressControl()
+            #if os(iOS)
+            // Exercise the denied path on first launch. Later runs may have no system prompt.
+            let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            let deny = system.alerts.buttons.matching(NSPredicate(format: "label IN %@", ["Don’t Allow", "Don't Allow"])).firstMatch
+            for _ in 0..<2 {
+                if !deny.waitForExistence(timeout: 2) { break }
+                deny.tap()
+            }
+            #endif
+        }
         XCTAssertTrue(app.descendants(matching: .any)["youMenu"].firstMatch.waitForExistence(timeout: 10), app.debugDescription)
     }
 

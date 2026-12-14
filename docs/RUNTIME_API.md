@@ -120,6 +120,9 @@ and `call` a call id, unless a type is given.
 |---|---|---|---|
 | `get_profile` | none | `Profile` | This device's id, name and contact codes. |
 | `set_name` | `name: string` | `Profile` | Sets the display name and announces it in every conversation. |
+| `set_photo` | `path: string` or `null` | `Profile` | Sets the profile photo, a JPEG, and announces it in every conversation; `null` removes it. |
+| `show_name_nearby` | none | `{showNameNearby: boolean}` | Whether everyone nearby, not only contacts, sees this device's name. |
+| `set_show_name_nearby` | `showNameNearby: boolean` | `{showNameNearby: boolean}` | Saves that choice. Off by default. |
 | `add_contact` | `code: string` | `Contact` | Adds a contact from a [contact code](#contact-codes). |
 | `add_nearby_contact` | `id: PeerId` | `Contact` | Fetches a nearby device's signed card and adds it as a contact. |
 | `remove_contact` | `id: PeerId` | `null` | Removes a contact. |
@@ -127,7 +130,32 @@ and `call` a call id, unless a type is given.
 | `list_nearby` | none | `NearbyPeer[]` | Devices discovered nearby, contacts or not, sorted by name. |
 
 `set_name` trims the name, keeps its first 64 characters and refuses an empty
-one.
+one. A new profile has no name (`""`) until one is set: Mycel never uses the
+computer's or the device's name.
+
+`set_photo` takes a JPEG of at most 256 KB and refuses anything else; `path`
+must be given, as `null` to remove the photo. The apps crop the photo to
+512 × 512 and strip its metadata before they call it. The photo travels like
+the name: end-to-end encrypted to every conversation this device can write
+in, except message requests not yet accepted, and with the name in the first
+entries of every new conversation. It is never in the contact code or in the
+nearby advertisements. `Profile.photo`, `Contact.photo` and `Member.photo`
+are [`Attachment`](#attachment)s: open one with `fetch_attachment(blob)`
+while its `localPath` is `null`.
+
+With `showNameNearby` off, the default, this device's nearby advertisements
+(LAN, peer-to-peer Wi-Fi, Bluetooth and other interfaces) carry only its key,
+and other devices list it with an empty `NearbyPeer.name`: the apps show
+"Someone nearby". A device that hides its name, or renames itself, is shown
+with the new name (or none) at once, not the old one. The contact card it
+serves over the network, which `add_nearby_contact` and the compact code
+fetch, has an empty name too (signed as such), except for its contacts and
+for devices whose code it added. Names are revealed once codes are
+exchanged: the codes it shows (`contactCode`, `contactCodeFull`) always
+carry the name, and a contact added without one learns it from the
+`Profile` entry of their first conversation, when the other side writes or
+accepts the request. Until then that contact's `name` is the start of its
+id, as for any contact without a name.
 
 ### Network and notices
 
@@ -304,6 +332,7 @@ Field names are as they appear in JSON. The Rust definitions are in
 | `name` | `string` | The display name. |
 | `contactCode` | `string` | The short [contact code](#contact-codes). |
 | `contactCodeFull` | `string` | The full contact code. The SDK's mock leaves it out. |
+| `photo` | `Attachment` or `null` | This device's profile photo; its `localPath` is set. |
 
 ### `Contact`
 
@@ -314,13 +343,14 @@ Field names are as they appear in JSON. The Rust definitions are in
 | `nearby` | `boolean` | Discovered on the local network or over a direct device link. |
 | `online` | `boolean` | There is an open or recent connection to them. |
 | `awaitingKeys` | `boolean` | Added from a short contact code whose keys have not been fetched yet. |
+| `photo` | `Attachment` or `null` | The profile photo they announced in a conversation shared with this device. |
 
 ### `NearbyPeer`
 
 | Field | Type | Meaning |
 |---|---|---|
 | `id` | `PeerId` | The device. |
-| `name` | `string` | The name it announces. |
+| `name` | `string` | The name it is known by here (a contact, or someone in a shared conversation), else the name it advertises; empty for a stranger that hides its name. |
 | `isContact` | `boolean` | It is already a contact. |
 
 ### `ConversationSummary`
@@ -348,6 +378,7 @@ Field names are as they appear in JSON. The Rust definitions are in
 | `name` | `string` | Their name. A keeper's ends in ` (keeper)`. |
 | `role` | `MemberRole` | `admin`, `member`, `readOnly` or `keeper`. |
 | `isMe` | `boolean` | This device. |
+| `photo` | `Attachment` or `null` | Their profile photo, as in `Contact`; keepers have none. |
 
 ### `MessageView`
 
@@ -1134,6 +1165,9 @@ impl Runtime {
     // profile and contacts
     pub fn profile(&self) -> Profile;
     pub fn set_name(&self, name: String) -> Result<Profile>;
+    pub async fn set_photo(&self, path: Option<String>) -> Result<Profile>;
+    pub fn show_name_nearby(&self) -> NearbyNamePreference;
+    pub fn set_show_name_nearby(&self, show: bool) -> Result<NearbyNamePreference>;
     pub fn add_contact(&self, code: String) -> Result<Contact>;
     pub async fn add_nearby_contact(&self, id: PeerId) -> Result<Contact>;
     pub fn remove_contact(&self, id: PeerId) -> Result<()>;

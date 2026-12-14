@@ -191,9 +191,19 @@ final class BackgroundDelivery: ObservableObject {
 @MainActor
 final class WakeAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        // The alert delegate must be in place before launch ends, so an alert action that
+        // launched Mycel in the background is delivered.
+        _ = ChatsModel.shared.alerts
+        QuickAction.install()
         VoIPDelivery.shared.prepare()
         if VoIPDelivery.configured { Task { try? await ChatsModel.shared.backgroundDelivery.prepare(ChatsModel.shared) } }
         return true
+    }
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
+        configuration.delegateClass = QuickActionSceneDelegate.self
+        return configuration
     }
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         let value = deviceToken.map { String(format: "%02x", $0) }.joined()

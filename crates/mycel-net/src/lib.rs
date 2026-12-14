@@ -44,7 +44,7 @@ pub mod wire;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 // parking_lot: no lock poisoning, so a panic can't wedge the whole node.
 use parking_lot::Mutex;
@@ -120,13 +120,27 @@ pub enum NetMode {
 /// Whether an authenticated member may push unsolicited blob bytes.
 pub type BlobPushPolicy = Arc<dyn Fn(SignPk, SpaceId) -> bool + Send + Sync>;
 
+/// Who may read this device's name in the contact card it serves over the
+/// network (besides everyone while it shows its name nearby).
+pub type CardNamePolicy = Arc<dyn Fn(&SignPk) -> bool + Send + Sync>;
+
 /// Which pushed invites (spaces we didn't have) to accept.
 pub type InvitePolicy = Arc<dyn Fn(&SignPk, &SpaceId) -> bool + Send + Sync>;
 
 pub struct NodeOptions {
     pub mode: NetMode,
-    /// Display name in the contact card and LAN advertisement.
+    /// Display name in the contact card. Advertised to everyone nearby
+    /// (LAN, peer-to-peer Wi-Fi, Bluetooth, other interfaces) only with
+    /// `show_name_nearby`.
     pub name: String,
+    /// Put `name` in the nearby advertisements too. Off: they carry only
+    /// this device's key ([`Node::set_show_name_nearby`]).
+    pub show_name_nearby: bool,
+    /// While the name isn't shown nearby, the card served to anyone who
+    /// asks carries it only for these devices (an empty name, signed, for
+    /// everyone else). [`Node::card`], for codes the user shares, always
+    /// has it. Default: nobody.
+    pub card_name_to: CardNamePolicy,
     pub store: Option<Arc<dyn Store>>,
     /// Crash-safe custody for encrypted bundles accepted on behalf of others.
     pub custody_path: Option<PathBuf>,
@@ -178,6 +192,8 @@ impl NodeOptions {
         NodeOptions {
             mode,
             name: name.into(),
+            show_name_nearby: false,
+            card_name_to: Arc::new(|_| false),
             store: None,
             custody_path: None,
             blob_dir: None,
@@ -289,7 +305,10 @@ struct BundleCursor {
 struct Inner {
     keys: Arc<DeviceKeys>,
     mode: NetMode,
+    /// The contact card's name; see [`Inner::nearby_name`].
     name: Mutex<String>,
+    show_name_nearby: AtomicBool,
+    card_name_to: CardNamePolicy,
     store: Option<Arc<dyn Store>>,
     blob_dir: Option<PathBuf>,
     invite_policy: InvitePolicy,
@@ -344,6 +363,23 @@ pub struct ConnectionCounts {
     pub dialed: u64,
     /// Accepted from peers.
     pub accepted: u64,
+}
+
+impl Inner {
+    /// The name in the card served to `peer`: the real one while it is
+    /// shown nearby or for devices `card_name_to` allows, else empty.
+    fn card_name_for(&self, peer: &SignPk) -> String {
+        if self.show_name_nearby.load(Ordering::Acquire) || (self.card_name_to)(peer) {
+            self.name.lock().clone()
+        } else {
+            String::new()
+        }
+    }
+
+    /// What links and the LAN advertisement carry as this device's name.
+    fn nearby_name(&self) -> String {
+        nearby_name(&self.name.lock(), self.show_name_nearby.load(Ordering::Acquire)).to_string()
+    }
 }
 
 impl Inner {
@@ -438,7 +474,10 @@ impl Inner {
                 let mut peers = self.peers.lock();
                 let p = peers.entry(peer).or_default();
                 let newly = p.links.insert(kind);
-                if p.name.is_none() {
+                // A direct link reports what the device advertises now, an
+                // empty name included (it hid its name): replace, don't keep
+                // a stale one. Mesh routes never know names.
+                if kind != PathKind::Mesh || p.name.is_none() {
                     p.name = name;
                 }
                 p.failures = 0;
@@ -877,7 +916,7 @@ async fn serve_bi(
         // No total deadline: over a slow link a large sync takes minutes,
         // and each wait inside is bounded while bytes keep moving.
         StreamKind::Sync => serve_sync(inner, conn, peer, tx, rx).await,
-        StreamKind::Card => serve_card(inner, tx).await,
+        StreamKind::Card => serve_card(inner, peer, tx).await,
         StreamKind::Blob => blobs::serve(inner, peer, tx, rx).await,
         StreamKind::Chunk => chunks::serve(inner, peer, tx, rx).await,
         StreamKind::Ephemeral => bail!("ephemeral messages use uni-streams"),
@@ -1023,9 +1062,10 @@ fn accept_invite(inner: &Inner, from: SignPk, space: SpaceId, ops: Vec<SignedOp>
     true
 }
 
-/// Anyone may ask for our card (it's public and self-signed).
-async fn serve_card(inner: &Arc<Inner>, mut tx: SendStream) -> Result<()> {
-    let card = ContactCard::new(&inner.keys, &inner.name.lock().clone());
+/// Anyone may ask for our card (it's public and self-signed). It names this
+/// device only for those allowed to know the name ([`Inner::card_name_for`]).
+async fn serve_card(inner: &Arc<Inner>, peer: SignPk, mut tx: SendStream) -> Result<()> {
+    let card = ContactCard::new(&inner.keys, &inner.card_name_for(&peer));
     send(&mut tx, &card).await?;
     tx.finish()?;
     Ok(())
@@ -1266,9 +1306,11 @@ fn on_lan_discovery(inner: &Arc<Inner>, source: &'static str, ev: DiscoveryEvent
                 sources.entry(pk).or_default().insert(source);
                 let mut peers = inner.peers.lock();
                 let p = peers.entry(pk).or_default();
-                let newly = !p.nearby || name.is_some() && p.name != name;
+                // `mycel:` alone: the peer hides its name (forget an old one).
+                let name = name.map(|n| (!n.is_empty()).then_some(n));
+                let newly = !p.nearby || name.as_ref().is_some_and(|n| p.name != *n);
                 p.nearby = true;
-                if name.is_some() {
+                if let Some(name) = name {
                     p.name = name;
                 }
                 p.failures = 0;
@@ -1312,6 +1354,13 @@ fn on_lan_discovery(inner: &Arc<Inner>, source: &'static str, ev: DiscoveryEvent
     }
 }
 
+/// The name to advertise to everyone nearby: `name` only if the user chose
+/// to show it, else nothing (the advertisement carries only the key).
+fn nearby_name(name: &str, show: bool) -> &str {
+    if show { name } else { "" }
+}
+
+/// `mycel:` and the advertised name (empty when it is hidden).
 fn lan_user_data(name: &str) -> Option<UserData> {
     let mut s = format!("mycel:{name}");
     while s.len() > UserData::MAX_LENGTH {
@@ -1388,7 +1437,7 @@ impl Node {
             .alpns(alpns)
             .path_selector(Arc::new(link::MycelPathSelector::default()))
             .transport_config(link::transport_config());
-        if let Some(ud) = lan_user_data(&opts.name) {
+        if let Some(ud) = lan_user_data(nearby_name(&opts.name, opts.show_name_nearby)) {
             builder = builder.user_data_for_address_lookup(ud);
         }
         if !opts.ip {
@@ -1454,6 +1503,8 @@ impl Node {
             keys,
             mode: opts.mode,
             name: Mutex::new(opts.name),
+            show_name_nearby: AtomicBool::new(opts.show_name_nearby),
+            card_name_to: opts.card_name_to,
             store: opts.store,
             blob_dir: opts.blob_dir,
             invite_policy: opts.invite_policy,
@@ -1550,7 +1601,7 @@ impl Node {
                 weak.upgrade().map_or(mesh::BundleAck::Reject, |node| node.deliver_bundle_ack(source, &bytes))
             }));
         }
-        let initial_name = inner.name.lock().clone();
+        let initial_name = inner.nearby_name();
         for l in &inner.links {
             l.set_name(&initial_name);
             let (tx, mut rx) = mpsc::unbounded_channel();
@@ -1665,13 +1716,33 @@ impl Node {
         self.inner.links.iter().flat_map(|l| l.statuses()).collect()
     }
 
+    /// The name in this device's contact card, also advertised nearby when
+    /// [`Node::set_show_name_nearby`] allows it.
     pub fn set_name(&self, name: &str) {
         *self.inner.name.lock() = name.to_string();
+        self.advertise_name();
+    }
+
+    /// Whether everyone nearby (not only people given the contact card)
+    /// sees this device's name. Off: advertisements carry only its key.
+    pub fn set_show_name_nearby(&self, show: bool) {
+        self.inner.show_name_nearby.store(show, Ordering::Release);
+        self.advertise_name();
+    }
+
+    pub fn shows_name_nearby(&self) -> bool {
+        self.inner.show_name_nearby.load(Ordering::Acquire)
+    }
+
+    /// Every link and the LAN advertisement get [`Inner::nearby_name`]: the
+    /// one way a name reaches them after start.
+    fn advertise_name(&self) {
+        let name = self.inner.nearby_name();
         for l in &self.inner.links {
-            l.set_name(name);
+            l.set_name(&name);
         }
         if self.inner.mode != NetMode::Local {
-            self.router.endpoint().set_user_data_for_address_lookup(lan_user_data(name));
+            self.router.endpoint().set_user_data_for_address_lookup(lan_user_data(&name));
         }
     }
 
@@ -1995,6 +2066,104 @@ fn fill_route_via_name(peers: &HashMap<SignPk, PeerState>, route: Option<mesh::M
         }
         r
     })
+}
+
+#[cfg(test)]
+mod nearby_name_tests {
+    use super::*;
+    use link::MemNet;
+
+    async fn node(net: &MemNet, name: &str, show: bool) -> Node {
+        node_with_keys(net, Arc::new(DeviceKeys::generate()), name, show, Arc::new(|_| false)).await
+    }
+
+    async fn node_with_keys(
+        net: &MemNet,
+        keys: Arc<DeviceKeys>,
+        name: &str,
+        show: bool,
+        card_name_to: CardNamePolicy,
+    ) -> Node {
+        let mut opts = NodeOptions::new(NetMode::Local, name);
+        opts.card_name_to = card_name_to;
+        opts.ip = false;
+        opts.show_name_nearby = show;
+        opts.links = vec![net.link(keys.sign_pk()) as Arc<dyn Link>];
+        Node::spawn(keys, opts).await.unwrap()
+    }
+
+    async fn name_seen(by: &Node, of: &Node, want: Option<&str>) {
+        for _ in 0..200 {
+            if by.peers().get(&of.id()).is_some_and(|p| p.name.as_deref() == want) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("expected name {want:?}, got {:?}", by.peers().get(&of.id()).map(|p| p.name.clone()));
+    }
+
+    /// Links advertise the name only when the user chose to show it; the
+    /// contact card always carries it.
+    #[tokio::test]
+    async fn links_advertise_the_name_only_when_shown() {
+        let net = MemNet::new(0, PathKind::PeerWifi);
+        let alice = node(&net, "Alice", false).await;
+        let bob = node(&net, "Bob", true).await;
+        name_seen(&alice, &bob, Some("Bob")).await;
+        name_seen(&bob, &alice, None).await;
+        assert!(!alice.shows_name_nearby() && bob.shows_name_nearby());
+        assert_eq!(alice.card().name, "Alice");
+
+        // Shown later: links pick it up (here, on the next discovery).
+        alice.set_show_name_nearby(true);
+        alice.set_name("Alicia");
+        net.cut();
+        net.restore();
+        name_seen(&bob, &alice, Some("Alicia")).await;
+
+        // Hidden again: renaming changes the card, not the advertisement.
+        alice.set_show_name_nearby(false);
+        alice.set_name("Al");
+        assert_eq!(alice.card().name, "Al");
+        assert_eq!(alice.inner.nearby_name(), "");
+        assert_eq!(lan_user_data(&alice.inner.nearby_name()).unwrap().as_ref(), "mycel:");
+        // and peers drop the name they had, not keep it
+        net.cut();
+        net.restore();
+        name_seen(&bob, &alice, None).await;
+        for n in [alice, bob] {
+            n.shutdown().await.unwrap();
+        }
+    }
+
+    /// The card served over the network names this device only for the
+    /// devices it allows, or for everyone while its name is shown nearby;
+    /// the empty name is signed like any other.
+    #[tokio::test]
+    async fn served_cards_name_the_device_only_for_whom_it_allows() {
+        let net = MemNet::new(1, PathKind::PeerWifi);
+        let friend_keys = Arc::new(DeviceKeys::generate());
+        let friend_pk = friend_keys.sign_pk();
+        let alice =
+            node_with_keys(&net, Arc::new(DeviceKeys::generate()), "Alice", false, Arc::new(move |p| *p == friend_pk))
+                .await;
+        let friend = node_with_keys(&net, friend_keys, "Friend", false, Arc::new(|_| false)).await;
+        let stranger = node(&net, "Stranger", false).await;
+        for n in [&friend, &stranger] {
+            name_seen(n, &alice, None).await;
+        }
+        assert_eq!(friend.fetch_card(alice.id()).await.unwrap().name, "Alice");
+        let blank = stranger.fetch_card(alice.id()).await.unwrap();
+        assert_eq!(blank.name, "");
+        blank.verify().unwrap();
+        assert_eq!(blank.keys, alice.keys().public());
+        assert_eq!(alice.card().name, "Alice", "the card for codes always names her");
+        alice.set_show_name_nearby(true);
+        assert_eq!(stranger.fetch_card(alice.id()).await.unwrap().name, "Alice");
+        for n in [alice, friend, stranger] {
+            n.shutdown().await.unwrap();
+        }
+    }
 }
 
 #[cfg(test)]

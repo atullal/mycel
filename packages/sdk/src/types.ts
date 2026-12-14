@@ -26,6 +26,12 @@ export interface Profile {
    */
   contactCodeFull?: string;
   compactCode?: string;
+  /**
+   * This device's profile photo (a JPEG of at most 256 KB, `set_photo`);
+   * its `localPath` is always set. Null without one; absent from runtimes
+   * that predate photos.
+   */
+  photo?: Attachment | null;
 }
 
 export interface Contact {
@@ -41,13 +47,28 @@ export interface Contact {
    * has (a `contactsChanged` event follows).
    */
   awaitingKeys?: boolean;
+  /**
+   * The photo they announced in a conversation with you. `localPath` is
+   * null until it is fetched: pass `blob` to `fetch_attachment`.
+   */
+  photo?: Attachment | null;
 }
 
-/** Someone advertising on the local network, not necessarily a contact. */
+/** Someone advertising nearby, not necessarily a contact. */
 export interface NearbyPeer {
   id: PeerId;
+  /**
+   * The name they are known by here (a contact, or someone in a shared
+   * conversation), else the name they advertise. Empty for a stranger who
+   * hides it: show "Someone nearby".
+   */
   name: string;
   isContact: boolean;
+}
+
+/** The device preference "Show my name to people nearby" (off by default). */
+export interface NearbyNamePreference {
+  showNameNearby: boolean;
 }
 
 export type MemberRole = "admin" | "member" | "readOnly" | "keeper";
@@ -57,6 +78,8 @@ export interface Member {
   name: string;
   role: MemberRole;
   isMe: boolean;
+  /** Their profile photo, as for `Contact.photo` (keepers have none). */
+  photo?: Attachment | null;
 }
 
 export interface ConversationSummary {

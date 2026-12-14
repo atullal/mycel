@@ -15,33 +15,33 @@ extension PhoneCall {
     /// The call ended because the other device could not be reached (Paper: Call could not connect).
     var unreachable: Bool { state == "ended" && ["unavailable", "connectionLost", "failed"].contains(endReason ?? "") }
 
-    var firstName: String { name.split(separator: " ").first.map(String.init) ?? name }
+    var firstName: String { PersonName.first(name) }
 
     /// One line about where the call stands, without the timer (the caller adds it).
     var endedText: String {
         switch endReason {
-        case "declined", "remoteDeclined": "Declined"
-        case "busy": "\(firstName) is on another call"
-        case "unavailable": "Can’t be reached right now"
-        case "noAnswer": "No answer"
-        case "missed": "Missed call"
-        case "connectionLost": "The connection was lost"
-        case "micDenied": "Microphone is off"
-        case "full": "This call is full"
-        case "failed": "Call couldn’t connect"
-        default: "Call ended"
+        case "declined", "remoteDeclined": String(localized: "Declined")
+        case "busy": String(localized: "\(firstName) is on another call")
+        case "unavailable": String(localized: "Can’t be reached right now")
+        case "noAnswer": String(localized: "No answer")
+        case "missed": String(localized: "Missed call")
+        case "connectionLost": String(localized: "The connection was lost")
+        case "micDenied": String(localized: "Microphone is off")
+        case "full": String(localized: "This call is full")
+        case "failed": String(localized: "Call couldn’t connect")
+        default: String(localized: "Call ended")
         }
     }
 
     /// "Audio call" or "Video call" (SCREENS.md §7).
-    var kindText: String { isVideo ? "Video call" : "Audio call" }
+    var kindText: String { isVideo ? String(localized: "Video call") : String(localized: "Audio call") }
 
     var waitingText: String {
         switch state {
-        case "ringing": incoming ? kindText : "Ringing…"
-        case "joinable": "Group call in progress"
+        case "ringing": incoming ? kindText : String(localized: "Ringing…")
+        case "joinable": String(localized: "Group call in progress")
         case "ended": endedText
-        default: direction == "outgoing" ? "Ringing…" : "Connecting…"
+        default: direction == "outgoing" ? String(localized: "Ringing…") : String(localized: "Connecting…")
         }
     }
 }
@@ -127,19 +127,32 @@ struct CallStageModifier: ViewModifier {
         #if os(macOS)
         content
             .environment(\.callStageInstalled, true)
+            // The call stage is modal: the chats beneath it leave the accessibility tree.
+            .accessibilityHidden(shown)
             .overlay {
                 if shown, let call {
                     CallScreen(call: call).ignoresSafeArea().transition(.opacity)
                 }
             }
-            .animation(.mycelEnter, value: shown)
+            .animation(.mycelEnter(reduceMotion: reduceMotion), value: shown)
+            .onChange(of: connectedID) { old, new in connected(old, new) }
         #else
         content
             .environment(\.callStageInstalled, true)
             .fullScreenCover(isPresented: Binding(get: { shown }, set: { if !$0, let call { stage.minimize(call.id) } })) {
                 if let current = model.currentCall { CallScreen(call: current).environmentObject(model) }
             }
+            .onChange(of: connectedID) { old, new in connected(old, new) }
         #endif
+    }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The call that is talking now, so connecting plays one success haptic.
+    private var connectedID: String? { model.calls.first { $0.state == "active" }?.id }
+
+    private func connected(_ old: String?, _ new: String?) {
+        if let new, new != old { Haptics.success() }
     }
 }
 
@@ -177,24 +190,28 @@ struct CallControls: View {
                 Circle().fill(call.state == "active" ? Theme.online : Theme.ink3).frame(width: 8, height: 8)
                     .accessibilityHidden(true)
                 HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
-                    Text(call.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(call.needsAttention ? Theme.danger : Theme.ink)
-                        .lineLimit(1)
+                    Text(verbatim: call.name).mycelType(Theme.Typo.name)
+                        .foregroundStyle(call.needsAttention ? Theme.danger : Theme.ink)
+                        .lineLimit(1).truncationMode(.middle)
                     statusText
-                        .font(.system(size: 13, weight: call.state == "active" ? .semibold : .regular))
+                        .mycelType(call.state == "active" ? Theme.Typo.timer.weight(.semibold) : Theme.Typo.preview)
                         .foregroundStyle(call.needsAttention ? Theme.danger : call.state == "active" ? Theme.accent : Theme.ink2)
                         .lineLimit(1)
                 }
                 .layoutPriority(1)
                 if let link {
-                    Button(link.title, action: link.action)
-                        .buttonStyle(.plain).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent)
+                    Button(action: link.action) { Text(link.title) }
+                        .buttonStyle(.plain).mycelType(Theme.Typo.preview.weight(.semibold)).foregroundStyle(Theme.accent)
+                        .frame(minHeight: Theme.Size.hitTarget).contentShape(Rectangle())
                 }
                 Spacer(minLength: Theme.Space.s)
                 trailing
             }
             if !installed {
-                if let error = call.video.error { Text(error).font(Theme.meta).foregroundStyle(Theme.danger) }
-                if call.video.paused { Text("Video paused while the connection is slow. Audio continues.").font(Theme.meta).foregroundStyle(Theme.ink2) }
+                if let error = call.video.error { Text(verbatim: error).mycelType(Theme.Typo.meta).foregroundStyle(Theme.danger) }
+                if call.video.paused {
+                    Text("Video paused while the connection is slow. Audio continues.").mycelType(Theme.Typo.meta).foregroundStyle(Theme.ink2)
+                }
                 if call.state == "active" && call.isVideo { CallVideo(call: call, layout: .strip).id(call.id) }
             }
         }
@@ -203,32 +220,32 @@ struct CallControls: View {
         .background(call.needsAttention ? Theme.dangerSoft : Theme.accentSoft)
         .overlay(alignment: .bottom) { Hairline() }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Call with " + call.name)
+        .accessibilityLabel(Text("Call with \(call.name)"))
     }
 
     @ViewBuilder private var statusText: some View {
         switch call.state {
         case "active": CallClock(call: call)
-        case "ringing" where call.incoming: Text(call.isVideo ? "Video call" : "Calling you")
+        case "ringing" where call.incoming: call.isVideo ? Text("Video call") : Text("Calling you")
         case "joinable": Text("Group call in progress")
-        case "ended": Text(call.endedText)
+        case "ended": Text(verbatim: call.endedText)
         default: Text("Calling…")
         }
     }
 
 
-    private struct Link { let title: String; let action: () -> Void }
+    private struct Link { let title: LocalizedStringKey; let action: () -> Void }
 
     private var link: Link? {
         switch call.state {
-        case "joinable": return Link(title: "Join call") { model.answer(call, video: false) }
+        case "joinable": return Link(title: "Join Call") { model.answer(call, video: false) }
         case "ended":
             guard call.needsAttention, call.endReason != "micDenied", model.chat(for: call) != nil else { return nil }
-            return Link(title: call.endReason == "missed" ? "Call back" : "Call again") { model.callAgain(call) }
+            return Link(title: call.endReason == "missed" ? "Call Back" : "Call Again") { model.callAgain(call) }
         case "ringing" where call.incoming: return nil
         default:
             guard installed else { return nil }
-            return Link(title: "Return to call") { stage.expand(call.id) }
+            return Link(title: "Return to Call") { stage.expand(call.id) }
         }
     }
 

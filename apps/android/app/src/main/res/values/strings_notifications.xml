@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Message alerts (SCREENS.md section 10). Mycel builds them on this device. The title is never
+     "Mycel": the system already shows the app's name. -->
+<resources>
+    <string name="notify_new_message">New message</string>
+    <plurals name="notify_new_messages">
+        <item quantity="one">%d new message</item>
+        <item quantity="other">%d new messages</item>
+    </plurals>
+    <string name="notify_photo">Photo</string>
+    <string name="notify_video">Video</string>
+    <string name="notify_voice_message">Voice message</string>
+    <string name="notify_file">File: %1$s</string>
+    <string name="notify_message_deleted">Message deleted</string>
+    <string name="notify_request">%1$s wants to message you</string>
+    <string name="notify_request_hidden">New message request</string>
+    <string name="notify_invitation">%1$s invited you to %2$s</string>
+    <string name="notify_invitation_hidden">Group invitation</string>
+    <string name="notify_someone">Someone</string>
+    <string name="notify_you">You</string>
+    <string name="notify_reply">Reply</string>
+    <string name="notify_mark_read">Mark as read</string>
+    <string name="notify_reply_failed">Your reply didn’t send. Open the chat to try again.</string>
+</resources>

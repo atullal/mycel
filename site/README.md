@@ -25,7 +25,7 @@ Set `MYCEL_NATIVE_BETA_TAG` to the exact native prerelease to offer it.
 | `globe.js`, `coastlines.json` | the turning globe in “Three ways a message reaches someone” |
 | `features/index.md` | the features page, if present: `headline`, `description`, `lede` and `note` front matter; each `##` is a group, each `###` a feature, and a `::art <name>` line puts that group's panel from `art.mjs` above its features |
 | `papers/<slug>.md` | white papers, if present, with `title`, `description`, `lede`, `summary`, `updated`, `based` and `order` front matter; `>` lines are callouts, tables work, a line with only `![alt](src "caption")` is a figure, and `::figure <name> "caption"` draws a diagram from `art.mjs` |
-| `assets/mark/` (built) | copied by `build.mjs` from `design/brand/mark-3d/`: the opening's video plays once and holds its last frame (`mark-hero-480.webm`, VP9 with alpha; `.mp4`, HEVC with alpha for Safari, chosen in `site.js`). The WebP poster is shown under reduced motion. The features page uses the 256 and 512 stills. |
+| `assets/mark/` (built) | The opening uses the Mycel grow-in splash from `design/brand/splash/`. It plays once and holds its last frame. Reduced motion, data saving and playback failure use a still. The features page uses the 256 and 512 stills from `design/brand/mark-3d/`. |
 | `art.mjs` | the features page panels, built from the apps' own elements, and the white paper diagrams, as inline HTML and SVG in token colours; used at build time only |
 | `invite/` | the page an invite link opens |
 | `site.js` | offers the build for the visitor's system, opens the phone menu and runs the globe |

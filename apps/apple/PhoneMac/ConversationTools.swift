@@ -50,14 +50,14 @@ struct ConversationSearch: View {
                 Text(countLabel).font(Theme.meta).foregroundStyle(Theme.ink2).monospacedDigit()
                     .lineLimit(1).fixedSize()
                 Button { step(older: true) } label: { Image(systemName: "chevron.up") }
-                    .buttonStyle(IconButtonStyle()).accessibilityLabel("Earlier match")
+                    .buttonStyle(QuietIconButtonStyle()).accessibilityLabel("Earlier match")
                     .keyboardShortcut("g", modifiers: [.command, .shift])
                     .disabled(hits.isEmpty || index == 0)
                 Button { step(older: false) } label: { Image(systemName: "chevron.down") }
-                    .buttonStyle(IconButtonStyle()).accessibilityLabel("Later match")
+                    .buttonStyle(QuietIconButtonStyle()).accessibilityLabel("Later match")
                     .keyboardShortcut("g", modifiers: .command)
                     .disabled(hits.isEmpty || index == nil || index == hits.count - 1)
-                Button("Done", action: close).buttonStyle(.plain).font(Theme.bodyStrong).foregroundStyle(Theme.accent)
+                Button("Done", action: close).buttonStyle(.plain).font(Theme.name).foregroundStyle(Theme.accent)
             }
             .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.s)
 
@@ -347,7 +347,7 @@ struct ForwardMessage: View {
                             Button { chosen = chat.id } label: {
                                 HStack(spacing: Theme.Space.m) {
                                     Avatar(key: chat.portraitKey, size: 34)
-                                    Text(chat.title).font(Theme.bodyStrong).foregroundStyle(Theme.ink).lineLimit(1)
+                                    Text(chat.title).font(Theme.name).foregroundStyle(Theme.ink).lineLimit(1)
                                     Spacer()
                                     SelectionMark(selected: chosen == chat.id)
                                 }

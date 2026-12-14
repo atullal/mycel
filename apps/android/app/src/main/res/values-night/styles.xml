@@ -1,7 +1,7 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Pearl theme, dark. Colours resolve to values-night/mycel_tokens.xml. -->
     <style name="Mycel.Base" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:fontFamily">@font/inter</item>
         <item name="android:colorPrimary">@color/mycel_accent</item>
         <item name="android:colorPrimaryDark">@color/mycel_bg</item>
         <item name="android:colorAccent">@color/mycel_accent</item>
@@ -20,7 +20,7 @@
 
     <!-- Dialogs that still use AlertDialog (devices, delivery, sharing, radios, diagnostics). -->
     <style name="Mycel.Dialog" parent="@android:style/Theme.Material.Dialog.Alert">
-        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:fontFamily">@font/inter</item>
         <item name="android:colorAccent">@color/mycel_accent</item>
         <item name="android:colorBackground">@color/mycel_raised</item>
         <item name="android:textColorPrimary">@color/mycel_ink</item>

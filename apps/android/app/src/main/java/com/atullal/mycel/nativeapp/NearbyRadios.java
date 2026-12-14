@@ -117,8 +117,8 @@ final class NearbyRadios {
         }
         boolean enabled = Core.profileSettings(app).getBoolean("nearbyBluetooth", false);
         String text =
-                "When Mycel is open, nearby devices can discover your Mycel name and an identifier"
-                    + " for this device and exchange encrypted messages over Bluetooth. Android controls radio"
+                "When Mycel is open, nearby devices can discover an identifier"
+                    + " for this device and exchange encrypted messages over Bluetooth. They see your name only if you share it. Android controls radio"
                     + " access.";
         if (Build.VERSION.SDK_INT < 31)
             text += " Android requires location permission for Bluetooth scanning on this version.";
@@ -156,8 +156,8 @@ final class NearbyRadios {
     /** What turning it on shares, for the consent sheet. */
     static String disclosure() {
         String text =
-                "When Mycel is open, nearby devices can discover your Mycel name and an identifier"
-                        + " for this device and exchange encrypted messages over Bluetooth. Android controls radio"
+                "When Mycel is open, nearby devices can discover an identifier"
+                        + " for this device and exchange encrypted messages over Bluetooth. They see your name only if you share it. Android controls radio"
                         + " access.";
         if (Build.VERSION.SDK_INT < 31)
             text += " Android requires location permission for Bluetooth scanning on this version.";

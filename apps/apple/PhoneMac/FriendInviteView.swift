@@ -103,7 +103,7 @@ struct FriendInviteView: View {
         VStack(spacing: Theme.Space.l) {
             VStack(spacing: Theme.Space.s) {
                 Avatar(key: profile.id, size: Theme.Size.avatarLarge)
-                Text(profile.name).font(Theme.display(24)).foregroundStyle(Theme.ink)
+                Text(profile.name).mycelType(Theme.Typo.emptyTitle).foregroundStyle(Theme.ink)
                 Text("Show this code to someone nearby, or share it with someone you know.")
                     .font(Theme.body).foregroundStyle(Theme.ink2).multilineTextAlignment(.center)
             }
@@ -208,7 +208,7 @@ struct FriendInviteView: View {
         VStack(spacing: Theme.Space.l) {
             Avatar(key: invite.code, size: Theme.Size.avatarLarge)
             Text(invite.name.isEmpty ? "Add this contact?" : "Chat with \(invite.name)?")
-                .font(Theme.display(24)).foregroundStyle(Theme.ink).multilineTextAlignment(.center)
+                .mycelType(Theme.Typo.emptyTitle).foregroundStyle(Theme.ink).multilineTextAlignment(.center)
             Text(invite.name.isEmpty
                  ? "Mycel will connect when their device is available."
                  : "\(invite.name) will be added to your contacts and a chat will open.")
@@ -239,7 +239,7 @@ struct FriendInviteView: View {
         let first = person.name.split(separator: " ").first.map(String.init) ?? "your contact"
         return VStack(spacing: Theme.Space.l) {
             Avatar(key: person.id, size: Theme.Size.avatarLarge)
-            Text("Waiting to connect").font(Theme.display(24)).foregroundStyle(Theme.ink)
+            Text("Waiting to connect").mycelType(Theme.Typo.emptyTitle).foregroundStyle(Theme.ink)
             Text("Mycel will finish adding \(first) when your devices can reach each other. A full contact code also works while \(first) is offline.")
                 .font(Theme.body).foregroundStyle(Theme.ink2).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)

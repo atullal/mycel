@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// The main window (DESIGN.md §8): on the Mac and a wide iPad, Chats as a sidebar
-/// beside the open chat; on iPhone a stack, Chats then a chat. No tabs, no rail. First
-/// run, header sheets and alerts hang off it.
+/// The main window (DESIGN.md §8). iPhone: a system navigation stack, Chats then a chat.
+/// iPad at regular width and the Mac: a `NavigationSplitView` with Chats as a hideable
+/// sidebar beside the open chat; chat info opens in the chat's inspector. First run,
+/// header sheets and alerts hang off it.
 struct ChatsView: View {
     @EnvironmentObject private var model: ChatsModel
     @EnvironmentObject private var shell: ShellState
@@ -11,11 +12,11 @@ struct ChatsView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
     @State private var retry = 0
-    /// Profiles (by id) whose owner has confirmed a display name on this device.
+    @State private var columns = NavigationSplitViewVisibility.all
+    /// Profiles (by id) whose owner has finished first run on this device.
     @AppStorage("mycel.shell.namedProfiles") private var namedProfiles = ""
-    @AppStorage("mycel.shell.sidebarWidth") private var sidebarWidth: Double = Theme.Size.sidebarIdeal
 
-    private var needsName: Bool {
+    private var needsOnboarding: Bool {
         guard let profile = model.profile else { return false }
         #if DEBUG
         if ProcessInfo.processInfo.environment["MYCEL_DEBUG_NAMED"] == "1" { return false }
@@ -27,8 +28,8 @@ struct ChatsView: View {
 
     var body: some View {
         Group {
-            if needsName, let profile = model.profile {
-                ChooseNameView(profile: profile) {
+            if needsOnboarding, let profile = model.profile {
+                Onboarding(profile: profile) {
                     if TestProfileNames.active {
                         TestProfileNames.mark(profile.id)
                         shell.namedThisLaunch.insert(profile.id)
@@ -56,7 +57,7 @@ struct ChatsView: View {
         .sheet(isPresented: $shell.showInvite) {
             Group {
                 if let profile = model.profile { FriendInviteView(profile: profile, startOn: shell.inviteTab) }
-                else { MycelLoader(label: "Opening Mycel").padding(Theme.Space.xxl) }
+                else { MycelLoader(label: String(localized: "Opening Mycel")).padding(Theme.Space.xxl) }
             }.environmentObject(model).environmentObject(shell)
         }
         .sheet(item: $shell.panel) { panel in
@@ -67,74 +68,59 @@ struct ChatsView: View {
             // Older entry points still raise this flag; route it to the contact-code sheet.
             if show { shell.invite(.mine); model.showMyQR = false }
         }
-        .onChange(of: unreadTotal, initial: true) { _, total in
-            NSApp.dockTile.badgeLabel = total > 0 ? (total > 99 ? "99+" : "\(total)") : nil
-        }
         #else
         .sheet(isPresented: $shell.showSettings) {
             SettingsRoot().environmentObject(model).environmentObject(shell).presentationDragIndicator(.visible)
         }
         .onChange(of: shell.showSettings) { _, visible in model.profileVisible = visible }
         #endif
-        .alert(model.invitation?.title ?? "Add this contact?", isPresented: Binding(
+        .alert("Add This Contact?", isPresented: Binding(
             get: { model.invitation != nil }, set: { if !$0 { model.invitation = nil } }
         ), presenting: model.invitation) { invite in
-            Button("Start chat") { Task { await model.confirm(invite) } }
+            Button("Add Contact") { Task { await model.confirm(invite) } }
             Button("Cancel", role: .cancel) {}
-        } message: { _ in Text("Add this person to your contacts on Mycel.") }
-        .alert("Mycel", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
+        } message: { invite in
+            Text("Add \(invite.displayName) to your contacts. You can compare safety codes once you’re connected.")
+        }
+        .alert("Couldn’t Complete That", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK") {}
         } message: { Text(model.error ?? "") }
     }
 
-    /// Unread messages across chats that aren't muted, for the Dock badge.
-    private var unreadTotal: Int {
-        model.chats.filter { !$0.request && !model.preferences.get($0).muted }.reduce(0) { $0 + $1.unread }
-    }
-
     @ViewBuilder private var shellLayout: some View {
         #if os(macOS)
-        split.ignoresSafeArea(.container, edges: .top)
+        split
         #else
         if sizeClass == .regular { split } else { stack }
         #endif
     }
 
-    /// Sidebar (Chats on surface), a hairline you can drag, then the open chat.
+    /// Chats as a sidebar (hideable: the toolbar button, View › Show Sidebar ⌃⌘S, the
+    /// iPad edge swipe; it hides by itself when the window narrows), the open chat beside it.
     private var split: some View {
-        HStack(spacing: 0) {
+        NavigationSplitView(columnVisibility: $columns) {
             Inbox(retry: { retry += 1 })
-                .frame(width: sidebarWidth)
-            Hairline(vertical: true)
-                .overlay {
-                    Color.clear.frame(width: 8).contentShape(Rectangle())
-                        .gesture(DragGesture(minimumDistance: 1).onChanged { value in
-                            sidebarWidth = min(Theme.Size.sidebarMax,
-                                               max(Theme.Size.sidebarMin, sidebarWidth + value.translation.width))
-                        })
-                        #if os(macOS)
-                        .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
-                        #endif
-                }
-            VStack(spacing: 0) {
-                if let call = model.currentCall { CallControls(call: call) }
+                .navigationSplitViewColumnWidth(min: Theme.Size.sidebarMin, ideal: Theme.Size.sidebarIdeal,
+                                                max: Theme.Size.sidebarMax)
+        } detail: {
+            NavigationStack {
                 detail.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if let call = model.currentCall { CallControls(call: call) }
+            }
         }
-        .background(Theme.ground)
+        .navigationSplitViewStyle(.balanced)
+        .onChange(of: model.selection) { _, id in if id != nil { shell.folder = nil } }
     }
 
     #if os(iOS)
-    /// iPhone: Chats, then a chat pushed over it. No tab bar and no bottom bar.
+    /// iPhone: Chats, then a chat or a folder pushed over it, under system bars.
     private var stack: some View {
         NavigationStack {
             Inbox(retry: { retry += 1 })
-                .navigationDestination(item: $shell.folder) { folder in
-                    FolderView(folder: folder).toolbar(.hidden, for: .navigationBar)
-                }
-                .navigationDestination(item: $model.selection) { _ in
-                    detail.toolbar(.hidden, for: .navigationBar)
-                }
+                .navigationDestination(item: $shell.folder) { folder in FolderView(folder: folder) }
+                .navigationDestination(item: $model.selection) { _ in detail }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if let call = model.currentCall { CallControls(call: call) }
@@ -153,19 +139,6 @@ struct ChatsView: View {
     }
 }
 
-#if os(iOS)
-/// The custom headers hide the navigation bar; keep the edge swipe back working.
-extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
-    override open func viewDidLoad() {
-        super.viewDidLoad()
-        interactivePopGestureRecognizer?.delegate = self
-    }
-    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        viewControllers.count > 1
-    }
-}
-#endif
-
 // MARK: - Folders: message requests and archived chats
 
 extension InboxFolder {
@@ -175,56 +148,79 @@ extension InboxFolder {
     }
 }
 
-/// Message requests or archived chats, in the detail pane (desktop) or pushed (iPhone).
+/// Message requests or archived chats: pushed on iPhone, in the detail column on iPad
+/// and the Mac, under a system bar titled with the folder.
 struct FolderView: View {
     let folder: InboxFolder
     @EnvironmentObject private var model: ChatsModel
     @EnvironmentObject private var shell: ShellState
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
 
     private var chats: [Chat] { model.chats.filter { folder.holds($0, model.preferences) } }
 
+    /// In a split view there is no back button: the folder closes from its toolbar.
+    private var inSplit: Bool {
+        #if os(macOS)
+        true
+        #else
+        sizeClass == .regular
+        #endif
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: Theme.Space.s) {
-                Button { shell.folder = nil } label: { Label("Back to Chats", systemImage: "chevron.left") }
-                    .font(.system(size: 20, weight: .medium))
-                    .buttonStyle(QuietIconButtonStyle(tint: Theme.ink))
-                    .keyboardShortcut(.cancelAction)
-                Text(folder.rawValue).mycelType(Theme.Typo.title).foregroundStyle(Theme.ink)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-            }
-            .padding(.horizontal, Theme.Space.s)
-            .frame(height: Theme.Size.chatHeader)
+        Group {
             if chats.isEmpty {
-                EmptyState(symbol: folder == .requests ? "tray" : "archivebox",
-                           title: folder == .requests ? "No message requests" : "Nothing archived",
-                           message: folder == .requests ? "Messages from people who aren’t in your contacts wait here."
-                                : "Archived chats are kept here, out of your main list.")
+                EmptyState(symbol: folder == .requests ? "tray" : "archivebox", title: emptyTitle, message: emptyMessage)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        VStack(spacing: 0) {
-                            ForEach(chats) { chat in
-                                Button { model.selection = chat.id } label: { ChatRow(chat: chat, ring: Theme.fill) }
-                                    .buttonStyle(ChatRowButtonStyle(hairline: chat.id != chats.last?.id))
-                                    .contextMenu { if !chat.request { ChatPreferenceActions(chat: chat) } }
+                List {
+                    Section {
+                        ForEach(chats) { chat in
+                            Button { model.selection = chat.id } label: {
+                                ChatRow(chat: chat, ring: Theme.ground)
                             }
+                            .buttonStyle(ChatRowButtonStyle(hairline: chat.id != chats.last?.id))
+                            .listRowInsets(EdgeInsets())
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Theme.ground)
+                            .contextMenu { if !chat.request { ChatPreferenceActions(chat: chat) } }
                         }
-                        .environment(\.onFill, true)
-                        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-                        Text(footer).font(.system(size: pd(13, 12))).foregroundStyle(Theme.ink3)
+                    } footer: {
+                        Text(footer).mycelType(Theme.Typo.footnote).foregroundStyle(Theme.ink3)
                             .padding(.horizontal, Theme.Space.l).padding(.top, Theme.Space.s)
                     }
-                    .frame(maxWidth: 560).padding(Theme.Space.l).frame(maxWidth: .infinity)
                 }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
             }
         }
         .background(Theme.ground)
+        .navigationTitle(folder.title)
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar {
+            if inSplit {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { shell.folder = nil } label: { Label("Close", systemImage: "xmark") }
+                        .keyboardShortcut(.cancelAction)
+                }
+            }
+        }
     }
 
-    private var footer: String {
+    private var emptyTitle: LocalizedStringKey {
+        folder == .requests ? "No message requests" : "Nothing archived"
+    }
+
+    private var emptyMessage: LocalizedStringKey {
+        folder == .requests ? "Messages from people who aren’t in your contacts wait here."
+            : "Archived chats are kept here, out of your main list."
+    }
+
+    private var footer: LocalizedStringKey {
         if folder == .requests { return "Open a request to choose whether to reply." }
         #if os(macOS)
         return "Control-click a chat to move it back to Chats."
@@ -234,75 +230,195 @@ struct FolderView: View {
     }
 }
 
-// MARK: - First run
+// MARK: - First run (SCREENS.md §1.2)
 
-/// Paper "Choose your name": confirm the name friends will see.
-private struct ChooseNameView: View {
+/// Onboarding on black: your name, an optional photo, finding people near you, then
+/// alerts. Black screens use the light theme's accent in both themes, and error text the
+/// dark theme's danger, which is the one that reads on black.
+private struct Onboarding: View {
+    enum Step: Int { case name, photo, nearby, alerts }
     let profile: Profile
     let done: () -> Void
     @EnvironmentObject private var model: ChatsModel
-    @State private var name: String
+    @State private var step = Step.name
+    @State private var name = ""
     @State private var busy = false
     @State private var error: String?
-    @FocusState private var focused: Bool
+    @State private var restoring = false
+    @State private var photoSource: ProfilePhotoSource?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AccessibilityFocusState private var headlineFocused: Bool
 
-    init(profile: Profile, done: @escaping () -> Void) {
-        self.profile = profile
-        self.done = done
-        // SCREENS.md §1: the field starts empty, never a device or placeholder name.
-        _name = State(initialValue: "")
-    }
-
+    private static let errorInk = Color(fixed: MycelTokens.danger.dark)
     private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    /// Onboarding (SCREENS.md §1): true black, the lockup at 96, a headline, one line of
-    /// body, the name field with a helper, and Continue.
     var body: some View {
-        VStack(spacing: 0) {
-            Spacer(minLength: Theme.Space.xl)
-            MycelLockup(height: 96, onBlack: true)
-            VStack(spacing: Theme.Space.m) {
-                Text("Messages that go from device to device")
-                    .mycelType(Theme.Typo.display).foregroundStyle(Color.white)
-                Text("Your chats live on your devices. Connect nearby or over the internet without an account.")
-                    .mycelType(Theme.Typo.body).foregroundStyle(Theme.onBlack2)
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(spacing: 0) {
+                    Spacer(minLength: Theme.Space.xl)
+                    content.frame(maxWidth: 400)
+                    Spacer(minLength: Theme.Space.xl)
+                    actions.frame(maxWidth: 400)
+                }
+                .padding(.horizontal, Theme.Space.xl).padding(.vertical, Theme.Space.xl)
+                .frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }
-            .multilineTextAlignment(.center).frame(maxWidth: 400)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, Theme.Space.xl)
-            Spacer(minLength: Theme.Space.xl)
-            VStack(alignment: .leading, spacing: Theme.Space.s) {
-                TextField("Your name", text: $name).mycelField().focused($focused)
-                    .onSubmit(save).disabled(busy)
-                    .onChange(of: name) { _, _ in error = nil }
-                    .accessibilityLabel("Your name")
-                    .accessibilityIdentifier("nameField")
-                Text(error ?? "Only people you add see this name. You can change it later.")
-                    .mycelType(Theme.Typo.meta).foregroundStyle(error == nil ? Theme.onBlack2 : Theme.danger)
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .background(Theme.brandGround.ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
+        .tint(Theme.OnBlack.accent)
+        .animation(.mycelEnter(reduceMotion: reduceMotion), value: step)
+        .profilePhotoFlow($photoSource)
+        .sheet(isPresented: $restoring) {
+            NavigationStack {
+                RecoveryView()
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { restoring = false } }
+                    }
+            }
+            .environmentObject(model)
+        }
+        .onChange(of: step) { _, _ in headlineFocused = true }
+    }
+
+    // MARK: Steps
+
+    @ViewBuilder private var content: some View {
+        switch step {
+        case .name:
+            VStack(spacing: 0) {
+                MycelLockup(height: 96, onBlack: true)
+                headline("Messages that go from device to device",
+                         body: "No accounts. Your chats live on your devices and travel nearby or over the internet.")
+                    .padding(.top, Theme.Space.xl)
+                VStack(alignment: .leading, spacing: Theme.Space.s) {
+                    TextField(text: $name, prompt: Text("Your name").foregroundStyle(Theme.onBlack2)) { Text("Your name") }
+                        .mycelField(invalid: error != nil)
+                        .textContentType(.name)
+                        #if os(iOS)
+                        .textInputAutocapitalization(.words)
+                        #endif
+                        .submitLabel(.continue)
+                        .onSubmit(saveName).disabled(busy)
+                        .onChange(of: name) { _, value in
+                            error = nil
+                            if value.count > ProfileName.maxLength { name = ProfileName.clamp(value) }
+                        }
+                        .accessibilityIdentifier("nameField")
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(error.map { LocalizedStringKey($0) } ?? "Only people you add see this name. You can change it later.")
+                            .mycelType(Theme.Typo.meta).foregroundStyle(error == nil ? Theme.onBlack2 : Self.errorInk)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: Theme.Space.s)
+                        if name.count >= ProfileName.counterFrom {
+                            Text("\(name.count)/\(ProfileName.maxLength)").mycelType(Theme.Typo.meta).monospacedDigit()
+                                .foregroundStyle(Theme.onBlack2)
+                                .accessibilityLabel(Text("\(ProfileName.maxLength - name.count) characters left"))
+                        }
+                    }
                     .padding(.horizontal, Theme.Space.xs)
-                Button(action: save) {
+                }
+                .padding(.top, Theme.Space.xl)
+            }
+        case .photo:
+            VStack(spacing: 0) {
+                ToneAvatar(key: profile.id, name: model.profile?.name ?? profile.name, photo: model.profile?.photo,
+                           size: Theme.Size.avatarLarge)
+                    .profilePhotoDropTarget(model: model)
+                headline("Add a photo", body: "Your photo is shared with your chats, encrypted. People nearby never see it.")
+                    .padding(.top, Theme.Space.xl)
+            }
+        case .nearby:
+            VStack(spacing: 0) {
+                NearbyRings().frame(width: 200, height: 200)
+                headline("Find people near you",
+                         body: "Mycel looks for your contacts on the same Wi‑Fi and over Bluetooth, so messages can reach them without the internet. People nearby don’t see your name unless you choose to show it.")
+                    .padding(.top, Theme.Space.xl)
+            }
+        case .alerts:
+            VStack(spacing: 0) {
+                Image(systemName: "bell.badge").font(.system(size: 44, weight: .regular)).foregroundStyle(Color.white)
+                    .accessibilityHidden(true)
+                headline("Know when a message arrives",
+                         body: "Alerts show who messaged you, not what they said. You can change this in Settings.")
+                    .padding(.top, Theme.Space.xl)
+            }
+        }
+    }
+
+    private func headline(_ title: LocalizedStringKey, body: LocalizedStringKey) -> some View {
+        VStack(spacing: Theme.Space.m) {
+            Text(title).mycelType(Theme.Typo.display).foregroundStyle(Color.white)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityFocused($headlineFocused)
+            Text(body).mycelType(Theme.Typo.body).foregroundStyle(Theme.onBlack2)
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var actions: some View {
+        VStack(spacing: Theme.Space.m) {
+            switch step {
+            case .name:
+                Button(action: saveName) {
                     if busy { MycelLoader(scale: .small) } else { Text("Continue") }
                 }
                 .buttonStyle(PrimaryButtonStyle(fullWidth: true, onBlack: true))
                 .keyboardShortcut(.defaultAction)
                 .allowsHitTesting(!busy)
-                .padding(.top, Theme.Space.m)
+                Button("Restore from a backup") { restoring = true }
+                    .buttonStyle(MycelButtonStyle(kind: .quiet)).foregroundStyle(Color.white)
+                    .tint(Color.white)
+            case .photo:
+                if model.profile?.photo != nil {
+                    Button("Continue") { step = .nearby }
+                        .buttonStyle(PrimaryButtonStyle(fullWidth: true, onBlack: true))
+                        .keyboardShortcut(.defaultAction)
+                } else {
+                    #if os(macOS)
+                    Button("Choose File") { photoSource = .file }
+                        .buttonStyle(PrimaryButtonStyle(fullWidth: true, onBlack: true))
+                    #else
+                    Button("Choose Photo") { photoSource = .library }
+                        .buttonStyle(PrimaryButtonStyle(fullWidth: true, onBlack: true))
+                    if ProfilePhotoSource.canTakePhoto {
+                        Button("Take Photo") { photoSource = .camera }
+                            .buttonStyle(OnBlackSecondaryStyle())
+                    }
+                    #endif
+                    Button("Skip") { step = .nearby }
+                        .buttonStyle(OnBlackQuietStyle())
+                }
+            case .nearby:
+                Button("Continue") {
+                    NearbyPermissions.shared.request()
+                    step = .alerts
+                }
+                .buttonStyle(PrimaryButtonStyle(fullWidth: true, onBlack: true))
+                .keyboardShortcut(.defaultAction)
+            case .alerts:
+                Button("Continue") {
+                    Task {
+                        await model.alerts.requestAuthorization()
+                        done()
+                    }
+                }
+                .buttonStyle(PrimaryButtonStyle(fullWidth: true, onBlack: true))
+                .keyboardShortcut(.defaultAction)
             }
-            .frame(maxWidth: 400)
         }
-        .padding(.horizontal, Theme.Space.xl).padding(.vertical, Theme.Space.xxl)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .environment(\.colorScheme, .dark)
-        .background(Theme.brandGround)
-        #if os(macOS)
-        // Phones wait for a tap before showing the keyboard (SCREENS.md §1).
-        .onAppear { focused = true }
-        #endif
     }
 
-    private func save() {
+    private func saveName() {
         guard !busy else { return }
-        guard !trimmed.isEmpty else { error = "Enter your name"; return }
+        guard !trimmed.isEmpty else {
+            error = String(localized: "Enter your name")
+            announce(String(localized: "Enter your name"))
+            return
+        }
         busy = true
         Task {
             defer { busy = false }
@@ -311,15 +427,61 @@ private struct ChooseNameView: View {
                     let _: Profile = try await model.engine.call("set_name", ["name": trimmed])
                     try await model.refresh()
                 }
-                done()
-            } catch { self.error = error.localizedDescription }
+                step = .photo
+            } catch {
+                self.error = error.localizedDescription
+                announce(error.localizedDescription)
+            }
         }
+    }
+
+    private func announce(_ text: String) {
+        var message = AttributedString(text)
+        message.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(message).post()
     }
 }
 
-// MARK: - New message
+/// The secondary button on black: a white 12 % capsule with a white label.
+private struct OnBlackSecondaryStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .mycelType(Theme.Typo.button).foregroundStyle(Color.white)
+            .padding(.horizontal, pd(20, 14)).padding(.vertical, Theme.Space.xs)
+            .frame(maxWidth: .infinity, minHeight: Theme.Size.button)
+            .background(Theme.onBlackFill.opacity(configuration.isPressed ? 2 : 1), in: Capsule())
+            .contentShape(Capsule())
+    }
+}
 
-/// Paper "New message": find a person, start a group, add someone nearby or with a contact code.
+/// A quiet text button on black, with a white label.
+private struct OnBlackQuietStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .mycelType(Theme.Typo.button).foregroundStyle(Color.white.opacity(configuration.isPressed ? 0.6 : 1))
+            .padding(.horizontal, Theme.Space.m)
+            .frame(minHeight: Theme.Size.button)
+            .contentShape(Rectangle())
+    }
+}
+
+/// The looking rings behind the mark on "Find people near you": three on-black circles.
+private struct NearbyRings: View {
+    var body: some View {
+        ZStack {
+            ForEach(0..<3) { ring in
+                Circle().strokeBorder(Theme.onBlackFill, lineWidth: 1)
+                    .padding(CGFloat(ring) * 30)
+            }
+            MycelMark(size: 56)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - New chat (SCREENS.md §3)
+
+/// New chat: find a person, start a group, add someone by code or nearby.
 struct ComposeView: View {
     @EnvironmentObject private var model: ChatsModel
     @EnvironmentObject private var shell: ShellState
@@ -337,9 +499,13 @@ struct ComposeView: View {
     var body: some View {
         NavigationStack(path: $shell.composePath) {
             VStack(alignment: .leading, spacing: 0) {
-                SheetHeaderRow(title: "New chat", cancel: { dismiss() })
+                #if os(macOS)
+                Text("New chat").mycelType(Theme.Typo.title).foregroundStyle(Theme.ink)
+                    .accessibilityAddTraits(.isHeader)
+                    .frame(maxWidth: .infinity).padding(.top, Theme.Space.l).padding(.bottom, Theme.Space.s)
+                #endif
                 SearchField(text: $query, prompt: "Find a person")
-                    .padding(.horizontal, Theme.Space.l).padding(.bottom, Theme.Space.s)
+                    .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.s)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         if query.isEmpty {
@@ -369,27 +535,32 @@ struct ComposeView: View {
                         ForEach(contacts) { friend in
                             Button { open(friend) } label: {
                                 ContactRow(friend: friend,
-                                           detail: friend.awaitingKeys ? "Waiting to connect" : nil) {
+                                           detail: friend.awaitingKeys ? String(localized: "Waiting to connect") : nil) {
                                     if !friend.awaitingKeys { Disclosure() }
                                 }
                             }
                             .buttonStyle(ChatRowButtonStyle(hairline: friend.id != contacts.last?.id))
                             .disabled(busy || friend.awaitingKeys)
-                            .accessibilityHint(friend.awaitingKeys ? "Waiting to connect" : "Opens a chat")
+                            .accessibilityHint(friend.awaitingKeys ? Text("Waiting to connect") : Text("Opens a chat"))
                         }
                         if let error {
-                            Text(error).font(Theme.meta).foregroundStyle(Theme.danger)
+                            Text(error).mycelType(Theme.Typo.meta).foregroundStyle(Theme.danger)
                                 .padding(.horizontal, Theme.Space.l).padding(.top, Theme.Space.s)
                         }
                     }
                     .padding(.bottom, Theme.Space.l)
                 }
+                .modifier(SoftTopScrollEdge())
                 if busy { MycelLoader(scale: .small).frame(maxWidth: .infinity).padding(.bottom, Theme.Space.m) }
             }
             .background(Theme.raised)
+            .navigationTitle("New chat")
             #if os(iOS)
-            .toolbar(.hidden, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
             #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
+            }
             .navigationDestination(for: ComposeRoute.self) { route in
                 switch route {
                 case .group: NewGroupView()
@@ -406,8 +577,6 @@ struct ComposeView: View {
         .frame(minWidth: 440, idealWidth: 480, minHeight: 520, idealHeight: 560)
         #else
         .presentationDragIndicator(.visible)
-        .presentationCornerRadius(Theme.Radius.sheet)
-        .presentationBackground(Theme.raised)
         #endif
     }
 
@@ -424,17 +593,19 @@ struct ComposeView: View {
     }
 }
 
-/// An action in New chat: icon tile, title, optional detail, chevron.
+/// An action in New chat: a round accent-soft tile, title, optional detail, chevron.
 private struct ComposeActionRow: View {
     let icon: String
-    let title: String
-    var detail: String? = nil
+    let title: LocalizedStringKey
+    var detail: LocalizedStringKey? = nil
     @Environment(\.isEnabled) private var enabled
+    @ScaledMetric(relativeTo: .body) private var glyph: CGFloat = pd(18, 15)
     var body: some View {
         HStack(spacing: ChatRow.gap) {
-            Image(systemName: icon).font(.system(size: pd(18, 15), weight: .medium)).foregroundStyle(Theme.accent)
+            Image(systemName: icon).font(.system(size: glyph, weight: .medium)).foregroundStyle(Theme.accent)
                 .frame(width: ChatRow.avatar, height: ChatRow.avatar)
                 .background(Theme.accentSoft, in: Circle())
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).mycelType(Theme.Typo.name).foregroundStyle(Theme.ink)
                 if let detail { Text(detail).mycelType(Theme.Typo.preview).foregroundStyle(Theme.ink2) }
@@ -442,44 +613,12 @@ private struct ComposeActionRow: View {
             Spacer()
             Disclosure()
         }
-        .padding(.horizontal, ChatRow.inset).frame(minHeight: pd(64, 52))
+        .padding(.horizontal, ChatRow.inset).padding(.vertical, Theme.Space.s).frame(minHeight: pd(64, 52))
         .contentShape(Rectangle())
         .opacity(enabled ? 1 : 0.4)
         .modifier(SidebarRowBackground(selected: false, radius: 0))
-    }
-}
-
-/// A sheet's header row without the scaffold: the title centred, "Cancel" leading and an
-/// optional trailing action, both in 88 slots (DESIGN.md §7.12).
-struct SheetHeaderRow: View {
-    let title: String
-    var cancel: (() -> Void)? = nil
-    var actionTitle = "Done"
-    var action: (() -> Void)? = nil
-    var body: some View {
-        ZStack {
-            Text(title).mycelType(Theme.Typo.title).foregroundStyle(Theme.ink).lineLimit(2)
-                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader).padding(.horizontal, 88)
-            HStack(spacing: 0) {
-                Group {
-                    if let cancel {
-                        Button("Cancel", action: cancel).font(Theme.Typo.body.font).foregroundStyle(Theme.accent)
-                            .keyboardShortcut(.cancelAction).accessibilityLabel("Close")
-                    }
-                }.frame(width: 88, alignment: .leading)
-                Spacer(minLength: 0)
-                Group {
-                    if let action {
-                        Button(actionTitle, action: action).font(Theme.Typo.title.font).foregroundStyle(Theme.accent)
-                    }
-                }.frame(width: 88, alignment: .trailing)
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, Theme.Space.l)
-        .padding(.top, pd(Theme.Space.m, 0))
-        .frame(minHeight: 56)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
     }
 }
 

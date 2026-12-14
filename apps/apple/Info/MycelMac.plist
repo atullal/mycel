@@ -34,6 +34,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.social-networking</string>
+	<key>MycelAppGroup</key>
+	<string>$(TeamIdentifierPrefix)com.atullal.mycel.native</string>
 	<key>MycelKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>MycelMacKeychain</key>
@@ -49,11 +51,18 @@
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Mycel uses the camera for video calls, photos you send and scanning a contact’s QR code.</string>
+	<key>NSFocusStatusUsageDescription</key>
+	<string>Mycel stays quiet for incoming calls while a Focus is on.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Mycel finds people and your other devices on this network so messages can travel without the internet.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Mycel uses the microphone for voice and video calls and for voice messages.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Mycel saves the photos and videos you choose to your library.</string>
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>INSendMessageIntent</string>
+		<string>INStartCallIntent</string>
+	</array>
 </dict>
 </plist>

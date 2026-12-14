@@ -253,6 +253,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
 
   const meId = hexFrom(`peer:me:${opts.name}`);
   const profile: Profile = { id: meId, name: opts.name, contactCode: mockContactCode(meId) };
+  let showNameNearby = false;
   const people = new Map<PeerId, Person>(SEED_PEOPLE.map((p) => [p.id, { ...p }]));
   const convs = new Map<string, Conv>();
   const hiddenMessages = new Map<string, Set<string>>();
@@ -1194,6 +1195,24 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       profile.name = n;
       for (const c of convs.values()) if (c.members.some((m) => m.id === meId)) emit({ type: "conversationUpdated", conversation: c.id });
       return { ...profile };
+    },
+    set_photo: ({ path }) => {
+      if (path === null) {
+        profile.photo = null;
+      } else {
+        const file = uploads.get(path);
+        if (!file) throw "Mycel can't read that photo.";
+        if (file.type && file.type !== "image/jpeg") throw "A profile photo must be a JPEG image.";
+        if (file.size > 256 * 1024) throw "A profile photo must be at most 256 KB.";
+        profile.photo = attachmentView(addBlob("photo.jpg", "image/jpeg", file.size, true, () => file));
+      }
+      for (const c of convs.values()) if (c.members.some((m) => m.id === meId)) emit({ type: "conversationUpdated", conversation: c.id });
+      return { ...profile };
+    },
+    show_name_nearby: () => ({ showNameNearby }),
+    set_show_name_nearby: ({ showNameNearby: show }) => {
+      showNameNearby = show;
+      return { showNameNearby };
     },
     add_contact: ({ code }) => {
       const c = code.trim().toLowerCase();

@@ -95,6 +95,16 @@ pub fn parse_advert(pk: Option<&[u8]>, name: Option<&[u8]>) -> Option<Advert> {
     Some(Advert { key: SignPk(key), name })
 }
 
+/// The name to report for a linked peer: what its advertisement says now
+/// (`Some(None)`: it advertises no name, so none, never the old one), or,
+/// while its advertisement is gone for now (`None`), the last one reported.
+pub fn reported_name(advert: Option<Option<String>>, last: Option<&Option<String>>) -> Option<String> {
+    match advert {
+        Some(name) => name,
+        None => last.cloned().flatten(),
+    }
+}
+
 fn truncate_utf8(s: &str, max: usize) -> &str {
     if s.len() <= max {
         return s;
@@ -120,6 +130,16 @@ pub const DNS_POLICY_DENIED: i32 = -65570;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hidden_name_replaces_the_old_one() {
+        let bob = Some("Bob".to_string());
+        assert_eq!(reported_name(Some(bob.clone()), None), bob);
+        assert_eq!(reported_name(Some(None), Some(&bob)), None, "hidden now: forget the old name");
+        assert_eq!(reported_name(Some(Some("Robert".into())), Some(&bob)).as_deref(), Some("Robert"));
+        assert_eq!(reported_name(None, Some(&bob)), bob, "advertisement gone for now: keep it");
+        assert_eq!(reported_name(None, None), None);
+    }
 
     fn key(b: u8) -> SignPk {
         SignPk([b; 32])

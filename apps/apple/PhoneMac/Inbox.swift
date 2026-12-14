@@ -182,42 +182,59 @@ private struct ChatsHeader: View {
     }
 }
 
-/// The search field (DESIGN.md §7.8): height 40 (desktop 32), radius full, surface-3,
-/// padding 0 × 14, glyph 18 ink-3, gap 8. Focused: raised with a 2 accent 45 % ring
-/// outside, glyph ink-2, and a clear button.
+/// The one search field (DESIGN.md §7.8, a11y M7): height 40 (desktop 32) at the least,
+/// radius full, surface-3, padding 0 × 14, glyph ink-3, gap 8, the prompt in ink-2.
+/// Focused: raised with the 2 focus ring outside, glyph ink-2, and a clear button. Its
+/// name for VoiceOver and Voice Control is the visible prompt.
 struct SearchField: View {
     @Binding var text: String
-    var prompt = "Search"
+    var prompt: LocalizedStringKey = "Search"
+    /// Takes focus when it appears (in-chat search).
+    var focusOnAppear = false
+    var onSubmit: () -> Void = {}
+    /// Escape or Cancel: the caller closes the search.
+    var onCancel: (() -> Void)? = nil
     @FocusState private var focused: Bool
+    @ScaledMetric(relativeTo: .body) private var glyph: CGFloat = pd(16, 13)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: Theme.Space.s) {
-            Image(systemName: "magnifyingglass").font(.system(size: pd(16, 13), weight: .medium))
+            Image(systemName: "magnifyingglass").font(.system(size: glyph, weight: .medium))
                 .foregroundStyle(focused ? Theme.ink2 : Theme.ink3)
                 .accessibilityHidden(true)
-            TextField(prompt, text: $text).textFieldStyle(.plain)
-                .font(Theme.body).foregroundStyle(Theme.ink)
+            TextField(text: $text, prompt: Text(prompt).foregroundStyle(Theme.ink2)) { Text(prompt) }
+                .textFieldStyle(.plain)
+                .mycelType(Theme.Typo.body).foregroundStyle(Theme.ink)
                 .focused($focused)
-                .accessibilityLabel("Search chats")
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .onSubmit(onSubmit)
                 #if os(macOS)
-                .onExitCommand { text = ""; focused = false }
+                .onExitCommand {
+                    if let onCancel { onCancel() } else { text = "" }
+                    focused = false
+                }
                 #endif
             if !text.isEmpty {
-                Button { text = "" } label: {
-                    Image(systemName: "xmark.circle.fill").font(.system(size: pd(17, 14)))
-                        .foregroundStyle(Theme.ink3).frame(width: 28, height: 28).contentShape(Rectangle())
+                Button { text = ""; focused = true } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: glyph + 1))
+                        .foregroundStyle(Theme.ink3)
+                        .frame(minWidth: Theme.Size.hitTarget, minHeight: Theme.Size.hitTarget)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")
             }
         }
-        .padding(.leading, 14).padding(.trailing, text.isEmpty ? 14 : 6)
-        .frame(height: Theme.Size.searchField)
+        .padding(.leading, 14).padding(.trailing, text.isEmpty ? 14 : 0)
+        .frame(minHeight: Theme.Size.searchField)
         .background(focused ? Theme.raised : Theme.surface3, in: Capsule())
         .overlay(Capsule().strokeBorder(Theme.focusRing, lineWidth: 2).padding(-2).opacity(focused ? 1 : 0))
         .contentShape(Capsule())
         .onTapGesture { focused = true }
-        .animation(.timingCurve(0.2, 0, 0, 1, duration: 0.2), value: focused)
+        .animation(reduceMotion ? nil : .timingCurve(0.2, 0, 0, 1, duration: 0.2), value: focused)
+        .onAppear { if focusOnAppear { focused = true } }
     }
 }
 
