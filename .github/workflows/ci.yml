@@ -284,10 +284,16 @@ jobs:
       - name: Clippy
         working-directory: rules
         run: cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings
-      # Rebuild the guest bundles into the host's fixtures, then run the host
-      # against them.
-      - name: Build the rules bundles
-        run: rules/build.sh
+      # Compare before testing. Replacing the fixtures here would hide drift
+      # between the reviewed source and what the native apps actually embed.
+      - name: Reproduce current rules and verify the frozen beta
+        run: |
+          rules/build.sh --check
+          echo 'bc15c0c04ac9dece5211e4eaa2edeb71f9532beb29dadbf3b9499a7bff2e52dd  crates/mycel-rules/fixtures/chat_rules_beta.wasm' | sha256sum --check --strict
+      - name: Check the chat codec fuzz target
+        run: |
+          cargo fmt --manifest-path fuzz/Cargo.toml --check
+          cargo check --locked --manifest-path fuzz/Cargo.toml
       - name: Rules runtime tests
         run: cargo test --locked -p mycel-rules
 

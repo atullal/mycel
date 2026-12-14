@@ -260,8 +260,15 @@ every instance is discarded after one call. Rules must not use `f32` or `f64`.
 ### Building
 
 ```sh
-rules/build.sh
+rules/build.sh --check
 ```
+
+CI compares both generated modules byte for byte with the committed copies.
+The build stages the shared ABI at a fixed relative path because an external
+path can change Cargo metadata and WebAssembly function order. To replace
+the current modules after reviewing compatibility, run `rules/build.sh`
+without the flag. Never regenerate the frozen beta from current sources.
+CI pins its SHA-256 to the chat bundle from commit `303d7110`.
 
 `rules/` is a Cargo workspace of its own, so wasm builds never touch the main
 workspace. The script builds `chat-rules` and `counter-rules` for
