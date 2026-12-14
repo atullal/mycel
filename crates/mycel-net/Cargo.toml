@@ -58,7 +58,7 @@ windows-sys = { version = "0.101", features = ["Win32_Media", "Win32_Storage_Fil
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 serde_json = "1.0.151"
 bytes = "1.12"
-tokio = { version = "1.53.2", features = ["full"] }
+tokio = { version = "1.53.2", features = ["full", "test-util"] }
 
 [lints]
 workspace = true

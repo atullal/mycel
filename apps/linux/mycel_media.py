@@ -99,9 +99,37 @@ class Recorder:
             threading.Thread(target=self.pipeline.set_state, args=(Gst.State.NULL,), daemon=True).start()
 
 
+def h264_codec(preferred, fallback):
+    for name in (preferred, fallback):
+        if Gst.ElementFactory.find(name):
+            return name
+    raise ValueError("Install a GStreamer H.264 codec, such as OpenH264, to use video calls.")
+
+
+def encoder_bitrate(codec, bits_per_second):
+    # x264enc expects kilobits per second. OpenH264 expects bits per second.
+    bits = max(16_000, min(8_000_000, bits_per_second))
+    return bits // 1000 if codec == "x264enc" else bits
+
+
+def camera_encoding(width, height, fps, bitrate):
+    codec = h264_codec("x264enc", "openh264enc")
+    options = (
+        f"tune=zerolatency speed-preset=ultrafast key-int-max={fps * 2}"
+        if codec == "x264enc"
+        else f"rate-control=bitrate enable-frame-skip=true gop-size={fps * 2}"
+    )
+    return (
+        f"video/x-raw,format=I420,width={width},height={height},framerate={fps}/1 ! "
+        f"{codec} name=encoder {options} bitrate={encoder_bitrate(codec, bitrate)} ! "
+        "h264parse ! video/x-h264,profile=constrained-baseline,stream-format=avc,alignment=au"
+    )
+
+
 class Video:
     def __init__(self, node, call, parent, closed):
         self.node, self.call, self.closed = node, call, closed
+        self.decoder = h264_codec("avdec_h264", "openh264dec")
         self.cid = call.encode()
         self.readers = {}
         self.capture = self.want = None
@@ -141,9 +169,7 @@ class Video:
         self.end_capture()
         self.capture = Gst.parse_launch(
             "autovideosrc ! videoconvert ! videoscale ! videorate ! "
-            f"video/x-raw,width={width},height={height},framerate={fps}/1 ! "
-            f"x264enc name=encoder tune=zerolatency speed-preset=ultrafast bitrate={max(16, bitrate // 1000)} key-int-max={fps * 2} ! "
-            "h264parse ! video/x-h264,profile=constrained-baseline,stream-format=avc,alignment=au ! "
+            f"{camera_encoding(width, height, fps, bitrate)} ! "
             "appsink name=encoded max-buffers=3 drop=true sync=false"
         )
         if self.capture.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
@@ -171,7 +197,7 @@ class Video:
                 if shape != self.want:
                     self.start_capture(*shape, target["bitrate"])
                 encoder = self.capture.get_by_name("encoder")
-                encoder.set_property("bitrate", max(16, min(8000, target["bitrate"] // 1000)))
+                encoder.set_property("bitrate", encoder_bitrate(encoder.get_factory().get_name(), target["bitrate"]))
                 if target["keyframe"]:
                     encoder.get_static_pad("src").send_event(
                         GstVideo.video_event_new_upstream_force_key_unit(Gst.CLOCK_TIME_NONE, True, 0)
@@ -226,7 +252,7 @@ class Video:
             if not key or not length or len(self.readers) >= 16:
                 return
             pipeline = Gst.parse_launch(
-                "appsrc name=input format=time is-live=true do-timestamp=true ! h264parse ! avdec_h264 ! "
+                f"appsrc name=input format=time is-live=true do-timestamp=true ! h264parse ! {self.decoder} ! "
                 "videoconvert ! videoscale ! video/x-raw,format=RGBA,width=320,height=180,pixel-aspect-ratio=1/1 ! appsink name=render sync=false drop=true max-buffers=1"
             )
             picture = Gtk.Picture()

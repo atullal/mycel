@@ -287,8 +287,10 @@ whole initial memory on every call, so a small initial memory makes calls
 cheaper. The stack sits first in memory, so an overflow traps instead of
 corrupting data.
 
-Builds are byte-for-byte reproducible with the same rustc, so pin the
-toolchain when publishing a bundle hash.
+Pin the host architecture, operating system, Rust toolchain and locked
+dependencies when publishing a bundle hash. The same Rust compiler version
+can produce different WebAssembly bytes on different hosts. Run
+`rules/build.sh --check` on the release host before publishing.
 
 ## Example bundles
 

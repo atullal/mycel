@@ -1307,9 +1307,33 @@ async fn scheduler(inner: Arc<Inner>) {
     }
 }
 
+/// With only loopback up, there may be no interface on which to join
+/// multicast. Let profiles open and messages queue while the node's
+/// discovery task waits for a usable interface. Shutdown aborts this task.
+async fn retry_mdns<T, E: std::fmt::Display>(mut bind: impl FnMut() -> Result<T, E>) -> T {
+    let mut delay = Duration::from_secs(1);
+    loop {
+        match bind() {
+            Ok(mdns) => return mdns,
+            Err(err) if delay == Duration::from_secs(1) => {
+                eprintln!("[mycel] LAN discovery unavailable, retrying: {err}");
+            }
+            Err(_) => {}
+        }
+        tokio::time::sleep(delay).await;
+        delay = (delay * 2).min(Duration::from_secs(30));
+    }
+}
+
 /// Track nearby peers via mDNS and sync shared spaces when one appears.
-async fn watch_mdns(inner: Arc<Inner>, mdns: MdnsAddressLookup) {
+async fn watch_mdns(inner: Arc<Inner>) {
+    let mdns = retry_mdns(|| MdnsAddressLookup::builder().service_name("mycel").build(inner.endpoint.id())).await;
     let mut events = mdns.subscribe().await;
+    let Ok(lookup) = inner.endpoint.address_lookup() else {
+        return; // The endpoint closed during startup.
+    };
+    // Iroh publishes the endpoint's latest addresses to a newly added lookup.
+    lookup.add(mdns);
     while let Some(ev) = events.next().await {
         on_lan_discovery(&inner, "raw", ev);
     }
@@ -1496,13 +1520,6 @@ impl Node {
         // same instance name. They interoperate: vendor/swarm-discovery.
         let native_lan = cfg!(target_os = "ios")
             || cfg!(target_os = "macos") && std::env::var_os("MYCEL_NATIVE_MDNS").is_some_and(|v| v == "1");
-        let mdns = if opts.mode != NetMode::Local && !native_lan {
-            let mdns = MdnsAddressLookup::builder().service_name("mycel").build(endpoint.id())?;
-            endpoint.address_lookup()?.add(mdns.clone());
-            Some(mdns)
-        } else {
-            None
-        };
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         let native_mdns = if opts.mode != NetMode::Local && opts.ip && native_lan {
             let sockets = endpoint.bound_sockets();
@@ -1588,8 +1605,8 @@ impl Node {
                 }
             }));
         }
-        if let Some(mdns) = mdns {
-            tasks.push(tokio::spawn(watch_mdns(inner.clone(), mdns)));
+        if opts.mode != NetMode::Local && !native_lan {
+            tasks.push(tokio::spawn(watch_mdns(inner.clone())));
         }
         if let Some(r) = records {
             tasks.push(tokio::spawn(r.own.run()));
@@ -2006,6 +2023,19 @@ mod inflight_tests {
 mod discovery_tests {
     use super::*;
     use link::{CustomAddr, TRANSPORT_BLUETOOTH, TRANSPORT_MESH, TRANSPORT_PEER_WIFI};
+
+    #[tokio::test(start_paused = true)]
+    async fn mdns_retries_until_an_interface_returns_with_bounded_backoff() {
+        let start = tokio::time::Instant::now();
+        let mut attempts = Vec::new();
+        let service = retry_mdns(|| {
+            attempts.push(start.elapsed().as_secs());
+            if attempts.len() < 8 { Err("no multicast interface") } else { Ok("bound") }
+        })
+        .await;
+        assert_eq!(service, "bound");
+        assert_eq!(attempts, [0, 1, 3, 7, 15, 31, 61, 91]);
+    }
 
     #[test]
     fn direct_discovery_excludes_mesh_and_recent_exchanges() {
