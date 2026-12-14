@@ -172,7 +172,6 @@ a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; 
   line-height: 30px;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .js .hero-mark:not(.is-still) { background-image: url("assets/mark/mycel-grow-start.webp"); }
   .js .hero-mark:not(.is-still) video { display: block; }
   .hero h1, .hero .lede, .hero .actions, .hero .fine, .hero-art-frame {
     animation: hero-text-enter var(--dur-enter) var(--ease-enter) backwards;

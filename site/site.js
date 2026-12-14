@@ -101,50 +101,67 @@ function heroMark() {
     return;
   }
 
-  const showStill = () => {
+  let settleTimer;
+  let observer;
+  function showStill() {
     if (mark.classList.contains('is-still')) return;
-    clearTimeout(startup);
-    document.removeEventListener('visibilitychange', start);
-    motionPreference.removeEventListener('change', onMotionChange);
+    // The browser can discard a paused video's frame when it goes offscreen.
     mark.classList.add('is-still');
+    clearTimeout(settleTimer);
+    observer?.disconnect();
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    motionPreference.removeEventListener('change', onMotionChange);
+    video.onerror = null;
     video.pause();
     video.removeAttribute('src');
     video.load();
-  };
+  }
   const onMotionChange = ({ matches }) => {
     if (matches) showStill();
   };
   const play = (url, next) => {
-    const fail = () => {
+    const fail = error => {
       if (video.getAttribute('src') !== url) return;
       video.onerror = null;
-      next();
+      if (error?.name === 'NotAllowedError') showStill();
+      else next();
     };
     video.onerror = fail;
     video.src = url;
-    video.play().catch(error => {
-      if (error.name === 'NotAllowedError') showStill();
-      else fail();
-    });
+    video.play().catch(fail);
   };
-  function start() {
-    if (document.hidden) return;
-    document.removeEventListener('visibilitychange', start);
+  function onVisibilityChange() {
+    if (document.hidden) {
+      if (video.hasAttribute('src')) showStill();
+      return;
+    }
     if (motionPreference.matches) {
       showStill();
       return;
     }
     video.muted = true;
-    startup = setTimeout(showStill, 3500);
+    settleTimer = setTimeout(showStill, 3500);
     if (video.canPlayType('video/mp4')) play(video.dataset.mp4, () => play(video.dataset.webm, showStill));
     else play(video.dataset.webm, showStill);
   }
 
-  let startup;
-  video.addEventListener('playing', () => clearTimeout(startup), { once: true });
+  video.addEventListener('playing', () => {
+    clearTimeout(settleTimer);
+    const duration = Number.isFinite(video.duration) ? video.duration * 1000 : 3500;
+    settleTimer = setTimeout(showStill, duration + 1000);
+    video.onerror = showStill;
+    video.addEventListener('pause', showStill, { once: true });
+  }, { once: true });
+  video.addEventListener('ended', showStill, { once: true });
+  if ('IntersectionObserver' in window) {
+    observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) showStill();
+    });
+    observer.observe(mark);
+  }
   motionPreference.addEventListener('change', onMotionChange);
-  document.addEventListener('visibilitychange', start);
-  start();
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  onVisibilityChange();
 }
 
 heroMark();
