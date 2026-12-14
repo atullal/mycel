@@ -66,7 +66,7 @@ const analyticsToken = process.env.MYCEL_WEB_ANALYTICS_TOKEN || '';
 if (analyticsToken && !/^[0-9a-f]{32}$/.test(analyticsToken)) throw new Error('Invalid Cloudflare Web Analytics site token');
 const analyticsScript = 'https://static.cloudflareinsights.com/beacon.min.js';
 const analyticsEndpoint = 'https://cloudflareinsights.com/cdn-cgi/rum';
-const socialImagePath = 'assets/screens/mac-group-light.png';
+const socialImagePath = 'assets/mycel-social.png';
 const appleInstall = process.env.MYCEL_IOS_INSTALL_URL || '';
 if (appleInstall) {
   const url = new URL(appleInstall);
@@ -312,7 +312,10 @@ function head({ root, path, title, description, article, updated, entities = [] 
 <meta property="og:description" content="${esc(description)}">
 <meta property="og:type" content="${article ? 'article' : 'website'}">
 <meta property="og:image" content="${esc(socialImage)}">
-<meta property="og:image:alt" content="The Mycel group chat and chat list on a Mac">
+<meta property="og:image:alt" content="Mycel. Private messaging with or without the internet.">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:type" content="image/png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="${root}assets/favicon.png" type="image/png" sizes="64x64">
 <link rel="apple-touch-icon" href="${root}assets/app-icon.png">

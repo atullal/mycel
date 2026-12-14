@@ -80,6 +80,8 @@ async function screenshotSize(path) {
   assert.equal(file.toString('ascii', 1, 4), 'PNG', path);
   return [file.readUInt32BE(16), file.readUInt32BE(20)];
 }
+assert.ok(home.includes('<meta property="og:image" content="https://mycel-chat.com/assets/mycel-social.png">'));
+assert.deepEqual(await screenshotSize('assets/mycel-social.png'), [1280, 640]);
 for (const [tag, path] of home.matchAll(/<(?:img|source) [^>]*?src(?:set)?="(assets\/screens\/[^"]+\.png)"[^>]*>/g)) {
   const size = await screenshotSize(path);
   if (tag.startsWith('<source')) {

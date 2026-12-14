@@ -1,7 +1,11 @@
 <p align="center">
-  <img src="design/brand/mark-3d/stills/mark-256.png" width="88" height="88" alt="">
+  <a href="https://mycel-chat.com/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="design/brand/lockup-black-96@3x.png">
+      <img src="design/brand/lockup-light-40@3x.png" alt="Mycel" width="266" height="96">
+    </picture>
+  </a>
 </p>
-<h1 align="center">Mycel</h1>
 <p align="center">Private messaging with or without the internet.</p>
 <p align="center">
   <a href="https://mycel-chat.com/#download">Download</a> ·
