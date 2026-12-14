@@ -316,7 +316,7 @@ it.
 | --- | --- | --- |
 | iPhone, iPad, Mac, Watch | Inter static TTFs, registered in the app bundle | 400, 500, 600, 700 |
 | Android | `res/font/inter_*.ttf`, `inter_display_*.ttf`, `inter.xml` | 400, 500, 600, 700 (600 is drawn as 600, not Medium) |
-| Linux | `InterVariable.ttf`, registered before any widget exists | 400, 500, 600, 700 |
+| Linux | `InterVariable.ttf` and `InterDisplay-SemiBold.ttf`, registered before any widget exists | 400, 500, 600, 700 |
 
 Inter Display SemiBold sets the `display` and `callName` roles. The
 wordmark is outlined from Inter Semibold and never set as live text.

@@ -1,6 +1,23 @@
 # Screenshot capture plan
 
-Capture from the signed candidate or a simulator build of the same source revision with the same feature flags. Replace the old captures after the new UI lands. These are shot directions. No new images have been captured.
+Capture from the signed candidate or a simulator build of the same source revision with the same feature flags. Use the steps below to plan captures. Record which revision produced each set. Recapture affected views when the interface changes.
+
+## Visual review
+
+1. **Record the build.** Use a disposable profile and the packaged app. Record the revision, package hash, OS, device, appearance, text size and locale. Mark simulator and debug results explicitly. Compare the prior build and candidate with the same data.
+2. **Check the whole screen.** Open each changed view through ordinary taps, then check it after layout settles and after relaunch. Include the smallest supported width, a wide layout, light and dark appearances, default and enlarged text, and a long name. Verify the latest message, composer, keyboard, status text, focus and primary action stay visible.
+3. **Inspect the details.** View captures at native size and enlarge the header, avatar, badges, icons and text baselines. Compare insets on opposite sides of circular controls. Try initials, a photo and a right-to-left locale. Check the rendered font and weight against the [type scale](../../design/DESIGN.md). A bundled font file alone cannot show which face the platform chose.
+4. **Turn each defect into a check.** Reproduce it on the earlier build. Add a failing assertion for the affected control or state, then rerun it against the package. For example, [the GTK test](../../apps/linux/test_typography.py) checks the font that drew the glyphs, text scaling and the four insets of the profile avatar.
+5. **Record the review.** Attach privacy-safe before and after images with the expected and observed results. Have a second reviewer inspect them where available. Record any untested configuration or unresolved difference. Keep affected store captures out of the submission until reviewed.
+
+The GTK package check runs in native CI under Xvfb. For a local run with the same display backend, install Xvfb and xauth and run the following after extracting the candidate.
+
+```sh
+stage=$(mktemp -d)
+dpkg-deb --extract dist-release/native/*.deb "$stage"
+GTK_A11Y=none GSK_RENDERER=cairo GDK_BACKEND=x11 xvfb-run -a \
+  /usr/bin/python3 apps/linux/test_typography.py "$stage/usr/bin/mycel-gtk"
+```
 
 ## A single test conversation
 

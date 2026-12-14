@@ -80,14 +80,16 @@ def register_font(paths):
     return None
 
 
-def font_match(family="Inter"):
-    """What fontconfig picks for `family`, for Diagnostics."""
-    try:
-        result = GLib.spawn_sync(None, ["fc-match", family], None, GLib.SpawnFlags.SEARCH_PATH, None)
-    except GLib.Error:
-        return None
-    output = result[1].decode(errors="replace").strip() if result[1] else ""
-    return output or None
+def font_match(widget):
+    """Report the face Pango actually uses, including process-private fonts."""
+    layout = widget.create_pango_layout("Mycel")
+    iterator = layout.get_iter()
+    run = iterator.get_run_readonly()
+    if run is None:
+        return "unknown"
+    item = run.item  # The analysis borrows its parent item.
+    font = item.analysis.font
+    return font.describe().get_family() if font else "unknown"
 
 
 # ---- GSettings ---------------------------------------------------------------------

@@ -19,7 +19,7 @@ jobs:
         run: |
           sudo apt-get -o Acquire::Retries=3 update
           sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
-            libasound2-dev libdbus-1-dev libssl-dev dpkg-dev python3-venv appstream desktop-file-utils gettext \
+            libasound2-dev libdbus-1-dev libssl-dev dpkg-dev python3-venv appstream desktop-file-utils gettext xvfb xauth \
             python3-gi python3-gst-1.0 gir1.2-gtk-4.0 gir1.2-gst-plugins-base-1.0 \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav
       - name: Encode and decode synthetic video without a camera
@@ -38,13 +38,19 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: python3 scripts/eval-native.py --rounds 2
       - run: scripts/package-native-linux.sh
-      - name: Validate desktop integration in the Debian package
+      - name: Check desktop metadata, fonts and avatar alignment in the Debian package
         run: |
           stage=$(mktemp -d)
           dpkg-deb --extract dist-release/native/*.deb "$stage"
           desktop-file-validate "$stage"/usr/share/applications/*.desktop
           appstreamcli validate --no-net "$stage"/usr/share/metainfo/*.metainfo.xml
           appstreamcli validate-tree --no-net "$stage"
+          for font in InterVariable.ttf InterDisplay-SemiBold.ttf OFL.txt; do
+            cmp "design/fonts/inter/$font" "$stage/usr/lib/mycel/fonts/$font"
+          done
+          # Resolve real glyphs in the extracted launcher, including the display face.
+          GTK_A11Y=none GSK_RENDERER=cairo GDK_BACKEND=x11 xvfb-run -a \
+            /usr/bin/python3 apps/linux/test_typography.py "$stage/usr/bin/mycel-gtk"
       - run: cd dist-release/native && sha256sum ./*.deb > SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

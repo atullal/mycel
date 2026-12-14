@@ -1,0 +1,125 @@
+"""Check GTK profile alignment and shaped text in the source tree or an installed package.
+
+xvfb-run -a /usr/bin/python3 apps/linux/test_typography.py [path/to/mycel-gtk]
+"""
+
+import runpy
+import sys
+from pathlib import Path
+
+
+def face(label):
+    # The requested family can be correct even when the font failed to load.
+    # Inspect the actual Latin glyph run, not a separate fc-match process.
+    layout = label.get_layout()
+    iterator = layout.get_iter()
+    run = iterator.get_run_readonly()
+    assert run is not None, "GTK did not shape the test label"
+    # Analysis borrows its parent Pango.Item. Keep the boxed item alive.
+    item = run.item
+    family = item.analysis.font.describe().get_family()
+    # Variable faces can report the base instance in describe(). The layout
+    # context carries the weight that GTK selected for this particular role.
+    weight = layout.get_context().get_font_description().get_weight()
+    return family, int(weight), item.analysis.font.describe_with_absolute_size().get_size() / 1024
+
+
+def check_profile(app, box):
+    """Measure the inner avatar in the actual GTK button coordinate system."""
+    gtk = app["Gtk"]
+    for direction in (gtk.TextDirection.LTR, gtk.TextDirection.RTL):
+        button = gtk.Button(css_classes=["ring", "you"])
+        button.set_direction(direction)
+        box.append(button)
+        face = app["profile_face"]({"id": "qa", "name": "River Iris"}, 24)
+        button.set_child(face)
+        size = app["SIZE_RING"]
+        button.allocate(size, size, -1, None)
+        avatar = face.get_child()
+        ok, rect = avatar.compute_bounds(button)
+        assert ok and avatar.text == "RI"
+        x, y = rect.get_x(), rect.get_y()
+        gaps = (x, y, size - x - rect.get_width(), size - y - rect.get_height())
+        print(f"Profile {direction.value_nick} insets: {gaps}")
+        assert rect.get_width() == rect.get_height() == 24
+        assert max(gaps) - min(gaps) <= 1 and min(gaps) > 0, f"Off-center profile: {gaps}"
+
+
+def check_bubble(app, box):
+    bubble = app["Bubble"](True, "single", box)
+    bubble.add_css_class("mine")
+    box.append(bubble)
+    for bottom in (8, 6):
+        if bottom == 6:
+            bubble.add_css_class("with-meta")
+        bubble.allocate(150, 60, -1, None)
+        rect, origin = bubble.gradient_geometry()
+        assert (rect.get_x(), rect.get_y(), rect.get_width(), rect.get_height()) == (-12, -8, 150, 60)
+        assert origin == -8
+        assert bubble.get_height() == 60 - 8 - bottom
+
+
+def check_scale(app, dpi):
+    gtk = app["Gtk"]
+    gtk.Settings.get_default().set_property("gtk-xft-dpi", dpi * 1024)
+
+    def system_face():
+        window = gtk.Window()
+        label = gtk.Label(label="Mycel")
+        window.set_child(label)
+        try:
+            return face(label)
+        finally:
+            window.destroy()
+
+    before = system_face()
+    providers = []
+    directory = next(d for d in app["support_dirs"]() if (d / "mycel-tokens.css").is_file())
+    tokens = (directory / "mycel-tokens.css").read_text(encoding="utf-8")
+    display = app["Gdk"].Display.get_default()
+    priority = gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+    for css, offset in [(tokens, 0), (app["app_css"](tokens), 2)]:
+        provider = gtk.CssProvider()
+        providers.append(provider)
+        app["load_css"](provider, css)
+        gtk.StyleContext.add_provider_for_display(display, provider, priority + offset)
+
+    expected = {"": ("Inter Variable", None, None)}
+    for role, style in app["TOKENS"].TYPE_DESKTOP.items():
+        family = "Inter Display" if style.family == "display" else "Inter Variable"
+        expected["t-" + role.replace("_", "-")] = (family, style.weight, style.size * dpi / 96)
+    expected["code"] = expected["t-code"]
+    window = gtk.Window()
+    window.add_css_class("mycel")
+    box = gtk.Box(orientation=gtk.Orientation.VERTICAL)
+    window.set_child(box)
+    try:
+        check_profile(app, box)
+        check_bubble(app, box)
+        for role, (family, weight, size) in expected.items():
+            label = app["label"]("Mycel", role)
+            box.append(label)
+            actual, selected, pixels = face(label)
+            name = role or "plain"
+            print(f"{name}: {actual} {selected} {pixels:g}px")
+            assert actual == family, f"{name} resolved to {actual}, expected {family}"
+            assert weight is None or selected == weight, f"{name} weight {selected}, expected {weight}"
+            assert size is None or abs(pixels - size) < 0.1, f"{name} size {pixels}, expected {size}"
+        assert app["DESKTOP"].font_match(window) == "Inter Variable"
+        after = system_face()
+        assert after == before, f"System label changed from {before} to {after}"
+    finally:
+        window.destroy()
+        for provider in providers:
+            gtk.StyleContext.remove_provider_for_display(display, provider)
+
+
+def main(path):
+    app = runpy.run_path(str(path.resolve()), run_name="mycel_qa")
+    app["Gtk"].init()
+    for dpi in (96, 120):
+        check_scale(app, dpi)
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).with_name("mycel-gtk"))

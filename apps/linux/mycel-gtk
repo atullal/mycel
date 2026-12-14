@@ -160,9 +160,10 @@ PHOTOS = support_module("mycel_photo")
 _here = Path(__file__).resolve()
 _, ngettext = DESKTOP.translations([_here.parent.parent / "share/locale", _here.parent / "locale"])
 # Inter is registered before any widget exists, so the first layout already uses it.
-INTER = DESKTOP.register_font(
-    [d / "fonts/InterVariable.ttf" for d in support_dirs()] + [_here.parents[2] / "design/fonts/inter/InterVariable.ttf"]
-)
+FONT_DIRS = [d / "fonts" for d in support_dirs()] + [_here.parents[2] / "design/fonts/inter"]
+UI_FONT = "Inter Variable"
+for filename in ("InterVariable.ttf", "InterDisplay-SemiBold.ttf"):
+    DESKTOP.register_font([d / filename for d in FONT_DIRS])
 DIRECTIONAL = {"chevron-left", "chevron-right", "reply", "forward", "log-out", "arrow-left"}
 
 
@@ -199,12 +200,13 @@ def type_style(role):
         for key in (role, role.replace("_", "")):
             if key in table:
                 t = table[key]
-                return (t.size, t.line, t.weight, t.tracking)
+                return (t.size, t.line, t.weight, t.tracking, t.family)
         camel = re.sub(r"_(\w)", lambda m: m.group(1).upper(), role)
         if camel in table:
             t = table[camel]
-            return (t.size, t.line, t.weight, t.tracking)
-    return TYPE_FALLBACK[role]
+            return (t.size, t.line, t.weight, t.tracking, t.family)
+    family = "display" if role in ("display", "call_name") else "ui"
+    return (*TYPE_FALLBACK[role], family)
 
 
 R_SM = token("R_SM", 6)
@@ -894,15 +896,16 @@ class AvatarFace(Gtk.Widget):
             snapshot.append_color(Palette.get("tint_" + self.tone), rect)
             if self.text:
                 layout = self.create_pango_layout(self.text)
-                font = Pango.FontDescription.from_string("Inter")
+                font = Pango.FontDescription()
+                font.set_family(UI_FONT)
                 font.set_weight(Pango.Weight.SEMIBOLD)
                 # Absolute size: Large Text scales points, and initials must not grow.
                 font.set_absolute_size(INITIALS_SIZE.get(size, max(11, round(size * 0.375))) * Pango.SCALE)
                 layout.set_font_description(font)
-                _ink, logical = layout.get_pixel_extents()
+                ink, _logical = layout.get_pixel_extents()
                 snapshot.save()
                 snapshot.translate(
-                    Graphene.Point().init((size - logical.width) / 2 - logical.x, (size - logical.height) / 2 - logical.y)
+                    Graphene.Point().init(round((size - ink.width) / 2) - ink.x, round((size - ink.height) / 2) - ink.y)
                 )
                 snapshot.append_layout(layout, Palette.get("avatar_ink_" + self.tone))
                 snapshot.restore()
@@ -947,6 +950,14 @@ def avatar(key, name, size=40, status=None, ground="surface", photo=None, neutra
         dot.set_margin_bottom(-2)
         holder.add_overlay(dot)
     return holder
+
+
+def profile_face(person, size):
+    # List avatars align to the leading edge. A button needs equal insets,
+    # including when its child is replaced after a profile photo update.
+    face = avatar(person.get("id") or person["name"], person["name"], size, photo=person.get("photo"))
+    face.set_halign(Gtk.Align.CENTER)
+    return face
 
 
 def group_avatar(members, size=40, ground="surface"):
@@ -1243,11 +1254,16 @@ def media_module():
 
 
 def type_css():
-    lines = []
+    ui = f'"{UI_FONT}", "Inter", sans-serif'
+    lines = [f"window.mycel, .mycel-pop {{ font-family: {ui}; }}"]
     for role in TYPE_FALLBACK:
-        size, line, weight, tracking = type_style(role)
+        size, _line, weight, tracking, family = type_style(role)
+        fonts = f'"Inter Display", {ui}' if family == "display" else ui
+        # Points respect GNOME Large Text. Keep avatar initials fixed in pixels.
+        selector = ".t-code, .code" if role == "code" else ".t-" + role.replace("_", "-")
         lines.append(
-            f".t-{role.replace('_', '-')} {{ font-size: {size}px; font-weight: {weight}; letter-spacing: {tracking * size:.2f}px; }}"
+            f"{selector} {{ font-family: {fonts}; font-size: {size * 0.75:g}pt; "
+            f"font-weight: {weight}; letter-spacing: {tracking * size:.2f}px; }}"
         )
     return "\n".join(lines)
 
@@ -1362,7 +1378,7 @@ button.pill:disabled {{ opacity: 0.4; }}
 .searchbox:focus-within {{ background: @mycel_raised; box-shadow: 0 0 0 2px {focus}; }}
 .searchbox:focus-within .glyph.lead {{ color: @mycel_ink_2; }}
 .searchbox text {{ background: transparent; color: @mycel_ink; }}
-.searchbox text placeholder {{ color: @mycel_ink_3; }}
+.searchbox text placeholder {{ color: @mycel_ink_2; opacity: 1; }}
 button.clear {{ min-width: 24px; min-height: 24px; padding: 0; border-radius: 999px; background: transparent; border: none; box-shadow: none; }}
 .clear-dot {{ background: @mycel_ink_3; color: @mycel_raised; border-radius: 999px; min-width: 16px; min-height: 16px; }}
 
@@ -1513,7 +1529,7 @@ button.list-row:hover, button.list-row:active {{ background: @mycel_fill_pressed
 .details-header {{ min-height: {SIZE_HEADER}px; }}
 .quick-caption {{ color: @mycel_ink_2; }}
 button.ring.large {{ min-width: 40px; min-height: 40px; }}
-.code {{ font-family: monospace; font-size: 15px; font-weight: 500; color: @mycel_ink; }}
+.code, .t-code {{ font-feature-settings: "tnum", "zero"; color: @mycel_ink; }}
 
 window.sheet {{ background: @mycel_bg; border-radius: {R_SHEET}px; }}
 window.sheet.csd {{ box-shadow: {pop}; }}
@@ -1590,7 +1606,7 @@ button.toast-action {{ background: transparent; border: none; box-shadow: none; 
 .black button.pill.primary {{ background: {accent_on_black}; color: {accent_ink_on_black}; }}
 .black button.pill.primary:hover, .black button.pill.primary:active {{ background: {accent_hover_on_black}; }}
 .black entry:focus-within {{ box-shadow: 0 0 0 2px alpha({accent_on_black}, 0.45); }}
-.black entry placeholder, .black entry text placeholder {{ color: alpha({white}, 0.45); }}
+.black entry placeholder, .black entry text placeholder {{ color: {on_black_2}; opacity: 1; }}
 button.call {{ min-width: 64px; min-height: 64px; padding: 0; border-radius: 999px; border: none; box-shadow: none; color: {white}; }}
 button.call.decline {{ background: {decline}; }}
 button.call.accept {{ background: {accept}; }}
@@ -1991,21 +2007,26 @@ class Bubble(Gtk.Box):
             return big, top_trailing, bottom_trailing, big
         return top_trailing, big, big, bottom_trailing
 
+    def gradient_geometry(self):
+        # GTK draws in content coordinates. The bubble extends through the
+        # CSS padding, including the shorter bottom inset under a timestamp.
+        _, rect = self.compute_bounds(self)
+        found, bounds = self.compute_bounds(self.column)
+        origin = rect.get_y() - (bounds.get_y() if found else 0)
+        return rect, origin
+
     def do_snapshot(self, snapshot):
         painted = self.mine and not self.has_css_class("deleted") and not self.has_css_class("photo")
         if painted and self.column is not None:
-            width, height = self.get_width(), self.get_height()
-            rect = Graphene.Rect().init(0, 0, width, height)
+            rect, origin = self.gradient_geometry()
             rounded = Gsk.RoundedRect()
             tl, tr, br, bl = (Graphene.Size().init(r, r) for r in self.corners())
             rounded.init(rect, tl, tr, br, bl)
             snapshot.push_rounded_clip(rounded)
-            found, bounds = self.compute_bounds(self.column)
-            top = bounds.get_y() if found else 0
             snapshot.append_linear_gradient(
                 rect,
-                Graphene.Point().init(0, -top),
-                Graphene.Point().init(0, max(1, self.column.get_height()) - top),
+                Graphene.Point().init(0, origin),
+                Graphene.Point().init(0, origin + max(1, self.column.get_height())),
                 mine_stops(),
             )
             snapshot.pop()
@@ -2431,7 +2452,7 @@ class Messenger(Gtk.Application):
 
         def update(person):
             self.profile = person
-            face.set_child(avatar(person["id"], person["name"], size, photo=person.get("photo")))
+            face.set_child(profile_face(person, size))
             self.refresh(True)
 
         def options(_button):
@@ -2443,7 +2464,7 @@ class Messenger(Gtk.Application):
                     _("Remove your photo?"), actions=[(_("Remove"), remove)])))
             self.options(_("Your photo"), choices)
 
-        face.set_child(avatar(self.profile["id"], self.profile["name"], size, photo=self.profile.get("photo")))
+        face.set_child(profile_face(self.profile, size))
         face.set_tooltip_text(_("Change your photo"))
         face.connect("clicked", options)
         self.photo_drop(face, update)
@@ -3003,9 +3024,7 @@ class Messenger(Gtk.Application):
             photo = (self.profile.get("photo") or {}).get("blob")
             if getattr(self, "you_shown", None) != (self.profile["name"], photo) or rebuild:
                 self.you_shown = (self.profile["name"], photo)
-                self.you_button.set_child(
-                    avatar(self.profile.get("id") or self.profile["name"], self.profile["name"], 24, photo=self.profile.get("photo"))
-                )
+                self.you_button.set_child(profile_face(self.profile, 24))
             self.inbox()
             key = (selected, chat["request"], chat["active"], chat["myRole"], chat["title"], len(chat["members"])) if chat else None
             empty = None if chat else ("first-run" if not self.chats else "idle")
@@ -5400,7 +5419,7 @@ class Messenger(Gtk.Application):
             summary = "\n".join(
                 (
                     f"Mycel · Linux · GTK {gtk}",
-                    "Interface font: " + (DESKTOP.font_match("Inter") or "unknown") + (" (bundled Inter)" if INTER else ""),
+                    "Interface font: " + DESKTOP.font_match(self.window),
                     "Background: " + ("portal" if DESKTOP.sandboxed() else "direct") + (", keep running" if self.keep_running else ""),
                     "Ringtone: " + ("available" if self.ringer.available else "silent (no GSound or libcanberra)"),
                     f"Network mode: {mode}",
