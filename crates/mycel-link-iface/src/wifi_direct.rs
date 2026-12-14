@@ -31,8 +31,7 @@ use anyhow::{Context as _, Result};
 use futures_util::StreamExt;
 use mycel_crypto::SignPk;
 use parking_lot::Mutex;
-use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
-use zbus::{Connection, Proxy};
+use zbus::{Connection, OwnedObjectPath, OwnedVariant, Proxy, Variant};
 
 const SERVICE: &str = "fi.w1.wpa_supplicant1";
 const ROOT: &str = "/fi/w1/wpa_supplicant1";
@@ -76,7 +75,7 @@ pub fn mycel_key(exts: &[Vec<u8>]) -> Option<SignPk> {
     exts.iter().find_map(|e| Some(SignPk(e.strip_prefix(MARKER.as_slice())?.get(..32)?.try_into().ok()?)))
 }
 
-fn args<'a>(pairs: &[(&'a str, Value<'a>)]) -> HashMap<&'a str, Value<'a>> {
+fn args<'a>(pairs: &[(&'a str, Variant<'a>)]) -> HashMap<&'a str, Variant<'a>> {
     pairs.iter().cloned().collect()
 }
 
@@ -89,14 +88,14 @@ async fn session(me: SignPk, status: &Status) -> Result<()> {
     let mut p2p = None;
     for path in ifaces {
         let p = Proxy::new(&conn, SERVICE, path.clone(), P2P).await?;
-        if p.get_property::<HashMap<String, OwnedValue>>("P2PDeviceConfig").await.is_ok() {
+        if p.get_property::<HashMap<String, OwnedVariant>>("P2PDeviceConfig").await.is_ok() {
             p2p = Some((path, p));
             break;
         }
     }
     let (path, p2p) = p2p.context("no Wi-Fi interface with P2P support")?;
     let exts: Vec<Vec<u8>> = vec![marker(&me)];
-    p2p.set_property("P2PDeviceConfig", args(&[("VendorExtension", Value::from(exts))]))
+    p2p.set_property("P2PDeviceConfig", args(&[("VendorExtension", Variant::from(exts))]))
         .await
         .context("can't set our P2P vendor extension")?;
     let mut found = p2p.receive_signal("DeviceFound").await?;
@@ -124,11 +123,11 @@ async fn session(me: SignPk, status: &Status) -> Result<()> {
                 if peer_is_go {
                     crate::log(format_args!("Wi-Fi Direct: joining {}'s group", crate::short(&key)));
                     tried.insert(peer.clone(), Instant::now());
-                    connect(&p2p, &peer, &[("join", Value::from(true))]).await;
+                    connect(&p2p, &peer, &[("join", Variant::from(true))]).await;
                 } else if me.0 < key.0 {
                     crate::log(format_args!("Wi-Fi Direct: forming a group with {}", crate::short(&key)));
                     tried.insert(peer.clone(), Instant::now());
-                    connect(&p2p, &peer, &[("go_intent", Value::from(15i32))]).await;
+                    connect(&p2p, &peer, &[("go_intent", Variant::from(15i32))]).await;
                 }
                 // (the higher key waits for the lower one's request)
             }
@@ -136,7 +135,7 @@ async fn session(me: SignPk, status: &Status) -> Result<()> {
                 let Ok((peer, _pw, _intent)) = m.body().deserialize::<(OwnedObjectPath, u16, u8)>() else { continue };
                 if group.is_none() && peer_info(&conn, &peer).await.is_some() {
                     crate::log(format_args!("Wi-Fi Direct: accepting a group from {}", peer.as_str()));
-                    connect(&p2p, &peer, &[("go_intent", Value::from(0i32))]).await;
+                    connect(&p2p, &peer, &[("go_intent", Variant::from(0i32))]).await;
                 }
             }
             Some(m) = pbc_req.next() => {
@@ -147,13 +146,11 @@ async fn session(me: SignPk, status: &Status) -> Result<()> {
                     && peer_info(&conn, &peer).await.is_some()
                 {
                     let wps = Proxy::new(&conn, SERVICE, gif.clone(), WPS).await?;
-                    let _ = wps.call_method("Start", &args(&[("Role", Value::from("enrollee")), ("Type", Value::from("pbc"))])).await;
+                    let _ = wps.call_method("Start", &args(&[("Role", Variant::from("enrollee")), ("Type", Variant::from("pbc"))])).await;
                 }
             }
             Some(m) = started.next() => {
-                let Ok(info) = m.body().deserialize::<HashMap<String, OwnedValue>>() else { continue };
-                let role = info.get("role").and_then(|v| String::try_from(v.clone()).ok()).unwrap_or_default();
-                let Some(gif) = info.get("interface_object").and_then(|v| OwnedObjectPath::try_from(v.clone()).ok()) else { continue };
+                let Some((role, gif)) = group_started(&m) else { continue };
                 let name: String = Proxy::new(&conn, SERVICE, gif.clone(), IFACE).await?.get_property("Ifname").await.unwrap_or_default();
                 crate::log(format_args!("Wi-Fi Direct: group up on {name} as {role}"));
                 *status.lock() = Some(format!("In a group on {name} ({})", if role == "GO" { "owner" } else { "member" }));
@@ -177,6 +174,14 @@ async fn session(me: SignPk, status: &Status) -> Result<()> {
     }
 }
 
+/// GroupStarted uses a D-Bus object path for the group interface.
+fn group_started(message: &zbus::Message) -> Option<(String, OwnedObjectPath)> {
+    let mut info = message.body().deserialize::<HashMap<String, OwnedVariant>>().ok()?;
+    let interface = OwnedObjectPath::try_from(info.remove("interface_object")?).ok()?;
+    let role = info.remove("role").and_then(|v| String::try_from(v).ok()).unwrap_or_default();
+    Some((role, interface))
+}
+
 /// A peer's node key if it is a Mycel device, and whether it owns a group.
 async fn peer_info(conn: &Connection, peer: &OwnedObjectPath) -> Option<(SignPk, bool)> {
     let p = Proxy::new(conn, SERVICE, peer.clone(), PEER).await.ok()?;
@@ -188,8 +193,8 @@ async fn peer_info(conn: &Connection, peer: &OwnedObjectPath) -> Option<(SignPk,
 }
 
 /// Push-button connect to `peer`, plus `extra` arguments.
-async fn connect(p2p: &Proxy<'_>, peer: &OwnedObjectPath, extra: &[(&str, Value<'_>)]) {
-    let mut a = args(&[("peer", Value::from(peer.as_ref())), ("wps_method", Value::from("pbc"))]);
+async fn connect(p2p: &Proxy<'_>, peer: &OwnedObjectPath, extra: &[(&str, Variant<'_>)]) {
+    let mut a = args(&[("peer", Variant::from(peer.as_ref())), ("wps_method", Variant::from("pbc"))]);
     a.extend(extra.iter().cloned());
     if let Err(e) = p2p.call_method("Connect", &a).await {
         crate::log(format_args!("Wi-Fi Direct: connect failed: {e}"));
@@ -199,6 +204,19 @@ async fn connect(p2p: &Proxy<'_>, peer: &OwnedObjectPath, extra: &[(&str, Value<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn group_started_requires_a_dbus_object_path() -> Result<()> {
+        let path = OwnedObjectPath::try_from("/fi/w1/wpa_supplicant1/Interfaces/2")?;
+        let signal = |interface| {
+            let info = args(&[("role", Variant::from("GO")), ("interface_object", interface)]);
+            zbus::Message::signal(ROOT, P2P, "GroupStarted").build(&info)
+        };
+        let valid = signal(Variant::from(path.as_ref()))?;
+        assert_eq!(group_started(&valid), Some(("GO".to_owned(), path.clone())));
+        assert_eq!(group_started(&signal(Variant::from(path.as_str()))?), None);
+        Ok(())
+    }
 
     #[test]
     fn marks_mycel_devices() {
