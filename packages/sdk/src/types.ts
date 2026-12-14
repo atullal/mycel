@@ -99,6 +99,8 @@ export interface ConversationSummary {
   title: string;
   /** True for a 1:1 conversation. */
   direct: boolean;
+  /** Private notes for this profile. Older runtimes omit this field. */
+  selfChat?: boolean;
   members: Member[];
   lastMessage: MessageView | null;
   unread: number;

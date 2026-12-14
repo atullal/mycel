@@ -21,8 +21,7 @@ struct AttachmentView: View {
     let allowed: Bool
     var size: UInt64? = nil
     var isMine = false
-    /// The bubble's colour for glyphs and the played part of a voice note: accent on
-    /// mine and theirs, the sender's tone on a group tint.
+    /// Incoming voice notes use the sender’s tone in groups and the accent in direct chats.
     var tone: Color = Theme.accent
     /// Corner radius for photos; 0 when the bubble clips them edge to edge.
     var corner: CGFloat = Theme.Radius.quote
@@ -73,7 +72,7 @@ struct AttachmentView: View {
             .buttonStyle(.plain).accessibilityLabel("Play " + file.name)
         } else if kind == .audio {
             AudioPlayBar(file: file, local: local, showsName: !file.name.lowercased().hasPrefix("voice note"),
-                         downloading: loading, progress: model.transfers[file.blob], tone: tone) { fetch() }
+                         downloading: loading, progress: model.transfers[file.blob], tone: isMine ? Theme.mineInk : tone, isMine: isMine) { fetch() }
             if let error { failureLine(error) }
         } else {
             VStack(alignment: .leading, spacing: 6) {
@@ -99,7 +98,7 @@ struct AttachmentView: View {
     @ViewBuilder private var trailing: some View {
         if local != nil {
             Button { preview = local } label: { Label("Open " + file.name, systemImage: "arrow.up.forward.square") }
-                .buttonStyle(HeaderIconButtonStyle(tint: Theme.accent)).help("Open")
+                .buttonStyle(HeaderIconButtonStyle(tint: isMine ? Theme.mineInk : Theme.accent)).help("Open")
         } else if loading {
             Button { pause() } label: { ProgressRing(value: model.transfers[file.blob], size: 26, glyph: "pause.fill") }
                 .buttonStyle(.plain).frame(width: 34, height: 34).accessibilityLabel("Pause download").help("Pause")
@@ -108,7 +107,7 @@ struct AttachmentView: View {
                 Label(outOfSpace ? "Try again" : paused ? "Resume download" : "Download " + file.name,
                       systemImage: paused || outOfSpace ? "arrow.clockwise" : "arrow.down.to.line")
             }
-            .buttonStyle(HeaderIconButtonStyle(tint: Theme.accent))
+            .buttonStyle(HeaderIconButtonStyle(tint: isMine ? Theme.mineInk : Theme.accent))
             .help(paused ? "Resume" : "Download")
         }
     }
@@ -185,17 +184,17 @@ extension AttachmentView {
         var inert = false
         var isMine = false
         @ViewBuilder var trailing: Trailing
-        /// DESIGN.md §7.3 file: tile 40, radius 8, white 60 % on yours (surface-2 on
+        /// DESIGN.md §7.3 file: tile 40, radius 8, white 18 % on yours (surface-2 on
         /// theirs), glyph 20 accent; name 15/20 medium, middle-truncated; size in meta.
         var body: some View {
             HStack(spacing: 10) {
                 Image(systemName: icon).font(.system(size: 17, weight: .regular))
-                    .foregroundStyle(inert ? Theme.ink3 : Theme.accent)
+                    .foregroundStyle(inert ? Theme.ink3 : (isMine ? Theme.mineInk : Theme.accent))
                     .frame(width: 40, height: 40)
-                    .background(isMine ? AnyShapeStyle(Color.white.opacity(0.6)) : AnyShapeStyle(Theme.surface2),
+                    .background(isMine ? AnyShapeStyle(Theme.mineTile) : AnyShapeStyle(Theme.surface2),
                                 in: RoundedRectangle(cornerRadius: Theme.Radius.icon, style: .continuous))
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(title).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.ink)
+                    Text(title).font(.system(size: 15, weight: .medium)).foregroundStyle(isMine ? Theme.mineInk : Theme.ink)
                         .lineLimit(1).truncationMode(.middle)
                     Text(detail).mycelType(Theme.Typo.meta).foregroundStyle(isMine ? Theme.mineMeta : Theme.ink2).lineLimit(1)
                     if let progress { ProgressBar(value: progress).padding(.top, 4) }
@@ -278,6 +277,7 @@ struct AudioPlayBar: View {
     var downloading = false
     var progress: Double? = nil
     var tone: Color = Theme.accent
+    var isMine = false
     let download: () -> Void
     @StateObject private var player = AudioPlayback()
 
@@ -286,7 +286,7 @@ struct AudioPlayBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
             if showsName {
-                Text(file.name).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.ink)
+                Text(file.name).font(.system(size: 15, weight: .medium)).foregroundStyle(isMine ? Theme.mineInk : Theme.ink)
                     .lineLimit(1).truncationMode(.middle).padding(.leading, 10)
             }
             HStack(spacing: 6) {
@@ -306,10 +306,10 @@ struct AudioPlayBar: View {
                 .accessibilityLabel(local == nil ? "Download " + file.name : player.playing ? "Pause" : "Play voice message")
                 VoiceBars(seed: file.blob,
                           progress: player.duration > 0 ? player.position / player.duration : 0,
-                          played: tone)
+                          played: tone, rest: isMine ? Theme.mineWaveRest : Theme.waveRest)
                 Text(Duration.seconds(player.playing || player.position > 0 ? player.position : player.duration)
                         .formatted(.time(pattern: .minuteSecond)))
-                    .font(.system(size: 12)).foregroundStyle(Theme.ink2).monospacedDigit()
+                    .font(.system(size: 12)).foregroundStyle(isMine ? Theme.mineMeta : Theme.ink2).monospacedDigit()
             }
         }
         .frame(width: 232)
@@ -324,6 +324,7 @@ struct VoiceBars: View {
     let seed: String
     var progress: Double = 0
     var played: Color = Theme.accent
+    var rest: Color = Theme.waveRest
     var body: some View {
         GeometryReader { geo in
             let count = max(1, Int((geo.size.width + 2) / 4))
@@ -331,7 +332,7 @@ struct VoiceBars: View {
             HStack(alignment: .center, spacing: 2) {
                 ForEach(0..<count, id: \.self) { index in
                     RoundedRectangle(cornerRadius: 1)
-                        .fill(Double(index) / Double(count) < progress ? played : Theme.waveRest)
+                        .fill(Double(index) / Double(count) < progress ? played : rest)
                         .frame(width: 2, height: 4 + CGFloat(levels[index]) * 24)
                 }
             }

@@ -28,11 +28,15 @@ Start a chat with one person or bring a group together. Send a photo, a voice me
 
 Stay in touch nearby
 
-On the same local network, you can keep talking even when that network has no internet connection. Choose Local only to keep Mycel off internet routes. If a contact is out of reach, a message may have to wait until you can connect again.
+On the same local network, you can keep talking even when that network has no internet connection. Choose Local only to keep Mycel off internet routes. Messages can travel through other Mycel devices, even when you and your contact are never online at the same time. Delivery depends on a route becoming available.
 
 Choose who can reach you
 
-Review new requests, block a sender or compare safety codes with someone you know. Messages are encrypted end to end. Devices that help deliver them can observe connection details such as timing and traffic volume.
+Review new requests, block a sender or compare safety codes with someone you know. Messages are encrypted end to end. Other devices can help deliver sealed messages. They can see sender and recipient identifiers, timing and approximate sizes. You can switch off this default in Settings under Delivery.
+
+Save a note or link a device
+
+Choose Message yourself for a private chat in this profile. Link devices to share selected groups and their available history. Your existing private chats and personal notes stay on the devices where you created them.
 
 Keep your history
 
@@ -46,7 +50,7 @@ Read recent conversations and reply from your Apple Watch. Replies can wait for 
 
 ### Mac adaptation
 
-Keep the first three sections. Replace the paragraph under “Keep your history” with the following text.
+Keep the sections above “Keep your history”. Replace the paragraph under “Keep your history” with the following text.
 
 Your chats live on your Mac. Make an encrypted backup before moving to another computer. Keep the recovery key separate from the backup. Mycel cannot replace a lost key.
 
@@ -70,15 +74,19 @@ Choose a name, then scan a contact’s QR code or paste their invitation. Mycel 
 
 See what arrived
 
-Follow each message from sending to delivery. If someone is unreachable, your message may have to wait. Both people may need to reopen Mycel to reconnect.
+Follow each message from sending to delivery. Other Mycel devices can pass a message along across several hops or hold it until a route opens. You may need to reopen the app.
 
 Control how you connect
 
-Use the internet to reach people farther away. Switch to Local only to use local connections. Your devices need a working path to each other for messages to travel.
+Use the internet to reach people farther away. Switch to Local only to use local connections. Helping deliver messages for others is on by default. To turn it off, open Settings and look under Delivery.
+
+Save notes and link devices
+
+Choose Message yourself for reminders and files. You can link devices after setting up separate profiles. Selected groups can share available history. Your existing private chats and personal notes stay on their original devices.
 
 Look after your conversations
 
-Messages are encrypted end to end. Compare safety codes with a contact through a channel you already trust. Network services and devices that help with delivery can observe connection details, including when devices communicate and how much data they exchange.
+Messages are encrypted end to end. Compare safety codes with a contact through a channel you already trust. Network services and devices that help with delivery can observe connection details, including sender and recipient identifiers, timing and approximate message sizes.
 
 Save an encrypted backup before changing devices. Keep your recovery key separate from the backup. If you lose the key, Mycel cannot recover it for you.
 
@@ -96,7 +104,9 @@ Try Mycel with someone you know. Exchange a contact code, send a message and try
 2. Send a short message and reply from the other device. Try a photo and a voice message.
 3. On a shared network that allows devices to communicate, try Local only. Disconnect one device, send another message and reconnect. Check for a single copy and an accurate delivery status.
 4. Restart both apps. Check that the conversation is still there. If an upgrade asks you to create a new identity, stop and preserve the original installation.
-5. Report the build, operating system, steps and expected result. Leave out chat contents, invitation codes, keys, addresses and backups. Use private vulnerability reporting for security issues.
+5. Choose New chat → Message yourself on each device. Save different notes. Link the profiles under Linked devices, selecting an existing group you manage. Check the group history, then check that notes and old one-to-one chats stayed separate.
+6. Check that Help deliver messages for others starts on. Switch it off and restart. Confirm your choice is remembered.
+7. Report the build, operating system, steps and expected result. Leave out chat contents, invitation codes, keys, addresses and backups. Use private vulnerability reporting for security issues.
 
 ### Reviewer notes
 

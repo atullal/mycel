@@ -33,6 +33,7 @@ enum CommunicationIntents {
             let image = chat.direct ? await image(member.photo, engine: engine) : nil
             recipients.append(person(id: member.id, name: member.name, image: image))
         }
+        guard !recipients.isEmpty else { return }
         let intent = INSendMessageIntent(recipients: recipients, outgoingMessageType: .outgoingMessageText, content: nil,
                                          speakableGroupName: chat.direct ? nil : INSpeakableString(spokenPhrase: chat.title),
                                          conversationIdentifier: chat.stableID, serviceName: nil, sender: nil, attachments: nil)

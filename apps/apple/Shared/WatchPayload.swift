@@ -52,7 +52,7 @@ struct WatchLine: Codable, Identifiable {
     /// local, sent, delivered or read, for your own messages.
     var delivery: String?
 
-    init(_ message: ChatMessage, author: String? = nil) {
+    init(_ message: ChatMessage, author: String? = nil, showsDelivery: Bool = true) {
         id = message.id
         let text = WatchText.body(message)
         let bytes = text.utf8
@@ -61,7 +61,7 @@ struct WatchLine: Codable, Identifiable {
         self.author = author
         authorName = String(decoding: message.authorName.utf8.prefix(120), as: UTF8.self)
         sentAt = message.sentAt
-        delivery = message.isMine ? message.delivery : nil
+        delivery = message.isMine && showsDelivery ? message.delivery : nil
     }
 
     init(from decoder: Decoder) throws {

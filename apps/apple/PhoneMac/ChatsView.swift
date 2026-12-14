@@ -517,6 +517,11 @@ struct ComposeView: View {
                                 ComposeActionRow(icon: "link", title: "Add someone by code")
                             }
                             .buttonStyle(.plain).disabled(model.profile == nil)
+                            Button { openSelfChat() } label: {
+                                ComposeActionRow(icon: "bookmark", title: "Message yourself")
+                            }
+                            .buttonStyle(.plain).disabled(busy || model.profile == nil)
+                            .accessibilityIdentifier("messageYourself")
                             NavigationLink(value: ComposeRoute.nearby) {
                                 ComposeActionRow(icon: "dot.radiowaves.left.and.right", title: "Find people nearby",
                                                  detail: "On the same Wi‑Fi or close by")
@@ -578,6 +583,22 @@ struct ComposeView: View {
         #else
         .presentationDragIndicator(.visible)
         #endif
+    }
+
+    private func openSelfChat() {
+        guard !busy else { return }
+        busy = true
+        error = nil
+        Task {
+            defer { busy = false }
+            do {
+                let chat: Chat = try await model.engine.call("self_chat")
+                try await model.refresh()
+                shell.folder = nil
+                model.showCompose = false
+                model.selection = chat.id
+            } catch { self.error = error.localizedDescription }
+        }
     }
 
     private func open(_ friend: Friend) {

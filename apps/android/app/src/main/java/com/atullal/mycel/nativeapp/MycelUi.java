@@ -1408,6 +1408,13 @@ final class MycelUi {
      * bottom-start with a 2 ring in the ground colour. Below 48 the back circle drops its initials.
      */
     static View chatAvatar(Context c, JSONObject chat, int sizeDp, String presence, int ground) {
+        if (chat.optBoolean("selfChat")) {
+            ImageView bookmark = glyph(c, R.drawable.ic_bookmark, sizeDp, color(c, R.color.mycel_accent));
+            int inset = dp(c, sizeDp * 0.23f);
+            bookmark.setPadding(inset, inset, inset, inset);
+            bookmark.setBackground(circle(color(c, R.color.mycel_accent_soft)));
+            return bookmark;
+        }
         List<JSONObject> people = new ArrayList<>();
         JSONArray members = chat.optJSONArray("members");
         JSONObject last = chat.optJSONObject("lastMessage");

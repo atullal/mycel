@@ -3,13 +3,13 @@ title: Features
 headline: Everything Mycel does, and what it doesn’t yet
 description: What Mycel does today, from chats and calls to delivery while you’re away, and what isn’t there yet.
 lede: Mycel sends messages, voice notes, files and calls from one device to another. There is no account to make and no Mycel server in the middle. This page lists what it does today and where each part stands.
-note: **Which app this page describes.** The native apps shown here are available to build from source. GitHub also lists earlier preview builds from October 2026. Where a feature works differently in those builds, or exists only there, the line says so.
+note: **Which app this page describes.** These features and screenshots reflect the native apps built from current source. Earlier preview builds on GitHub may have different features and defaults.
 ---
 <!-- sources: see the comments beside each claim; copy from features.md -->
 
 ## Chats
 
-Add someone by their code or by meeting them nearby, then write to them as you would in any messenger. Every message shows how far it has got.
+Add someone by code or find them nearby. When you send a message to someone, you can check how far it has travelled.
 
 ::art chats
 
@@ -17,6 +17,11 @@ Add someone by their code or by meeting them nearby, then write to them as you w
 
 Share your code as a link, as text or as a QR code, or find people on the same Wi‑Fi or close by.
 <!-- SCREENS.md §3 New chat; SCREENS.md §2.1 "Your code"; NATIVE_PRODUCTION_ROADMAP.md "What to keep" table, row "Join, choose a name, invite" -->
+
+### Message yourself
+
+Choose **New chat → Message yourself** to keep a shopping list, a link or a file in a private chat. Your notes stay with this profile. Linking another device doesn’t copy them.
+<!-- Native profile command self_chat, crates/mycel-node/src/runtime.rs -->
 
 ### Reply, react and edit
 
@@ -171,9 +176,9 @@ Macs, iPhones and iPads can link with Wi‑Fi on and no shared network, the way 
 A cable between two computers becomes a path of its own, with no network at all.
 <!-- USER_GUIDE.md §Cables and other network interfaces -->
 
-### Through another device
+### Through several devices
 
-If two devices are out of range of each other, a third Mycel device between them can pass their traffic on without being able to read it.
+A message can hop from phone to laptop over Bluetooth, then on to another device over Wi‑Fi. The devices between you pass along encrypted traffic without joining your chat.
 <!-- USER_GUIDE.md §The mesh; ARCHITECTURE.md §The mesh -->
 
 ### Local only
@@ -220,14 +225,14 @@ In the desktop preview builds, n0’s relays, n0’s lookup server and the DHT c
 
 ## Delivery while you’re away
 
-When the person you’re writing to is offline, the message waits and moves when it can. You can also give it somewhere to wait that is always on.
+You and the recipient can be online at different times. Other Mycel devices can carry encrypted messages between you, or you can choose an always-on delivery device.
 <!-- USER_GUIDE.md §Deliver messages to someone who is offline -->
 
 ::art delivery
 
 ### Saved first
 
-A message is written to your device before anything else happens, and it sends by itself when the other person is back.
+Mycel saves your message locally first. **No live connection** means the app can’t see the other person right now. You can still send. Other devices can carry the encrypted message. Attached files wait for a connection to a device that has them.
 <!-- RUNTIME_API.md §Sending and delivery; USER_GUIDE.md §Deliver messages to someone who is offline -->
 
 ### A delivery device
@@ -237,8 +242,8 @@ Pick an always-on device, such as a spare computer, to hold encrypted copies of 
 
 ### Help deliver messages for others
 
-Turn this on and your device carries other people’s sealed messages toward their recipients: at most 64 MiB in all, 4 MiB per sender, for up to 7 days. The native apps start with this off, and you can turn it on. The preview builds carry other people’s messages by default.
-<!-- RUNTIME_API.md §Native profile, carrier and keeper commands ("Carriage starts disabled on a personal device"); CONFIGURATION.md §Do not relay for others; USER_GUIDE.md §Carried messages -->
+By default, your device can hold encrypted messages for others and pass them along later. It can hold up to 64 MiB in total and 4 MiB per sender for up to 7 days. In the native apps, turn off **Help deliver messages for others** in Settings → Delivery to clear those messages and stop carrying them.
+<!-- RUNTIME_API.md §Native profile, carrier and keeper commands ("Carriage starts enabled on personal devices"); CONFIGURATION.md §Do not relay for others; USER_GUIDE.md §Carried messages -->
 
 ### Receipts find their way back
 
@@ -252,7 +257,7 @@ This opt-in setting uses a wake service to wake a phone when a contact writes. T
 
 ## Privacy controls
 
-There is no account, phone number or email address. Your identity is a key that your device makes the first time it opens, and the name you choose is seen only by people you add.
+Each device makes its own identity key. You can chat without an account, phone number or email address. Nearby name sharing is off by default. Share a contact code only with people you want to see your name.
 <!-- USER_GUIDE.md §Before you start; ARCHITECTURE.md §L1 Identity; SCREENS.md §1 (helper text) -->
 
 ::art privacy
@@ -282,9 +287,9 @@ Each can be turned off in Settings.
 Compare a code with someone in a one-to-one chat to check that you have the right person’s key, and mark it checked.
 <!-- SCREENS.md §5 item 5; NATIVE_PRODUCTION_ROADMAP.md §Implementation update ("same verification fingerprint") -->
 
-### Alerts that say nothing
+### Choose what alerts show
 
-Notifications say only that something happened, such as “New message”, never a name or any text.
+Notifications show the sender’s name by default. In Settings, you can include the message preview or hide both the name and the message.
 <!-- SCREENS.md §6 item 6 footnote; PLATFORMS.md §Notifications -->
 
 ## Your devices, on every platform
@@ -306,7 +311,9 @@ The Watch shows your recent chats, lets you read them and sends replies through 
 
 ### Linked devices
 
-A linked device has its own key, joins the group chats you choose, and can be removed on its own.
+You can link two devices that already have profiles and chats. Each keeps its own identity, contacts and conversations. You can share groups you manage, including their available history. You can remove a device later.
+
+For a one-to-one conversation, both people can agree to start a new chat with the devices they approve. Earlier messages stay in the original chat. [How to link devices](../support/#link-devices)
 <!-- NATIVE_PRODUCTION_ROADMAP.md §Implementation update ("Devices and recovery"); TRUST.md §10 Keys at rest -->
 
 ### Encrypted backup
@@ -326,9 +333,9 @@ iPhone keeps your key in the Keychain, Android under an Android Keystore key, an
 
 ## Not there yet
 
-### No release of the native apps
+### Native apps are in testing
 
-They have run on simulators, an emulator and test machines; sign-off on real phones is still open.
+The [download section](../#download) lists available builds. Some features shown here require building the current source.
 <!-- NATIVE_PRODUCTION_ROADMAP.md §Implementation update ("Hardware sign-off remains open") -->
 
 ### No independent security review
@@ -341,9 +348,9 @@ Mycel’s cryptography has had internal reviews only. Don’t use it for anythin
 In the preview builds a suspended iPhone gets messages only when Mycel is opened again. The native wake service is built, but delivery to a locked phone hasn’t been shown on a real deployment.
 <!-- USER_GUIDE.md §Phones in the background; NATIVE_PRODUCTION_ROADMAP.md §Implementation update ("Vendor delivery to a locked handset needs a provisioned deployment") -->
 
-### Android has no Bluetooth or peer-to-peer Wi‑Fi link
+### Android radio support varies
 
-It reaches other devices over networks only.
+Nearby Bluetooth is optional and requires Android 10 or later with compatible Bluetooth LE hardware. Peer-to-peer Wi‑Fi is unavailable on Android.
 <!-- PLATFORMS.md §What works where; USER_GUIDE.md §Connect with no shared network -->
 
 ### Some radio links are untested on real hardware
@@ -366,15 +373,11 @@ Linked devices work, but one identity for a person across all their chats is sti
 Devices that relay or carry your messages, and delivery devices, can see which two devices are talking, when, and how much.
 <!-- TRUST.md §10 Metadata, §8b What a relay learns, §8c -->
 
-### Pinning, muting and archiving chats are designed but not settled yet
-
-<!-- SCREENS.md §5 item 4; NATIVE_PRODUCTION_ROADMAP.md §What to keep ("Persist mute, pin and archive with explicit per-device or account-wide scope before linking ships") -->
-
 ### Files you’ve downloaded are stored decrypted, and there is no app lock
 
 <!-- TRUST.md §10 Keys at rest -->
 
 ### No disappearing messages
 
-They are planned after linked devices.
+Messages stay in your chat until you delete them. Someone else may keep their own copy.
 <!-- NATIVE_PRODUCTION_ROADMAP.md §Milestones ("Later product scope") -->

@@ -159,7 +159,7 @@ Added on 14 December 2026:
 - Never "conversation", "friends" or "account". People are "people" or
   "contacts"; what you own on a device is your "profile".
 - One name per state on every platform: "Waiting", "Not sent", "Voice
-  message" (never "voice note"), "Not reachable right now".
+  message" (never "voice note"), "No live connection".
 - Possessives say "your": "Your code", "Share with your other devices".
   Toggles about what others see of you speak as you: "Show when I'm
   typing", "Show my name to people nearby".
@@ -687,7 +687,7 @@ the table above, drawn inside the bubble at offset 2.
 
 | State | Shape | In your bubble | In the chat list | Meaning |
 | --- | --- | --- | --- | --- |
-| Waiting | clock | `mine-meta` | `ink-3` | No route yet; sends by itself when either side is nearby or online |
+| Waiting | clock | `mine-meta` | `ink-3` | Saved locally. A device may already be carrying the message while confirmation is pending. |
 | Sent | one tick | `mine-meta` | `ink-3` | Left this device on a route to theirs |
 | Delivered | two ticks | `mine-delivered` (3.5 : 1) | `ink-3` | Reached at least one of their devices |
 | Read | a filled disc with two ticks cut out | `mine-read`, white | `read` (5.1 : 1) | Opened; absent if they turned receipts off |
@@ -971,8 +971,8 @@ readers, read title first.
     until the next send or navigation.
 - **Notice:** inline in the chat, centred, max 280, footnote role `ink-3`
   with a 14 glyph. For encryption, waiting and membership changes. The
-  waiting notice: "{First name} isn't reachable right now. Messages will
-  send when one of you is nearby or online." (`SCREENS.md` §4).
+  waiting notice: "You can still send messages. Other Mycel devices can
+  pass them along to {First name}." (`SCREENS.md` §4).
 
 **At accessibility sizes:** the toast wraps to 3 lines, keeps a minimum
 height of 44 and its full radius. The notice's max width becomes the column

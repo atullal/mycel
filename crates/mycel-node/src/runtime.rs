@@ -45,6 +45,8 @@ pub use contacts::{
     encode_contact_code_with_hints, encode_short_contact_code, parse_contact_code,
 };
 
+const SELF_CHAT: &str = "self-chat-v1";
+const CARRIER_PREFERENCE: &str = "carrier-consent";
 const ATTACHMENT_AAD: &[u8] = b"mycel/v0/attachment";
 /// Transfer progress events are throttled to one per this interval.
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
@@ -200,6 +202,7 @@ pub struct Runtime {
     /// Keep local Start chat calls idempotent, including double taps and
     /// concurrent callers. Transport discovery never defines chat identity.
     direct_chat_creation: Mutex<()>,
+    self_chat_id: Mutex<Option<SpaceId>>,
     device_link_lock: Mutex<()>,
     continuation_people_cache: Mutex<device_link::PeopleCache>,
     call_wake_receipts: Mutex<()>,
@@ -643,7 +646,13 @@ impl Runtime {
             nopts.links = crate::links::device_links(keys.sign_pk(), if show_name_nearby { &name } else { "" });
             nopts.mesh = crate::links::mesh_options();
             if let Some(cfg) = nopts.mesh.as_mut().and_then(|m| m.store_and_forward.as_mut()) {
-                cfg.carry = matches!(crate::identity::read_optional(&dir.join("carrier-consent"), 3), Ok(Some(value)) if value == b"yes");
+                // Only a missing preference gets the app default. Never override an
+                // explicit opt-out or enable carrying on a damaged preference.
+                cfg.carry = match crate::identity::read_optional(&dir.join(CARRIER_PREFERENCE), 3) {
+                    Ok(None) => !opts.keeper,
+                    Ok(Some(value)) => value == b"yes",
+                    Err(_) => false,
+                };
             }
         }
         // Which outside services the internet mode uses, and the DHT nodes
@@ -812,6 +821,7 @@ impl Runtime {
         }));
         let me = keys.sign_pk();
         let default_keeper = keeper::KeeperPlan::load(&store)?;
+        let self_chat_id = store.kv_decode::<SpaceId>(SELF_CHAT)?;
         let rt = Arc::new_cyclic(|weak| Runtime {
             data_dir: dir,
             _profile_lock: profile_lock,
@@ -837,6 +847,7 @@ impl Runtime {
             first_seen: Mutex::new(first_seen),
             alerts: Mutex::default(),
             direct_chat_creation: Mutex::new(()),
+            self_chat_id: Mutex::new(self_chat_id),
             device_link_lock: Mutex::new(()),
             continuation_people_cache: Mutex::default(),
             call_wake_receipts: Mutex::new(()),
@@ -1189,13 +1200,13 @@ impl Runtime {
         self.node.mesh().map(|mesh| mesh.carrier_status()).unwrap_or_default()
     }
 
-    /// This is a device preference; backups and account migrations do not transfer consent.
+    /// This is a device preference; backups and account migrations do not transfer it.
     pub fn set_carrier(&self, enabled: bool) -> Result<mycel_net::mesh::dtn::CarrierStatus> {
         let _settings = self.carrier_settings.lock();
         let mesh = self.node.mesh().context("nearby carriage is unavailable")?;
         anyhow::ensure!(!enabled || mesh.carrier_status().available, "carrier storage is unavailable");
         crate::identity::atomic_write(
-            &self.data_dir.join("carrier-consent"),
+            &self.data_dir.join(CARRIER_PREFERENCE),
             if enabled { b"yes" } else { b"no" },
             true,
         )?;
@@ -1492,6 +1503,7 @@ impl Runtime {
     }
 
     fn require_admin(&self, space: &SpaceId) -> Result<()> {
+        anyhow::ensure!(!self.is_self_chat(space), "Your personal chat stays private");
         match self.my_role(space) {
             Some(Role::Admin) => Ok(()),
             _ => bail!("only admins can do that"),
@@ -1521,7 +1533,9 @@ impl Runtime {
             .collect();
         members.sort_by_key(|m| (!m.is_me, m.name.to_lowercase()));
         let people: Vec<&Member> = members.iter().filter(|m| !m.is_me && m.role != MemberRole::Keeper).collect();
+        let self_chat = self.is_self_chat(space);
         let title = match &view.title {
+            _ if self_chat => "Message yourself".to_owned(),
             Some(t) => t.clone(),
             None if people.is_empty() => "Just you".to_string(),
             None => people.iter().map(|m| m.name.clone()).collect::<Vec<_>>().join(", "),
@@ -1539,7 +1553,8 @@ impl Runtime {
             aliases: vec![space.to_string()],
             thread_key: space.to_string(),
             title,
-            direct: view.direct || (view.title.is_none() && people.len() == 1),
+            direct: self_chat || view.direct || (view.title.is_none() && people.len() == 1),
+            self_chat,
             members,
             last_message: last,
             unread,
@@ -1618,6 +1633,10 @@ impl Runtime {
     }
 
     fn delivery(&self, space: &SpaceId, view: &ChatView, m: &mycel_kit_chat::Message) -> Delivery {
+        if self.is_self_chat(space) {
+            // The local profile is the only intended recipient.
+            return Delivery::Delivered;
+        }
         let Ok((people, sent)) = self.delivery_evidence(space, view, m) else { return Delivery::Local };
         match people.values().min() {
             Some(Delivery::Read) => Delivery::Read,
@@ -1910,6 +1929,33 @@ impl Runtime {
         self.logical_summary(&spaces).ok()
     }
 
+    fn is_self_chat(&self, space: &SpaceId) -> bool {
+        self.self_chat_id.lock().as_ref() == Some(space)
+    }
+
+    /// Open the one personal chat for this profile. Its identity is local metadata,
+    /// never inferred from a title, a peer's name or the size of a former group.
+    pub fn self_chat(&self) -> Result<ConversationSummary> {
+        let mut id = self.self_chat_id.lock();
+        if let Some(space) = *id {
+            drop(id);
+            let chat = self.summary(&space)?;
+            anyhow::ensure!(chat.members.len() == 1 && chat.members[0].is_me && chat.active, "Invalid personal chat");
+            return Ok(chat);
+        }
+        self.store.check_writable()?;
+        let (space, _) = self.node.create_space()?;
+        // Hold the same lock read by keeper reconciliation until the new space
+        // is marked private. No peer, invitation or shared profile is needed.
+        self.store.kv_batch_durable(vec![(SELF_CHAT.into(), Some(postcard::to_allocvec(&space)?))])?;
+        *id = Some(space);
+        drop(id);
+        self.use_reader_keys(&space);
+        self.touch(space);
+        self.emit(Event::ConversationAdded { conversation: space.to_string() });
+        self.summary(&space)
+    }
+
     pub fn create_conversation(&self, title: Option<String>, members: Vec<PeerId>) -> Result<ConversationSummary> {
         let keys: Vec<MemberKeys> = members.iter().map(|m| self.contact_keys(m)).collect::<Result<_>>()?;
         self.create_with(title, keys)
@@ -2143,7 +2189,7 @@ impl Runtime {
         }
         let mut refs = Vec::new();
         for path in &attachments {
-            refs.push(self.upload(space, path, public.contains(path)).await?);
+            refs.push(self.upload(space, path, !self.is_self_chat(&space) && public.contains(path)).await?);
         }
         let msg_id = self.post(space, ChatOp::Text { body, reply_to, attachments: refs })?;
         // Files the HTTP UI staged under uploads/ are now in files/; drop the staging copies.
@@ -2862,6 +2908,7 @@ impl Runtime {
     pub async fn start_call(&self, conversation: ConversationId) -> Result<CallInfo> {
         // The space new messages go to: the same on both devices.
         let space = self.posting_space(&parse_space(&conversation)?);
+        anyhow::ensure!(!self.is_self_chat(&space), "You cannot call yourself");
         self.calls.start(space).await.map(|call| self.logical_call(call))
     }
 

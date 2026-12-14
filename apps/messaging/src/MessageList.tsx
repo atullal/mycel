@@ -167,7 +167,7 @@ export function MessageList({ me, summary, messages, loading, error, hasMore, on
             <div className="mx-origin">
               <Icon.Lock size={14} />
               <p>
-                {summary.direct
+                {summary.selfChat ? "Private notes saved in this profile." : summary.direct
                   ? `Messages with ${summary.title} are end-to-end encrypted and kept only on your devices.`
                   : "Messages in this group are end-to-end encrypted and kept only on its members' devices."}
               </p>
@@ -180,7 +180,7 @@ export function MessageList({ me, summary, messages, loading, error, hasMore, on
         {!loading && messages.length === 0 && !error && (
           <div className="mx-thread-empty">
             <HyphaeMark />
-            <p>{summary.active ? "Say hello. Your first message starts the thread." : "No messages."}</p>
+            <p>{summary.selfChat ? "Save notes, links and files here." : summary.active ? "Say hello. Your first message starts the thread." : "No messages."}</p>
           </div>
         )}
 
@@ -201,6 +201,7 @@ export function MessageList({ me, summary, messages, loading, error, hasMore, on
               )}
               <MessageRow
                 m={m}
+                selfChat={!!summary.selfChat}
                 showAuthor={!summary.direct && !m.isMine && !joinsPrev}
                 showAvatar={!summary.direct && !m.isMine && !joinsNext}
                 first={!joinsPrev}
@@ -242,6 +243,7 @@ export function MessageList({ me, summary, messages, loading, error, hasMore, on
 
 const MessageRow = memo(function MessageRow({
   m,
+  selfChat,
   showAuthor,
   showAvatar,
   first,
@@ -262,6 +264,7 @@ const MessageRow = memo(function MessageRow({
   /** Message request: attachments and links stay closed until accepted. */
   inert: boolean;
   m: MessageView;
+  selfChat: boolean;
   showAuthor: boolean;
   showAvatar: boolean;
   first: boolean;
@@ -395,7 +398,7 @@ const MessageRow = memo(function MessageRow({
               <time dateTime={new Date(m.sentAt).toISOString()} title={new Date(m.sentAt).toLocaleString()}>
                 {formatClock(m.sentAt)}
               </time>
-              {m.isMine && !m.deleted && <DeliveryMark delivery={m.delivery} />}
+              {!selfChat && m.isMine && !m.deleted && <DeliveryMark delivery={m.delivery} />}
             </span>
           </div>
 

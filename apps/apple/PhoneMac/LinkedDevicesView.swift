@@ -25,7 +25,7 @@ struct LinkedDevicesView: View {
     var body: some View {
         Page {
             Card(title: "Your devices",
-                 footer: "Each device keeps its own identity. A linked device joins the groups you choose and can read their history. One-to-one chats stay on the device they started on.") {
+                 footer: "Both devices keep their profiles and existing chats. A linked device joins the groups you choose and can read their history. To share future messages in a private chat, ask the other person for approval in Chat info.") {
                 if devices.isEmpty {
                     CardRow(icon: "laptopcomputer", title: "This device only", showsDivider: false)
                 }
@@ -60,7 +60,7 @@ struct LinkedDevicesView: View {
             }
             if device.state != "linked" || device.role == "companion" {
                 HStack {
-                    Button(device.state == "linked" ? "Show the check code again" : "Retry pending changes") { update(device, "link_retry") }
+                    Button(device.state == "linked" ? "Show the final code again" : "Retry pending changes") { update(device, "link_retry") }
                         .buttonStyle(SecondaryButtonStyle())
                     Spacer()
                 }.padding(.horizontal, Theme.Space.m).padding(.bottom, Theme.Space.s)
@@ -75,16 +75,18 @@ struct LinkedDevicesView: View {
     // MARK: Link flow
 
     @ViewBuilder private var flow: some View {
-        if let code = output?.code, let step = output?.step {
+        if preview == nil, let code = output?.code {
+            // A fresh link_offer returns only the code. Restored offers include the step.
+            let step = output?.step ?? "offer"
             let number = step == "response" ? 2 : step == "receipt" ? 3 : 1
             let instruction = step == "response"
-                ? "On your first device, enter this code to approve the new one."
-                : step == "receipt" ? "Check that both devices show the same code, then you're done."
-                : "On your new device, choose Link to existing, then enter this code."
+                ? "On your first device, scan or paste this response and choose Authorize device. Then enter its final code below."
+                : step == "receipt" ? "On the second device, scan or paste this final code and choose Finish linking."
+                : "Open Linked devices on the second device. Scan or paste this code there and accept the invitation. Then enter its response below."
             VStack(alignment: .leading, spacing: Theme.Space.l) {
                 StepIndicator(current: number, total: 3)
                 Text(step == "response" ? "Enter this code on your first device"
-                     : step == "receipt" ? "Check both devices" : "Enter this code on your new device")
+                     : step == "receipt" ? "Finish on the second device" : "Enter this code on the second device")
                     .mycelType(Theme.Typo.emptyTitle).foregroundStyle(Theme.ink)
                 Text(instruction).font(Theme.body).foregroundStyle(Theme.ink2)
                 codeBlock(code)
@@ -97,11 +99,15 @@ struct LinkedDevicesView: View {
                         .buttonStyle(PrimaryButtonStyle())
                     ShareLink(item: code) { Label("Share", systemImage: "square.and.arrow.up") }
                         .buttonStyle(SecondaryButtonStyle())
-                    Spacer()
+                }
+                Group {
                     if step == "receipt" { Button("Done") { output = nil }.buttonStyle(SecondaryButtonStyle()) }
                     else {
                         Button(step == "response" ? "Clear this code" : "Cancel", role: .destructive) { run {
-                            try await model.engine.action("link_cancel", [:]); output = nil
+                            try await model.engine.action("link_cancel", [:])
+                            output = nil
+                            input = ""
+                            scanning = false
                         } }.buttonStyle(SecondaryButtonStyle(destructive: true))
                     }
                 }
@@ -110,6 +116,9 @@ struct LinkedDevicesView: View {
             .environment(\.onFill, true)
             .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.lineSoft))
+            if step != "receipt" {
+                codeEntry(title: step == "offer" ? "Enter the response code" : "Enter the final code")
+            }
         } else if let preview {
             let number = preview.step == "accept" ? 1 : preview.step == "authorize" ? 2 : 3
             VStack(alignment: .leading, spacing: Theme.Space.l) {
@@ -153,20 +162,28 @@ struct LinkedDevicesView: View {
             }
             Button("Link a new device") { run {
                 output = try await model.engine.call("link_offer", ["groups": groups.sorted()])
+                input = ""
+                scanning = false
                 copied = false
             } }.buttonStyle(PrimaryButtonStyle(fullWidth: true))
-            Card(title: "This is the new device",
-                 footer: "On the other device, choose Link a new device. Then enter the code it shows here.") {
-                VStack(alignment: .leading, spacing: Theme.Space.m) {
-                    if scanning { InviteCamera(onCode: check).frame(height: 200) }
-                    TextField("Paste the code", text: $input).autocorrectionDisabled().privacySensitive().mycelField()
-                    HStack {
-                        Button("Continue") { check(input) }.buttonStyle(PrimaryButtonStyle())
-                            .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        Button(scanning ? "Stop scanning" : "Scan QR code") { scanning.toggle() }.buttonStyle(SecondaryButtonStyle())
-                    }
-                }.padding(Theme.Space.m)
-            }
+            codeEntry(title: "Enter a linking code",
+                      footer: "On your first device, choose Link a new device. Then enter its code here.")
+        }
+    }
+
+    private func codeEntry(title: LocalizedStringKey, footer: LocalizedStringKey? = nil) -> some View {
+        Card(title: title, footer: footer) {
+            VStack(alignment: .leading, spacing: Theme.Space.m) {
+                if scanning { InviteCamera(onCode: check).frame(height: 200) }
+                TextField("Paste the code", text: $input).autocorrectionDisabled().privacySensitive().mycelField()
+                    .accessibilityIdentifier("linkCode")
+                HStack {
+                    Button("Continue") { check(input) }.buttonStyle(PrimaryButtonStyle())
+                        .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button(scanning ? "Stop scanning" : "Scan QR code") { scanning.toggle() }
+                        .buttonStyle(SecondaryButtonStyle())
+                }
+            }.padding(Theme.Space.m)
         }
     }
 
@@ -180,6 +197,7 @@ struct LinkedDevicesView: View {
             }
             Text(code).font(.system(size: 13, design: .monospaced)).foregroundStyle(Theme.ink)
                 .textSelection(.enabled).lineLimit(4).truncationMode(.middle)
+                .accessibilityIdentifier("pairingCode")
                 .padding(Theme.Space.m).frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field, style: .continuous))
         }
@@ -199,7 +217,10 @@ struct LinkedDevicesView: View {
     private func update(_ device: LinkedDevice, _ command: String) {
         run {
             let result: LinkStep = try await model.engine.call(command, ["id": device.id])
-            if let code = result.code { output = LinkStep(step: "receipt", code: code, state: nil, remaining: nil) }
+            if let code = result.code {
+                copied = false
+                output = LinkStep(step: "receipt", code: code, state: nil, remaining: nil)
+            }
             else { output = nil }
             if let remaining = result.remaining, !remaining.isEmpty {
                 status = "Pending group changes: " + remaining.map(\.title).joined(separator: ", ")

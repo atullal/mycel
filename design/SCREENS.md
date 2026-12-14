@@ -162,6 +162,14 @@ Rows:
 1. **New group chat**
 2. **Add someone by code**
 3. **Find people nearby**, subtitle **On the same Wi‑Fi or close by**
+4. **Message yourself**
+
+Group these actions above Contacts. The exact order and the optional
+**Private notes** subtitle vary by platform.
+
+Message yourself reopens the same private chat in this profile. Use a bookmark
+instead of a presence badge. Hide calls, peer controls and delivery ticks.
+Linking another profile keeps each device’s private notes separate.
 
 Section **Contacts**: contact rows; one not yet connected shows the
 subtitle **Waiting to connect**. Empty section text: **Add someone with
@@ -185,11 +193,10 @@ In Find people nearby, someone who hasn't chosen to show their name reads
     devices.**
 - Empty chat: **No messages yet** / **Say hello. Your first message starts
   the chat.**
-- One-to-one, the other person unreachable: header subtitle **Not
-  reachable right now** (no dot); notice above the composer: **{First name}
-  isn’t reachable right now. Messages will send when one of you is nearby
-  or online.** This is the one waiting wording; `DESIGN.md` §7.15 uses it
-  too.
+- In a one-to-one chat without live presence, show **No live connection**
+  in the header without a dot. Above the composer show **You can still
+  send messages. Other Mycel devices can pass them along to {First name}.**
+  Presence alone cannot establish whether a device is carrying the message.
 - No message requests: **No message requests**. No archived chats:
   **Nothing archived**. Search with no results: **No matches**.
 
@@ -199,7 +206,7 @@ Title **Chat info** for one-to-one and group chats alike (desktop and iPad:
 the inspector, with a close button; phone: a pushed page).
 
 1. Header: avatar 96, name (emptyTitle role), subtitle: presence
-   (**Nearby** / **Online** / **Not reachable right now**) or **{n}
+   (**Nearby** / **Online** / **No live connection**) or **{n}
    people** for a group.
 2. Quick actions, ring buttons with labels: **Audio**, **Video**,
    **Search**.
@@ -294,7 +301,7 @@ toggle, because the toggle already shows and announces its state.
      transport.
    - **Network details** where the platform shows peers and paths.
 5. Section **Delivery**
-   - **Help deliver messages for others** (toggle). Where known, a
+   - **Help deliver messages for others** (toggle, on by default). Where known, a
      footnote: **Holding {n} messages for others, kept for up to {d}.**
    - **Delivery device** (trailing: the device’s name, or **None**)
    - **Deliver while Mycel is closed** (toggle) where the build has a wake
@@ -474,7 +481,7 @@ Permission problems during a call: §11.
 | Chat details | Chat info |
 | Audio recordings in chats | Voice message (never "voice note") |
 | A message with no route yet | Waiting |
-| A contact out of reach | Not reachable right now |
+| A contact out of reach | No live connection |
 
 ## 9. Your profile photo
 

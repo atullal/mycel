@@ -137,6 +137,7 @@ interface Msg {
 }
 
 interface Conv {
+  selfChat?: boolean;
   id: string;
   title: string | null;
   members: { id: PeerId; role: MemberRole }[];
@@ -347,7 +348,8 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       aliases: [c.id],
       threadKey: c.id,
       title: titleOf(c),
-      direct: isDirect(c),
+      direct: !!c.selfChat || isDirect(c),
+      selfChat: !!c.selfChat,
       members: c.members.map((m) => ({ id: m.id, name: nameOf(m.id), role: m.role, isMe: m.id === meId })),
       lastMessage: last ? msgView(c, last) : null,
       unread: Math.max(0, c.unread - hiddenUnread),
@@ -377,6 +379,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
 
   function requireAdmin(c: Conv) {
     requireActive(c);
+    if (c.selfChat) throw "Your personal chat stays private";
     if (myRole(c) !== "admin") throw "Only admins can do that";
   }
 
@@ -1285,6 +1288,18 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       nearbyPeers: [...people.values()].filter((p) => p.nearby).length,
       addresses: ["192.0.2.24:51820", "[2001:db8::24]:51820", "127.0.0.1:51820"],
     }),
+    self_chat: () => {
+      const existing = [...convs.values()].find((c) => c.selfChat);
+      if (existing) return summary(existing);
+      const c: Conv = {
+        id: randomHex(32), title: "Message yourself", selfChat: true,
+        members: [{ id: meId, role: "admin" }], messages: [], unread: 0,
+        active: true, activity: ++clock, invitedBy: null, hidden: false,
+      };
+      convs.set(c.id, c);
+      emit({ type: "conversationAdded", conversation: c.id });
+      return summary(c);
+    },
     list_conversations: () =>
       [...convs.values()].filter((c) => !c.hidden).sort((a, b) => b.activity - a.activity).map(summary),
     get_conversation: ({ id }) => summary(getConv(id)),
@@ -1374,13 +1389,15 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
         deleted: false,
         attachments: blobIds,
         reactions: [],
-        delivery: "local",
+        delivery: c.selfChat ? "delivered" : "local",
       };
       c.messages.push(m);
       c.unread = 0;
       touch(c);
-      progressDelivery(c, m.id);
-      simulateReply(c, m);
+      if (!c.selfChat) {
+        progressDelivery(c, m.id);
+        simulateReply(c, m);
+      }
       return msgView(c, m);
     },
     edit_message: ({ id, message, body }) => {
@@ -1474,6 +1491,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
     remove_member: ({ id, member }) => {
       const c = getConv(id);
       requireActive(c);
+      if (c.selfChat) throw "You cannot leave your personal chat";
       if (member !== meId) requireAdmin(c);
       const before = c.members.length;
       c.members = c.members.filter((m) => m.id !== member);

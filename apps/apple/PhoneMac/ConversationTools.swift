@@ -244,7 +244,7 @@ private struct ConnectionExplanation: View {
                     .font(Theme.title).foregroundStyle(Theme.ink).labelStyle(AccentIconLabel())
                 Text(reachable
                      ? "Mycel can reach \(name) again and will send your message shortly."
-                     : "Mycel hasn’t found a way to reach \(name). Your message is saved here.")
+                     : "Your message is saved here. Other Mycel devices can help it reach \(name).")
                     .font(Theme.body).foregroundStyle(Theme.ink2).fixedSize(horizontal: false, vertical: true)
             }
             if let network {

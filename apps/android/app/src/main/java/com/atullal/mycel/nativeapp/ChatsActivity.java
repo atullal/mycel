@@ -992,7 +992,7 @@ public final class ChatsActivity extends Activity {
         bottomAt.topMargin = dp(2);
         boolean mine = last != null && last.optBoolean("isMine") && !last.optBoolean("deleted");
         String draft = saved("draft", item.optString("id"));
-        if (mine && draft.isEmpty()) {
+        if (mine && !item.optBoolean("selfChat") && draft.isEmpty()) {
             View tick = deliveryGlyph(last.optString("delivery"), faint, 16);
             if (tick != null) {
                 LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(16), dp(16));
@@ -1059,6 +1059,7 @@ public final class ChatsActivity extends Activity {
         String[] keys = {"pin", "mute", "archive"};
         for (int i = 0; i < keys.length; i++) {
             String key = keys[i];
+            if (item.optBoolean("selfChat") && key.equals("mute")) continue;
             androidx.core.view.ViewCompat.addAccessibilityAction(row, names[i], (v, args) -> {
                 toggle(key, item);
                 return true;
@@ -1253,6 +1254,7 @@ public final class ChatsActivity extends Activity {
 
     /** The status under the name: "Nearby", "Online" (after an 8 dot), or "4 people". */
     private String chatSubtitle(JSONObject c, String presence) {
+        if (c.optBoolean("selfChat")) return getString(R.string.self_chat_subtitle);
         int people = othersIn(c) + 1;
         if (!c.optBoolean("active")) return "You’re no longer in this group";
         if (c.optBoolean("request"))
@@ -1260,7 +1262,7 @@ public final class ChatsActivity extends Activity {
         if (c.optBoolean("direct"))
             return presence != null && !MycelUi.OFFLINE.equals(presence)
                     ? MycelUi.presenceLabel(presence)
-                    : "Not reachable right now";
+                    : "No live connection";
         return people + " people";
     }
 
@@ -1338,11 +1340,11 @@ public final class ChatsActivity extends Activity {
             at.setMargins(dp(12), dp(4), dp(12), dp(12));
             content.addView(requestBanner(), at);
         } else if (canReply(chat)) {
-            if (!group && (presence == null || MycelUi.OFFLINE.equals(presence))) {
+            if (!group && !chat.optBoolean("selfChat") && (presence == null || MycelUi.OFFLINE.equals(presence))) {
                 JSONObject other = MycelUi.otherMember(chat);
                 String first = firstName(other == null ? chat.optString("title") : other.optString("name", chat.optString("title")));
                 View away = notice(R.drawable.ic_clock,
-                        first + " isn\u2019t reachable right now. Messages will send when one of you is nearby or online.");
+                        "You can still send messages. Other Mycel devices can pass them along to " + first + ".");
                 away.setPadding(dp(24), dp(8), dp(24), 0);
                 content.addView(away, -1, -2);
             }
@@ -1405,6 +1407,7 @@ public final class ChatsActivity extends Activity {
         composer.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         composer.setPadding(dp(16), dp(9), dp(16), dp(9));
         String draftId = selected;
+        boolean selfChat = chat.optBoolean("selfChat");
         composer.setText(saved("draft", draftId));
         composer.setSelection(composer.length());
         composer.addTextChangedListener(
@@ -1417,7 +1420,7 @@ public final class ChatsActivity extends Activity {
                         if (editingId == null) saveText("draft", draftId, s.toString());
                         updateTrailing();
                         long now = SystemClock.elapsedRealtime();
-                        if (s.length() > 0 && now - lastTyping > 2400 && resumed && editingId == null) {
+                        if (!selfChat && s.length() > 0 && now - lastTyping > 2400 && resumed && editingId == null) {
                             lastTyping = now;
                             Core.worker.execute(
                                     () -> {
@@ -1854,12 +1857,13 @@ public final class ChatsActivity extends Activity {
     private View meta(JSONObject item, boolean mine, int color) {
         LinearLayout line = MycelUi.row(this);
         line.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        boolean showDelivery = mine && !chat.optBoolean("selfChat") && !item.optBoolean("deleted");
         String delivery = item.optString("delivery");
         String stamp =
                 (item.optBoolean("edited") && !item.optBoolean("deleted") ? "Edited · " : "")
                         + MycelUi.clock(this, item.optLong("sentAt"));
         line.addView(MycelUi.tabular(tone(stamp, MycelUi.Type.BUBBLE_META, color)));
-        if (mine && !item.optBoolean("deleted")) {
+        if (showDelivery) {
             ImageView tick = deliveryGlyph(delivery, color, 14, true);
             if (tick != null) {
                 LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(14), dp(14));
@@ -1870,7 +1874,7 @@ public final class ChatsActivity extends Activity {
         line.setContentDescription(
                 (item.optBoolean("edited") ? "Edited, " : "")
                         + MycelUi.clock(this, item.optLong("sentAt"))
-                        + (mine ? ", " + tickLabel(delivery) : ""));
+                        + (showDelivery ? ", " + tickLabel(delivery) : ""));
         line.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         return line;
     }
@@ -1915,7 +1919,7 @@ public final class ChatsActivity extends Activity {
                     MycelUi.button(this, "Earlier messages", MycelUi.QUIET,
                             () -> showWindow(messages.optJSONObject(0).optString("id"), PAGE, 0, null));
             timeline.addView(more, centered());
-        } else {
+        } else if (!chat.optBoolean("selfChat")) {
             timeline.addView(
                     notice(R.drawable.ic_lock, chat.optBoolean("direct")
                             ? "End-to-end encrypted. Messages go from device to device."
@@ -1930,7 +1934,10 @@ public final class ChatsActivity extends Activity {
             title.setGravity(Gravity.CENTER);
             empty.addView(title, -2, -2);
             if (chat.optBoolean("active")) {
-                TextView hello = tone("Say hello. Your first message starts the chat.", MycelUi.Type.PREVIEW, muted);
+                TextView hello = tone(chat.optBoolean("selfChat")
+                                ? getString(R.string.self_chat_hint)
+                                : "Say hello. Your first message starts the chat.",
+                        MycelUi.Type.PREVIEW, muted);
                 hello.setGravity(Gravity.CENTER);
                 hello.setMaxWidth(dp(280));
                 LinearLayout.LayoutParams helloAt = new LinearLayout.LayoutParams(-2, -2);
@@ -2057,7 +2064,7 @@ public final class ChatsActivity extends Activity {
                     row.addView(bubble, bAt);
                     if (!voices.isEmpty() || !files.isEmpty()) bubble.setMinimumWidth(dp(250));
                 }
-                if (chat.optBoolean("direct") && canReply(chat) && isShareCode(item)) {
+                if (chat.optBoolean("direct") && !chat.optBoolean("selfChat") && canReply(chat) && isShareCode(item)) {
                     String c = selected, code = item.optString("body");
                     android.widget.Button sharing =
                             MycelUi.button(this, mine ? "Sharing details" : "Review devices", MycelUi.SECONDARY, () -> {
@@ -2479,6 +2486,8 @@ public final class ChatsActivity extends Activity {
         findAt.setMargins(dp(16), 0, dp(16), dp(12));
         sheet.body.addView(searchBox("Find a person", "Find a person", "", draw), findAt);
         sheet.action(R.drawable.ic_users, "New group chat", false, () -> chooseMembers(null));
+        sheet.action(R.drawable.ic_bookmark, getString(R.string.message_yourself), false,
+                () -> command("self_chat", result -> select(((JSONObject) result).optString("id"))));
         sheet.action(R.drawable.ic_qr, "Add someone by code", false, this::share);
         LinearLayout nearby = MycelUi.listRow(this, R.drawable.ic_radio, "Find people nearby", null, new View(this), () -> {
             sheet.dismiss();
@@ -2956,8 +2965,9 @@ public final class ChatsActivity extends Activity {
         List<View> prefRows = new ArrayList<>();
         prefRows.add(MycelUi.listRow(this, R.drawable.ic_pin, "Pin to top", null,
                 new MycelUi.Toggle(this, flag("pin", item), on -> toggle("pin", item)), null));
-        prefRows.add(MycelUi.listRow(this, R.drawable.ic_bell_off, "Mute notifications", null,
-                new MycelUi.Toggle(this, flag("mute", item), on -> toggle("mute", item)), null));
+        if (!item.optBoolean("selfChat"))
+            prefRows.add(MycelUi.listRow(this, R.drawable.ic_bell_off, "Mute notifications", null,
+                    new MycelUi.Toggle(this, flag("mute", item), on -> toggle("mute", item)), null));
         prefRows.add(MycelUi.listRow(this, R.drawable.ic_archive, flag("archive", item) ? "Unarchive" : "Archive", null,
                 new View(this), () -> {
                     boolean was = flag("archive", item);
@@ -2975,7 +2985,7 @@ public final class ChatsActivity extends Activity {
         MycelUi.sectionGap(this, body);
 
         // 5. Security, for a one-to-one chat with someone you can reach.
-        if (direct && canReply(item)) {
+        if (direct && !item.optBoolean("selfChat") && canReply(item)) {
             LinearLayout trust = MycelUi.section(this, body, "Security");
             List<View> rows = new ArrayList<>();
             LinearLayout safety = MycelUi.listRow(this, R.drawable.ic_shield_check, "Safety code", "Not checked", null,
@@ -2999,7 +3009,7 @@ public final class ChatsActivity extends Activity {
         // 6. Destructive, last.
         LinearLayout danger = MycelUi.section(this, body, null);
         List<View> dangerRows = new ArrayList<>();
-        if (direct && canReply(item)) {
+        if (direct && !item.optBoolean("selfChat") && canReply(item)) {
             JSONObject other = friendMember(item);
             String first = firstName(other == null ? item.optString("title") : other.optString("name", item.optString("title")));
             LinearLayout r = MycelUi.listRow(this, 0, "Block " + first, null, new View(this), () -> {
@@ -3420,9 +3430,10 @@ public final class ChatsActivity extends Activity {
     private void chatPreferences(JSONObject item) {
         Map<String, Runnable> options = new LinkedHashMap<>();
         options.put(flag("pin", item) ? "Unpin" : "Pin to top", () -> toggle("pin", item));
-        options.put(
-                flag("mute", item) ? "Unmute notifications" : "Mute notifications",
-                () -> toggle("mute", item));
+        if (!item.optBoolean("selfChat"))
+            options.put(
+                    flag("mute", item) ? "Unmute notifications" : "Mute notifications",
+                    () -> toggle("mute", item));
         options.put(flag("archive", item) ? "Unarchive" : "Archive", () -> toggle("archive", item));
         menu(item.optString("title"), options);
     }
@@ -3664,7 +3675,7 @@ public final class ChatsActivity extends Activity {
     private void messageActions(JSONObject msg) {
         String id = selected, mid = msg.optString("id");
         Map<String, Runnable> options = new LinkedHashMap<>();
-        if (msg.optBoolean("isMine")) options.put("Message info", () -> messageInfo(msg));
+        if (msg.optBoolean("isMine") && !chat.optBoolean("selfChat")) options.put("Message info", () -> messageInfo(msg));
         if (!msg.optBoolean("deleted")) {
             if (canReply(chat)) {
                 options.put(
@@ -3705,7 +3716,7 @@ public final class ChatsActivity extends Activity {
                                         .setPrimaryClip(
                                                 ClipData.newPlainText(
                                                         "Message", msg.optString("body"))));
-            if (canReply(chat) && msg.optBoolean("isMine"))
+            if (canReply(chat) && msg.optBoolean("isMine") && !chat.optBoolean("selfChat"))
                 options.put(
                         "Delete for everyone",
                         () ->

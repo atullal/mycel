@@ -271,17 +271,20 @@ struct ConversationDetails: View {
 
     private var subtitle: String? {
         if chat.request { return "Message request" }
+        if chat.isSelfChat { return "Private notes" }
         if !chat.direct { return peopleCount }
         if !chat.active { return "You’re no longer a member" }
-        return presenceStore.presence(for: chat)?.label ?? "Not reachable right now"
+        return presenceStore.presence(for: chat)?.label ?? "No live connection"
     }
 
     private var quickActions: some View {
         HStack(alignment: .top, spacing: 0) {
-            DetailsQuickAction(icon: "phone", title: "Audio") { call(video: false) }
-                .disabled(!chat.canReply || inCall).frame(maxWidth: .infinity)
-            DetailsQuickAction(icon: "video", title: "Video") { call(video: true) }
-                .disabled(!chat.canReply || inCall).frame(maxWidth: .infinity)
+            if !chat.isSelfChat {
+                DetailsQuickAction(icon: "phone", title: "Audio") { call(video: false) }
+                    .disabled(!chat.canReply || inCall).frame(maxWidth: .infinity)
+                DetailsQuickAction(icon: "video", title: "Video") { call(video: true) }
+                    .disabled(!chat.canReply || inCall).frame(maxWidth: .infinity)
+            }
             DetailsQuickAction(icon: "magnifyingglass", title: "Search") { onSearch?() }
                 .disabled(onSearch == nil)
                 .accessibilityLabel("Search messages").frame(maxWidth: .infinity)
@@ -350,8 +353,10 @@ struct ConversationDetails: View {
         let admin = canManage && chat.active
         return Card(title: "This chat") {
             CardRow(icon: "pin", title: "Pin to top") { RowToggle(label: "Pin to top", isOn: preference(\.pinned)) }
-            CardRow(icon: "bell.slash", title: "Mute notifications") {
-                RowToggle(label: "Mute notifications", isOn: preference(\.muted))
+            if !chat.isSelfChat {
+                CardRow(icon: "bell.slash", title: "Mute notifications") {
+                    RowToggle(label: "Mute notifications", isOn: preference(\.muted))
+                }
             }
             Button { push(.media) } label: {
                 LinkRow(icon: "folder", title: "Shared media and files")

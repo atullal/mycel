@@ -62,6 +62,7 @@ struct MessageAbilities {
     var canReply: Bool
     var canForward: Bool
     var allowFiles: Bool
+    var showsDelivery: Bool
     var myID: String?
 
     func canEdit(_ message: ChatMessage) -> Bool {
@@ -206,7 +207,7 @@ struct MessageRow: View {
     }
 
     @ViewBuilder private var content: some View {
-        if chat.direct && !message.deleted && message.isSharingCode {
+        if chat.direct && !chat.isSelfChat && !message.deleted && message.isSharingCode {
             Button { handlers.openSharing(message) } label: {
                 Label(mine ? "Shared chat offer sent" : "Review the shared chat offer",
                       systemImage: "laptopcomputer.and.iphone")
@@ -278,7 +279,7 @@ struct MessageRow: View {
                 if let replyID = message.replyTo {
                     Button { handlers.openQuote(replyID) } label: {
                         BubbleQuote(author: quoted.map { $0.isMine ? "You" : $0.authorName } ?? "Reply",
-                                    text: quoted.map(\.text) ?? "Earlier message")
+                                    text: quoted.map(\.text) ?? "Earlier message", mine: mine)
                     }
                     .buttonStyle(.plain)
                     .help("Go to message")
@@ -343,7 +344,7 @@ struct MessageRow: View {
             if message.edited { Text("edited") }
             Text(ThreadTime.clock(message.date)).monospacedDigit()
                 .help(message.date.formatted(date: .complete, time: .shortened))
-            if mine {
+            if mine && abilities.showsDelivery {
                 Button { handlers.info(message, message.delivery == "local") } label: {
                     DeliveryTick(delivery: message.delivery, tint: tint).contentShape(Rectangle())
                 }
@@ -419,25 +420,30 @@ struct BubbleStack: Layout {
     }
 }
 
-/// A reply quote inside a bubble (DESIGN.md §7.3): inset 4, radius 14, ink 6 %, padding
-/// 8 × 12, a 2 accent bar and 10 gap; the name meta 600 accent, one line 14/18 ink-2.
+/// A reply quote uses the bubble’s own ink on outgoing messages (DESIGN.md §7.3).
 struct BubbleQuote: View {
     let author: String
     let text: String
+    let mine: Bool
+    private var accent: Color { mine ? Theme.mineInk : Theme.accent }
+    private var fill: Color {
+        if mine { return Theme.mineQuoteFill.opacity(hovering ? 0.6 : 1) }
+        return hovering ? Theme.ringTranslucent : Theme.quoteFill
+    }
     @State private var hovering = false
     var body: some View {
         HStack(spacing: 10) {
-            RoundedRectangle(cornerRadius: 1).fill(Theme.accent).frame(width: 2)
+            RoundedRectangle(cornerRadius: 1).fill(accent).frame(width: 2)
             VStack(alignment: .leading, spacing: 0) {
-                Text(author).font(.system(size: Theme.Typo.meta.size, weight: .semibold)).foregroundStyle(Theme.accent).lineLimit(1)
-                Text(text.replacingOccurrences(of: "\n", with: " ")).font(.system(size: pd(14, 13))).foregroundStyle(Theme.ink2)
+                Text(author).font(.system(size: Theme.Typo.meta.size, weight: .semibold)).foregroundStyle(accent).lineLimit(1)
+                Text(text.replacingOccurrences(of: "\n", with: " ")).font(.system(size: pd(14, 13))).foregroundStyle(mine ? Theme.mineMeta : Theme.ink2)
                     .lineLimit(1).truncationMode(.tail)
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Theme.Space.m).padding(.vertical, Theme.Space.s)
         .frame(minWidth: 160, maxWidth: 420, alignment: .leading)
-        .background(hovering ? Theme.ringTranslucent : Theme.quoteFill,
+        .background(fill,
                     in: RoundedRectangle(cornerRadius: Theme.Radius.quote, style: .continuous))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
@@ -545,7 +551,7 @@ struct MessageMenu: View {
                 Button { handlers.forward(message) } label: { Label("Forward…", systemImage: "arrowshape.turn.up.right") }
             }
         }
-        if message.isMine && !message.deleted {
+        if message.isMine && !message.deleted && abilities.showsDelivery {
             Button { handlers.info(message, false) } label: { Label("Message info", systemImage: "info.circle") }
         }
         if abilities.canEdit(message) {
@@ -597,7 +603,7 @@ struct MessageActionsPanel: View {
                             PanelRow(icon: "arrowshape.turn.up.right", title: "Forward") { run { handlers.forward(message) } }
                         }
                     }
-                    if message.isMine && !message.deleted {
+                    if message.isMine && !message.deleted && abilities.showsDelivery {
                         PanelRow(icon: "info.circle", title: "Message info") { run { handlers.info(message, false) } }
                     }
                     if abilities.canEdit(message) {
@@ -654,10 +660,15 @@ struct ChatNotice: View {
 struct OriginNote: View {
     let chat: Chat
     var body: some View {
-        ChatNotice(symbol: "lock", text: chat.direct
-                   ? "End-to-end encrypted. Messages go from device to device."
-                   : "End-to-end encrypted. Messages go between the members’ devices.")
-            .padding(.top, Theme.Space.s)
+        if chat.isSelfChat {
+            ChatNotice(symbol: "bookmark", text: "Saved in your profile on this device.")
+                .padding(.top, Theme.Space.s)
+        } else {
+            ChatNotice(symbol: "lock", text: chat.direct
+                       ? "End-to-end encrypted. Messages go from device to device."
+                       : "End-to-end encrypted. Messages go between the members’ devices.")
+                .padding(.top, Theme.Space.s)
+        }
     }
 }
 

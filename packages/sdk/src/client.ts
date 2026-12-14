@@ -123,6 +123,8 @@ export interface Mycel {
   };
 
   chat: {
+    /** Open or create this profile’s private notes. */
+    self(): Promise<ConversationSummary>;
     /** `list_conversations` (newest activity first) */
     list(): Promise<ConversationSummary[]>;
     /** `get_conversation` */
@@ -292,6 +294,7 @@ export function createMycel(transport: Transport): Mycel {
       dismiss: (notice) => call("dismiss_notice", { notice }),
     },
     chat: {
+      self: () => call("self_chat", none),
       list: () => call("list_conversations", none),
       get: (id) => call("get_conversation", { id }),
       create: (title, members) => call("create_conversation", title ? { title, members } : { members }),

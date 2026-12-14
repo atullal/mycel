@@ -197,6 +197,97 @@ final class InvitationTests: XCTestCase {
         XCTAssertTrue(app.buttons["Back to latest messages"].firstMatch.waitForExistence(timeout: 5))
     }
 
+    @MainActor func testMessageYourselfSurvivesRelaunch() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["MYCEL_NET"] = "local"
+        app.launchEnvironment["MYCEL_TEST_PROFILE"] = UUID().uuidString
+        #if os(macOS)
+        app.launchArguments = ["-ApplePersistenceIgnoreState", "YES"]
+        #endif
+        app.launch()
+        try confirmName(app)
+        func openNotes() {
+            let compose = app.buttons["newConversation"].firstMatch
+            XCTAssertTrue(compose.waitForExistence(timeout: 15), app.debugDescription)
+            compose.pressControl()
+            let notes = app.buttons["messageYourself"].firstMatch
+            XCTAssertTrue(notes.waitForExistence(timeout: 5), app.debugDescription)
+            notes.pressControl()
+        }
+        openNotes()
+        let composer = app.descendants(matching: .any)["messageComposer"].firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.descendants(matching: .any)["offlineNotice"].firstMatch.exists)
+        composer.pressControl()
+        let note = "Return the library books"
+        composer.typeText(note)
+        app.buttons["Send message"].firstMatch.pressControl()
+        XCTAssertTrue(app.staticTexts[note].firstMatch.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertFalse(app.buttons["messageInfo"].firstMatch.exists)
+
+        app.terminate()
+        app.launch()
+        openNotes()
+        XCTAssertTrue(composer.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.staticTexts[note].firstMatch.waitForExistence(timeout: 8), app.debugDescription)
+    }
+
+    #if os(iOS)
+    /// Restarting between each exchange also exercises recovery of the pending offer
+    /// and response. Both profiles use disposable, independent storage.
+    @MainActor func testLinkTwoProfilesAcrossRelaunches() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["MYCEL_NET"] = "local"
+        app.launchEnvironment["MYCEL_LINKS"] = "none"
+        let first = UUID().uuidString, second = UUID().uuidString
+
+        func tap(_ name: String) {
+            let button = app.buttons[name].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 12), "Expected " + name)
+            button.tap()
+        }
+        func open(_ profile: String, name: String? = nil) throws {
+            app.launchEnvironment["MYCEL_TEST_PROFILE"] = profile
+            app.launch()
+            if let name { try confirmName(app, name: name) }
+            let menu = app.descendants(matching: .any)["youMenu"].firstMatch
+            XCTAssertTrue(menu.waitForExistence(timeout: 20))
+            menu.tap()
+            tap("Linked devices")
+        }
+        func code() throws -> String {
+            let text = app.descendants(matching: .any)["pairingCode"].firstMatch
+            XCTAssertTrue(text.waitForExistence(timeout: 10))
+            let value = text.label.hasPrefix("ML1-") ? text.label : try XCTUnwrap(text.value as? String)
+            XCTAssertTrue(value.hasPrefix("ML1-"))
+            return value
+        }
+        func submit(_ value: String, confirm: String) {
+            let input = app.textFields["linkCode"].firstMatch
+            XCTAssertTrue(input.waitForExistence(timeout: 10))
+            input.tap()
+            input.typeText(value)
+            tap("Continue")
+            tap(confirm)
+        }
+
+        try open(first, name: "Robin Phone")
+        tap("Link a new device")
+        let invitation = try code()
+        try open(second, name: "Robin Tablet")
+        submit(invitation, confirm: "Accept invitation")
+        let response = try code()
+        try open(first)
+        submit(response, confirm: "Authorize device")
+        let receipt = try code()
+        try open(second)
+        submit(receipt, confirm: "Finish linking")
+        XCTAssertTrue(app.staticTexts["Device linked."].firstMatch.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["Unlink"].firstMatch.exists)
+    }
+    #endif
+
     @MainActor func testCapturePreparedConversation() throws {
         let env = ProcessInfo.processInfo.environment
         guard let directory = env["MYCEL_SCREEN_PROFILE"], let id = env["MYCEL_SCREEN_CHAT"] else {
@@ -230,7 +321,7 @@ final class InvitationTests: XCTestCase {
 
     /// A new profile starts on the black name screen (SCREENS.md §1): the field is empty,
     /// Continue on an empty field asks for a name, then a typed name goes through.
-    @MainActor private func confirmName(_ app: XCUIApplication) throws {
+    @MainActor private func confirmName(_ app: XCUIApplication, name: String = "Robin Test") throws {
         let field = app.descendants(matching: .any)["nameField"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertTrue((field.value as? String ?? "").isEmpty || field.value as? String == "Your name",
@@ -238,7 +329,7 @@ final class InvitationTests: XCTestCase {
         app.buttons["Continue"].firstMatch.pressControl()
         XCTAssertTrue(app.staticTexts["Enter your name"].firstMatch.waitForExistence(timeout: 5), app.debugDescription)
         field.pressControl()
-        field.typeText("Robin Test")
+        field.typeText(name)
         app.buttons["Continue"].firstMatch.pressControl()
         let skip = app.buttons["Skip"].firstMatch
         XCTAssertTrue(skip.waitForExistence(timeout: 10), app.debugDescription)

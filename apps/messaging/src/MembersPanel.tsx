@@ -120,7 +120,7 @@ export function MembersPanel({
         )}
 
         <section className="mx-panel-section">
-          <h4>{c.direct ? "Between" : `${people.length} people`}</h4>
+          <h4>{c.selfChat ? "Private notes" : c.direct ? "Between" : `${people.length} people`}</h4>
           <ul className="mx-members">
             {shownPeople.map((m) => (
               <MemberRow
@@ -154,7 +154,7 @@ export function MembersPanel({
           )}
         </section>
 
-        <section className="mx-panel-section">
+        {!c.selfChat && <section className="mx-panel-section">
           <h4>Keepers</h4>
           <p className="mx-panel-note">
             A keeper is an always-on device you trust to hold encrypted copies, so messages reach people who are offline.
@@ -193,7 +193,7 @@ export function MembersPanel({
               busy={busy}
             />
           )}
-        </section>
+        </section>}
 
         {error && (
           <p className="mx-panel-error" role="alert">

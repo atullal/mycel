@@ -622,7 +622,7 @@ struct MycelLoader: View {
 // MARK: - Avatar (DESIGN.md §7.2, hig-audit §3, §9)
 
 /// How reachable a person is right now: "Nearby" (ochre) on the local network or
-/// Bluetooth, "Online" (sea-glass) over the internet. Not reachable is `nil`: no dot.
+/// Bluetooth, "Online" (sea-glass) over the internet. No live connection is `nil`: no dot.
 /// The two differ by shape too: online is a solid dot, nearby a dot with a white centre.
 enum PeerPresence: Equatable {
     case nearby, online
@@ -832,7 +832,14 @@ struct GroupAvatar: View {
 
     var body: some View {
         let others = chat.members.filter { !$0.isMe && $0.role != "keeper" }
-        if chat.direct, let other = others.first {
+        if chat.isSelfChat {
+            Image(systemName: "bookmark.fill")
+                .font(.system(size: size * 0.43, weight: .medium))
+                .foregroundStyle(Theme.accent)
+                .frame(width: size, height: size)
+                .background(Theme.accentSoft, in: Circle())
+                .accessibilityHidden(true)
+        } else if chat.direct, let other = others.first {
             ToneAvatar(key: other.id, name: other.name, photo: other.photo, size: size, presence: presence, ring: ring)
         } else if others.count < 2 {
             ToneAvatar(key: chat.id, name: chat.title, size: size, ring: ring)

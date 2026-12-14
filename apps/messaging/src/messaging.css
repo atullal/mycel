@@ -1421,6 +1421,13 @@
   border-radius: 12px;
   cursor: pointer;
 }
+.mx-person.mx-notes {
+  width: 100%;
+  color: inherit;
+  text-align: start;
+  background: transparent;
+  border: 0;
+}
 .mx-person:hover {
   background: var(--surface-2);
 }

@@ -730,8 +730,8 @@ struct ChatRow: View {
                 + Text(line).font(style.font).foregroundColor(Theme.ink2))
         } else if let message = chat.lastMessage, chat.active {
             HStack(spacing: 4) {
-                if message.isMine && !message.deleted && !message.isSharingCode {
-                    DeliveryTick(delivery: message.delivery, tint: quiet, size: 16)
+                if !chat.isSelfChat && message.isMine && !message.deleted && !message.isSharingCode {
+                    DeliveryTick(delivery: message.delivery, tint: quiet, onMine: false, size: 16)
                 }
                 previewText(message, loud: loud)
             }
@@ -804,8 +804,10 @@ struct ChatPreferenceActions: View {
         Button { model.update(chat) { $0.pinned.toggle() } } label: {
             Label(prefs.pinned ? "Unpin" : "Pin", systemImage: prefs.pinned ? "pin.slash" : "pin")
         }
-        Button { model.update(chat) { $0.muted.toggle() } } label: {
-            Label(prefs.muted ? "Unmute" : "Mute", systemImage: prefs.muted ? "bell" : "bell.slash")
+        if !chat.isSelfChat {
+            Button { model.update(chat) { $0.muted.toggle() } } label: {
+                Label(prefs.muted ? "Unmute" : "Mute", systemImage: prefs.muted ? "bell" : "bell.slash")
+            }
         }
         Button { model.update(chat) { $0.archived.toggle() } } label: {
             Label(prefs.archived ? "Move back to Chats" : "Archive", systemImage: prefs.archived ? "tray.and.arrow.up" : "archivebox")

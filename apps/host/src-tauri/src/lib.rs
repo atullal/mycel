@@ -660,6 +660,7 @@ pub fn run() {
             commands::set_network_mode,
             commands::restart_app,
             commands::open_file,
+            commands::self_chat,
             commands::list_conversations,
             commands::get_conversation,
             commands::create_conversation,

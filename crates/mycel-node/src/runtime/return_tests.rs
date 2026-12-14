@@ -118,3 +118,45 @@ async fn native_chat_gets_durable_delivered_through_the_returning_courier() {
     assert_eq!(delivery(&alone), Delivery::Delivered);
     alone.shutdown().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn delivery_help_defaults_on_and_respects_saved_choices() {
+    let dir = tempfile::tempdir().unwrap();
+    let radio = MemNet::radio(903, PathKind::Bluetooth);
+    let open = || {
+        Runtime::open_configured(
+            RuntimeOptions {
+                data_dir: dir.path().to_owned(),
+                name: None,
+                default_name: None,
+                mode: NetworkMode::Lan,
+                keeper: false,
+                port: 0,
+            },
+            |pk, options| {
+                // Retain the app's store-and-forward config but isolate the transports.
+                options.mode = NetMode::Local;
+                options.ip = false;
+                options.links = vec![radio.link(pk) as Arc<dyn Link>];
+                let mesh = options.mesh.as_mut().unwrap();
+                mesh.internet = Some(false);
+                mesh.directory = Some(Arc::new(MemDirectory::new()));
+            },
+        )
+    };
+    for (expected, choice) in [(true, false), (false, true), (true, true)] {
+        let app = open().await.unwrap();
+        let status = command(&app, "carrier_status", json!({})).await;
+        assert_eq!(status["available"], true);
+        assert_eq!(status["enabled"], expected);
+        assert!(!app.show_name_nearby().show_name_nearby);
+        assert_eq!(command(&app, "set_carrier", json!({"enabled": choice})).await["enabled"], choice);
+        app.shutdown().await.unwrap();
+    }
+    for invalid in [b"bad".as_slice(), b"oversized"] {
+        std::fs::write(dir.path().join("carrier-consent"), invalid).unwrap();
+        let app = open().await.unwrap();
+        assert!(!app.carrier_status().enabled);
+        app.shutdown().await.unwrap();
+    }
+}

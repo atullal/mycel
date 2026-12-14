@@ -603,6 +603,8 @@ signed, recipient-sealed bundle padded to a fixed size bucket. It moves along
 whatever part of the way is up, toward devices with the internet, and waits at
 the member's gateway.
 
+Native apps enable **Help deliver messages for others** by default. Switch it off in Settings → Delivery to clear messages held for others. This choice does not change nearby name sharing.
+
 A device that carries bundles holds at most 64 MiB for others and 4 MiB for
 any one sender, for up to 7 days. On current builds it learns who a bundle is
 from and for, when it moves, and its size bucket, never which conversation it

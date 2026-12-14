@@ -444,6 +444,7 @@ GLYPHS = {
         "m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"
     ],
     "log-out": ["M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4", "m16 17 5-5-5-5", "M21 12H9"],
+    "bookmark": ["M5 4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v18l-7-5-7 5z"],
     "reply": ["m9 17-5-5 5-5", "M20 18v-2a4 4 0 0 0-4-4H4"],
     "copy": [_rect(8, 8, 14, 14, 2), "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"],
     "forward": ["m15 17 5-5-5-5", "M4 18v-2a4 4 0 0 1 4-4h12"],
@@ -963,6 +964,8 @@ def others_of(chat):
 
 
 def chat_avatar(chat, size=40, status=None, ground="surface"):
+    if chat.get("selfChat"):
+        return Glyph("bookmark", min(size, 30), css="lead")
     others = others_of(chat)
     if chat["direct"] and others:
         return avatar(others[0]["id"], chat["title"], size, status, ground, others[0].get("photo"))
@@ -1437,6 +1440,9 @@ button.voice-play {{ min-width: 32px; min-height: 32px; padding: 0; margin-left:
 .quote-bar {{ background: @mycel_accent; min-width: 2px; border-radius: 1px; }}
 .quote-name {{ color: @mycel_accent; font-weight: 600; }}
 .quote-text {{ color: @mycel_ink_2; }}
+.bubble.mine .quote {{ background: alpha(@mycel_mine_ink, 0.10); }}
+.bubble.mine .quote-name, .bubble.mine .quote-text {{ color: @mycel_mine_ink; }}
+.bubble.mine .quote-bar {{ background: @mycel_mine_ink; }}
 .file-tile {{ min-width: 40px; min-height: 40px; border-radius: {R_ICON}px; background: @mycel_surface_2; color: @mycel_accent; }}
 .mine .file-tile {{ background: alpha({white}, 0.6); }}
 .file-name {{ font-weight: 500; }}
@@ -2409,7 +2415,7 @@ class Messenger(Gtk.Application):
             if directory != default or directory.is_symlink() or self.active_profile != default.resolve():
                 return False
             required = {"identity.key", "identity-state.json", "mycel.redb", "gtk-preferences.sqlite"}
-            known = required | {".identity.lock", ".native-session", "blobs",
+            known = required | {".identity.lock", ".native-session", "blobs", "custody.redb", "carrier-consent",
                                 "gtk-preferences.sqlite-journal", "gtk-preferences.sqlite-wal",
                                 "gtk-preferences.sqlite-shm"}
             try:
@@ -3101,7 +3107,7 @@ class Messenger(Gtk.Application):
             preview.set_markup('<span weight="500" foreground="%s">%s</span> %s' % (
                 self.hex("accent"), GLib.markup_escape_text(_("Draft")), GLib.markup_escape_text(draft.replace("\n", " "))))
         elif last:
-            if last["isMine"]:
+            if last["isMine"] and not chat.get("selfChat"):
                 bottom.append(self.delivery_glyph(last, 16, "row-glyph"))
             text = GLib.markup_escape_text(message_text(last).replace("\n", " "))
             preview = Gtk.Label(xalign=0)
@@ -3367,6 +3373,8 @@ class Messenger(Gtk.Application):
             dot.set_valign(Gtk.Align.CENTER)
             line.append(dot)
             line.append(label(_("Nearby") if status == "nearby" else _("Online"), "chat-status t-meta"))
+        elif chat.get("selfChat"):
+            line.append(label(_("Private notes"), "chat-status t-meta"))
         elif chat["request"]:
             line.append(label(_("Message request"), "chat-status t-meta"))
         elif not chat["direct"]:
@@ -3375,14 +3383,14 @@ class Messenger(Gtk.Application):
         elif not chat["active"]:
             line.append(label(_("Read-only chat"), "chat-status t-meta"))
         else:
-            line.append(label(_("Not reachable right now"), "chat-status t-meta"))
+            line.append(label(_("No live connection"), "chat-status t-meta"))
         if line.get_first_child():
             names.append(line)
         who.append(names)
         actions = []
         if not chat["request"]:
             actions.append(ring("info", _("Chat info"), lambda: self.toggle_details(chat)))
-            if chat["active"] and chat["myRole"] in ("member", "admin"):
+            if not chat.get("selfChat") and chat["active"] and chat["myRole"] in ("member", "admin"):
                 actions.append(
                     ring("video", _("Video call"), lambda: self.call_action("start_call", conversation=chat["id"], video=True))
                 )
@@ -3420,7 +3428,7 @@ class Messenger(Gtk.Application):
         self.typing_label.set_margin_bottom(2)
         self.detail.append(self.typing_label)
         self.typing_label.set_visible(False)
-        if chat["direct"] and not chat["request"] and chat["active"] and not status:
+        if chat["direct"] and not chat.get("selfChat") and not chat["request"] and chat["active"] and not status:
             wait = row(6, "notice")
             wait.set_halign(Gtk.Align.CENTER)
             clock = Glyph("clock", 14)
@@ -3429,7 +3437,7 @@ class Messenger(Gtk.Application):
             wait.append(clock)
             first = (chat["title"].split() or [""])[0]
             words = label(
-                _("{name} isn’t reachable right now. Messages will send when one of you is nearby or online.").format(
+                _("You can still send messages. Other Mycel devices can pass them along to {name}.").format(
                     name=isolate(first)
                 ),
                 "t-meta",
@@ -3524,7 +3532,9 @@ class Messenger(Gtk.Application):
             note.set_halign(Gtk.Align.CENTER)
             note.append(Glyph("lock", 14))
             text = label(
-                _("End-to-end encrypted. Messages go between the members’ devices.")
+                _("Private notes saved in this profile.")
+                if chat and chat.get("selfChat")
+                else _("End-to-end encrypted. Messages go between the members’ devices.")
                 if group
                 else _("End-to-end encrypted. Messages go from device to device."),
                 "t-meta",
@@ -3532,7 +3542,10 @@ class Messenger(Gtk.Application):
             note.append(text)
             self.lines.append(note)
         if not messages and chat and not chat["request"]:
-            hello = empty_state(_("No messages yet"), _("Say hello. Your first message starts the chat."), glyph="message-circle")
+            if chat.get("selfChat"):
+                hello = empty_state(_("Message yourself"), _("Save notes, links and files here."), glyph="bookmark")
+            else:
+                hello = empty_state(_("No messages yet"), _("Say hello. Your first message starts the chat."), glyph="message-circle")
             hello.set_margin_top(48)
             self.lines.append(hello)
         last_day = None
@@ -3659,7 +3672,7 @@ class Messenger(Gtk.Application):
             meta.set_margin_top(2)
             edited = (" · " + _("Edited")) if message.get("edited") else ""
             meta.append(label(time_of(message) + edited, "t-bubble-meta tabular"))
-            if mine:
+            if mine and not (self.current and self.current.get("selfChat")):
                 meta.append(self.delivery_glyph(message, 14))
             box.append(meta)
         if voices:
@@ -3673,7 +3686,7 @@ class Messenger(Gtk.Application):
     def make_focusable(self, box, message):
         box.set_focusable(True)
         parts = [_("You") if message["isMine"] else message["authorName"], message_text(message), time_of(message)]
-        if message["isMine"]:
+        if message["isMine"] and not (self.current and self.current.get("selfChat")):
             parts.append({"local": _("Waiting"), "sent": _("Sent"), "delivered": _("Delivered"), "read": _("Read")}.get(
                 message["delivery"], _("Waiting")))
         if message.get("edited"):
@@ -4474,7 +4487,7 @@ class Messenger(Gtk.Application):
                 items.append(("forward", _("Forward"), lambda: self.forward(msg)))
             if msg["isMine"] and self.entry and not msg["attachments"]:
                 items.append(("pencil", _("Edit"), lambda: self.edit_message(msg)))
-        if msg["isMine"]:
+        if msg["isMine"] and not (self.current and self.current.get("selfChat")):
             items.append(("info", _("Message info"), lambda: self.delivery_details(chat, mid)))
         items.append(None)
 
@@ -4555,6 +4568,11 @@ class Messenger(Gtk.Application):
                 action=lambda: sheet.respond(self.nearby_people),
             )
         )
+        def open_notes():
+            self.submit(lambda: self.node.call("self_chat"), lambda chat: self.select(chat["id"]))
+
+        start.group.append(list_row(_("Message yourself"), "bookmark", subtitle=_("Private notes"),
+                                    action=lambda: sheet.respond(open_notes)))
         sheet.add(start)
         people = section(_("Contacts"))
         sheet.add(people)
@@ -4637,8 +4655,10 @@ class Messenger(Gtk.Application):
         name.set_wrap(True)
         name.set_justify(Gtk.Justification.CENTER)
         body.append(name)
-        if chat["direct"]:
-            words = {"nearby": "Nearby", "online": "Online"}.get(status, "Not reachable right now")
+        if chat.get("selfChat"):
+            words = _("Private notes")
+        elif chat["direct"]:
+            words = {"nearby": "Nearby", "online": "Online"}.get(status, "No live connection")
         else:
             words = f"{len(people_in)} people"
         line = label(words, "profile-status t-meta", 0.5)
@@ -4655,6 +4675,8 @@ class Messenger(Gtk.Application):
             ("video", "Video", lambda: self.call_action("start_call", conversation=chat["id"], video=True), can_call),
             ("search", "Search", lambda: self.search_history(chat), True),
         ):
+            if chat.get("selfChat") and glyph != "search":
+                continue
             item = stack(6)
             ring_button = ring(glyph, caption, action, 40)
             ring_button.add_css_class("large")

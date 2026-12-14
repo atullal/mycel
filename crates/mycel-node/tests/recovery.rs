@@ -44,6 +44,11 @@ async fn recovery_preserves_identity_messages_contacts_and_attachment_and_leaves
         .await
         .unwrap();
     eventually(|| friend.messages(chat.id.clone(), None, None).is_ok_and(|v| v.iter().any(|m| m.id == sent.id))).await;
+    let notes = a.self_chat().unwrap();
+    let file = photo.to_string_lossy().into_owned();
+    let private =
+        a.send_message_with(notes.id.clone(), "Keep this".into(), None, vec![file.clone()], vec![file]).await.unwrap();
+    assert!(!private.attachments[0].public);
     let key = source.export_backup(&a, &backup).unwrap();
     assert!(source.export_backup(&a, &backup).is_err(), "never replace an existing backup");
     let bytes = std::fs::read(&backup).unwrap();
@@ -73,6 +78,15 @@ async fn recovery_preserves_identity_messages_contacts_and_attachment_and_leaves
     let restored = open(&target.path().unwrap(), None).await;
     assert_eq!(restored.profile().id, original.id);
     assert_eq!(restored.profile().name, "Alice");
+    let recovered = restored.self_chat().unwrap();
+    assert_eq!(recovered.id, notes.id);
+    assert!(recovered.self_chat);
+    let note = recovered.last_message.unwrap();
+    assert_eq!(note.id, private.id);
+    assert_eq!(
+        std::fs::read(note.attachments[0].local_path.as_ref().unwrap()).unwrap(),
+        b"locally available attachment"
+    );
     assert!(restored.contacts().iter().any(|c| c.id == contact.id));
     let messages = restored.messages(chat.id.clone(), None, None).unwrap();
     assert_eq!(messages.len(), 1);

@@ -39,6 +39,7 @@ export interface Commands {
   restart_app: [Record<string, never>, null];
   list_notices: [Record<string, never>, Notice[]];
   dismiss_notice: [{ notice: Notice }, null];
+  self_chat: [Record<string, never>, ConversationSummary];
   list_conversations: [Record<string, never>, ConversationSummary[]];
   get_conversation: [{ id: ConversationId }, ConversationSummary];
   create_conversation: [{ title?: string | null; members: PeerId[] }, ConversationSummary];

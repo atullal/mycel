@@ -103,6 +103,11 @@ pub async fn open_file(app: AppHandle, rt: State<'_, Rt>, path: String) -> Res<(
 // ---------------------------------------------------------------- messaging
 
 #[tauri::command]
+pub async fn self_chat(rt: State<'_, Rt>) -> Res<ConversationSummary> {
+    rt.self_chat().map_err(err)
+}
+
+#[tauri::command]
 pub async fn list_conversations(rt: State<'_, Rt>) -> Res<Vec<ConversationSummary>> {
     Ok(rt.conversations())
 }

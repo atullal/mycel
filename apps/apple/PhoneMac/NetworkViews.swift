@@ -311,7 +311,7 @@ struct PersonPathsView: View {
                 }
             } else if monitor.status != nil {
                 EmptyState(symbol: "person.crop.circle.badge.questionmark", title: "Not connected",
-                           message: "Mycel can't reach this device right now.").frame(maxWidth: .infinity)
+                           message: "There’s no live connection to this device.").frame(maxWidth: .infinity)
             } else { PageLoader() }
         }
         .settingsTitle(verbatim: person?.name ?? String(localized: "Connection"))

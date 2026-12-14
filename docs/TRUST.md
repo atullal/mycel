@@ -1625,7 +1625,7 @@ if it is lost.
   ID, approved senders and wake timing with the operator. A contact can trigger
   a sync hint. Incoming-call data is sealed for the intended device. See the
   [wake protocol and retention](../services/wake/README.md).
-- Consenting carriers retain bounded, expiring ciphertext. A readable delivery
+- Personal devices carry bounded, expiring ciphertext by default. Users can turn this off in Settings. A readable delivery
   receipt binds the receiving device to the original message. A keeper or
   courier cannot produce a recipient’s signed receipt. Revoking a linked
   device changes future access when membership and key updates converge.

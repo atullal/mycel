@@ -13,4 +13,7 @@
     <string name="muted">muted</string>
     <string name="pinned">pinned</string>
     <string name="draft_label">Draft:</string>
+    <string name="message_yourself">Message yourself</string>
+    <string name="self_chat_subtitle">Private notes</string>
+    <string name="self_chat_hint">Save notes, links and files on this device.</string>
 </resources>

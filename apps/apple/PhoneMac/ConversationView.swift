@@ -101,7 +101,8 @@ struct ConversationView: View {
     private var someoneTyping: Bool { model.typing.keys.contains { chat.matches($0) } }
 
     private var abilities: MessageAbilities {
-        MessageAbilities(canReply: chat.canReply, canForward: !chat.request, allowFiles: !chat.request, myID: model.profile?.id)
+        MessageAbilities(canReply: chat.canReply, canForward: !chat.request, allowFiles: !chat.request,
+                         showsDelivery: !chat.isSelfChat, myID: model.profile?.id)
     }
 
     private var peer: Chat.Member? { chat.members.first { !$0.isMe && $0.role != "keeper" } }
@@ -156,7 +157,7 @@ struct ConversationView: View {
             if !Task.isCancelled { undoDelete = nil }
         }
         .task(id: chat.stableID) {
-            guard chat.direct else { return }
+            guard chat.direct, !chat.isSelfChat else { return }
             await presenceStore.watch(model)
         }
         .dropDestination(for: URL.self) { urls, _ in
@@ -280,6 +281,7 @@ struct ConversationView: View {
         let people = chat.members.filter { $0.role != "keeper" }.count
         if !chat.active { return .init(text: "You’re no longer a member") }
         if chat.request { return .init(text: "Message request") }
+        if chat.isSelfChat { return .init(text: "Private notes") }
         if someoneTyping { return .init(text: "Typing…") }
         if chat.direct {
             guard let peer else { return nil }
@@ -287,13 +289,13 @@ struct ConversationView: View {
             switch presenceStore.presence(for: chat) {
             case .nearby: return .init(text: "Nearby", dot: Theme.nearby)
             case .online: return .init(text: "Online", dot: Theme.online)
-            case nil: return presenceStore.loaded ? .init(text: "Not reachable right now") : nil
+            case nil: return presenceStore.loaded ? .init(text: "No live connection") : nil
             }
         }
         return .init(text: people == 1 ? "1 person" : "\(people) people")
     }
 
-    /// The other person's first name when a one-to-one chat can't reach them (SCREENS.md §4).
+    /// The other person's first name when there is no live connection (SCREENS.md §4).
     private var unreachableName: String? {
         guard chat.direct, chat.active, presenceStore.loaded, let peer,
               model.friends.contains(where: { $0.id == peer.id }),
@@ -385,8 +387,13 @@ struct ConversationView: View {
             .overlay {
                 if messages.isEmpty && loadedOnce && !chat.request {
                     // DESIGN.md §7.13: every empty state but first-run Chats uses a 28 glyph.
-                    EmptyState(symbol: "bubble.left", title: chat.active ? "No messages yet" : "No messages",
-                               message: chat.active ? "Say hello. Your first message starts the chat." : nil)
+                    if chat.isSelfChat {
+                        EmptyState(symbol: "bookmark", title: "Message yourself",
+                                   message: "Save notes, links and files here.")
+                    } else {
+                        EmptyState(symbol: "bubble.left", title: chat.active ? "No messages yet" : "No messages",
+                                   message: chat.active ? "Say hello. Your first message starts the chat." : nil)
+                    }
                 } else if messages.isEmpty && !loadedOnce {
                     MycelLoader(label: "Loading messages")
                 }
@@ -529,9 +536,16 @@ struct ConversationView: View {
                         .transition(.mycelFade)
                 } else {
                     if let unreachable = unreachableName {
-                        Text("\(unreachable) isn’t reachable right now. Messages will send when one of you is nearby or online.")
+                        Text("You can still send messages. Other Mycel devices can pass them along to \(unreachable).")
                             .mycelType(Theme.Typo.meta).foregroundStyle(Theme.ink2)
-                            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                            .multilineTextAlignment(.center)
+                            #if os(iOS)
+                            .fixedSize(horizontal: false, vertical: true)
+                            #else
+                            // The split view probes zero width on macOS. Let it measure
+                            // the notice at the actual column width before wrapping it.
+                            .layoutPriority(1)
+                            #endif
                             .padding(.horizontal, Theme.Space.xl).padding(.top, Theme.Space.s)
                             .frame(maxWidth: Theme.threadWidth)
                             .frame(maxWidth: .infinity)
@@ -770,7 +784,7 @@ struct ConversationView: View {
                 }
                 .sheet(item: view.$deleting) { message in
                     DeleteMessagePanel(message: message,
-                                       canDeleteForEveryone: message.isMine && view.chat.canReply && !message.deleted,
+                                       canDeleteForEveryone: !view.chat.isSelfChat && message.isMine && view.chat.canReply && !message.deleted,
                                        deleteForMe: { view.mutate("delete_message_local", id: message.id) { view.undoDelete = message.id } },
                                        deleteForEveryone: { view.mutate("delete_message", id: message.id) })
                 }

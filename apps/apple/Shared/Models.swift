@@ -40,6 +40,9 @@ struct Chat: Decodable, Identifiable {
     var portraitKey: String { direct ? members.first(where: { !$0.isMe })?.id ?? id : id }
     let unread: Int
     let direct: Bool
+    /// Missing on summaries produced before the private self-chat was introduced.
+    let selfChat: Bool?
+    var isSelfChat: Bool { selfChat == true }
     let request: Bool
     let active: Bool
     let myRole: String?

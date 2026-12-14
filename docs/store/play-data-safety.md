@@ -4,15 +4,19 @@
 
 ## Build and scope
 
-The integrated QA candidate uses package `com.atullal.mycel.nativeapp`, version 0.1.0, code 3, arm64, min SDK 26 and target SDK 36. The signed AAB has SHA-256 `62e8d2c2fe5093dc88f6386652fa330c960aac7b7eee0943e93238afdb3039d6`. The Android 16 emulator showed nearby name sharing off on a new profile and after a beta upgrade. Changing the switch persisted across relaunches. Earlier releases can still share a name automatically.
+The integrated QA candidate uses package `com.atullal.mycel.nativeapp`, version 0.1.0, code 3, arm64, min SDK 26 and target SDK 36. The signed AAB has SHA-256 `93131ddb0a23b35c261f52feb87bc203d9c2ee916cb2641e68f0326c235be5a2`. The Android 16 emulator showed nearby name sharing off on a new profile and after a beta upgrade. Changing the switch persisted across relaunches. Earlier releases can still share a name automatically.
 
 The [Gradle configuration](../../apps/android/app/build.gradle), release dependency tree and generated BuildConfig showed ZXing, AndroidX, no Firebase dependency and an empty wake endpoint. The [standard wake implementation](../../apps/android/app/src/local/java/com/atullal/mycel/nativeapp/WakeDelivery.java) cannot receive provider wakes. Confirm the exact artifacts across regions and active tracks. Google uses a package-wide disclosure. Reconcile any wake-enabled build, SDK changes and the new share and calling paths first.
+
+**Help deliver messages for others** is on by default when this profile has no saved choice. Users can turn it off under Settings → Delivery to clear held bundles. A carrier can see sender and recipient identifiers, timing and a size bucket. It holds sealed messages for up to seven days. Review this path when assessing identifiers, contacts and retention. Nearby name sharing remains off by default.
+
+**Message yourself** stores private notes in the current profile. Encrypted profile backups can contain those notes. Linking devices does not copy them to the other profile.
 
 ## Evidence from the signed Android bundle
 
 The base module manifest of the AAB identified above declares 22 permissions, including the app’s private receiver permission. Camera and microphone hardware are optional. Android backup is disabled in this manifest. The package declares Bluetooth scan with the never-for-location flag and limits fine location to API 30 and below. No Android address-book permission, advertising ID permission or Firebase component appeared in the merged manifest. These checks establish what the package declares. They do not prove what native code or network operators transmit or retain.
 
-Compared with the earlier 14-permission beta, the integrated bundle adds `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_PHONE_CALL`, `FOREGROUND_SERVICE_CAMERA`, `FOREGROUND_SERVICE_MICROPHONE`, `MANAGE_OWN_CALLS`, `USE_FULL_SCREEN_INTENT`, `VIBRATE` and `WAKE_LOCK`. The bundletool manifest dump confirms an internal call service, internal call and message action receivers, a private camera FileProvider and a share activity. All 269 signed bundle entries verified. Installing the four device splits over the beta preserved the profile name and public identity after restart.
+Compared with the earlier 14-permission beta, the integrated bundle adds `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_PHONE_CALL`, `FOREGROUND_SERVICE_CAMERA`, `FOREGROUND_SERVICE_MICROPHONE`, `MANAGE_OWN_CALLS`, `USE_FULL_SCREEN_INTENT`, `VIBRATE` and `WAKE_LOCK`. The bundletool manifest dump confirms an internal call service, internal call and message action receivers, a private camera FileProvider and a share activity. All 270 signed bundle entries verified. Installing the four device splits over the beta preserved the profile name and public identity after restart.
 
 Before submission, repeat the manifest check against the exact uploaded build. Verify the full-screen calling flow and foreground camera and microphone use on devices. Review the system share flow, including file retention when the user cancels. The alternate FCM variant was compile-tested with placeholder values only and is excluded from this candidate.
 

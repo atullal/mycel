@@ -89,6 +89,7 @@ final class ChatsModel: ObservableObject {
     }
 
     func startCall(_ chat: Chat, video: Bool = false) {
+        guard !chat.isSelfChat else { return }
         #if os(iOS)
         systemCalls.start(chat, video: video)
         #else
@@ -135,7 +136,7 @@ final class ChatsModel: ObservableObject {
     }
 
     func announceTyping(_ chat: Chat) {
-        guard chat.canReply, Date().timeIntervalSince(lastTyped[chat.stableID] ?? .distantPast) > 2 else { return }
+        guard !chat.isSelfChat, chat.canReply, Date().timeIntervalSince(lastTyped[chat.stableID] ?? .distantPast) > 2 else { return }
         lastTyped[chat.stableID] = Date()
         Task { try? await engine.action("set_typing", ["id": chat.id]) }
     }

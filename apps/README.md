@@ -32,7 +32,11 @@ Build the website with `node site/build.mjs`. The [site guide](../site/README.md
 
 An optional [wake service](../services/wake/README.md) uses APNs, PushKit or FCM to prompt a consenting mobile installation to sync. The Apple mobile entitlement file, provisioning profile, APNs environment and wake endpoint must agree. The standard Android build has no Firebase dependency. Enable the optional Firebase variant and its matching public project configuration to receive FCM wakes.
 
-An optional [keeper](../services/keeper/README.md) can keep encrypted chat history available while senders are offline. Nearby devices can separately opt in to carry bounded, expiring ciphertext during disconnected encounters. The UI shows Delivered after receiving evidence from the recipient. Delivery time depends on the devices meeting or reaching a peer holding the message.
+Choose **New chat → Message yourself** to save notes, links and files in this profile. Opening it again returns to the same conversation. A linked device keeps its own private notes.
+
+Under **Linked devices**, two devices with existing profiles can link without replacing either identity. Choose groups you administer to share their available history. Original direct chats remain separate. To continue a direct conversation across devices, both people must approve a new shared chat for future messages.
+
+An optional [keeper](../services/keeper/README.md) can keep encrypted chat history available while senders are offline. By default, devices can carry encrypted messages for others between encounters. Turn off **Help deliver messages for others** in Settings → Delivery to stop carrying them. The UI shows Delivered after receiving evidence from the recipient. Delivery time depends on the devices meeting or reaching a peer holding the message.
 
 ## Recovery and additional devices
 

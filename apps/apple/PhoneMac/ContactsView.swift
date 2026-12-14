@@ -222,7 +222,7 @@ struct ContactsRoot: View {
     private func statusText(_ person: ContactEntry) -> String? {
         if blocked.contains(person.id) { return "Blocked" }
         if person.awaitingKeys { return "Waiting to connect once before you can start a chat" }
-        return presence.presence(of: person.id)?.label ?? "Not reachable"
+        return presence.presence(of: person.id)?.label ?? "No live connection"
     }
 
     private func goBack() {

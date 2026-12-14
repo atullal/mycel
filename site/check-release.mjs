@@ -29,10 +29,26 @@ for (const [page, address] of [['support', process.env.MYCEL_SAFETY_EMAIL], ['ap
   if (address) assert.ok(html.includes(`mailto:${address}?`));
   else assert.doesNotMatch(html, /mailto:/);
 }
+// Check the actual PNGs, including the dark-mode variants the browser may swap in.
+async function screenshotSize(path) {
+  const file = await readFile(new URL(`./dist/${path}`, import.meta.url));
+  assert.equal(file.toString('ascii', 1, 4), 'PNG', path);
+  return [file.readUInt32BE(16), file.readUInt32BE(20)];
+}
+for (const [tag, path] of home.matchAll(/<(?:img|source) [^>]*?src(?:set)?="(assets\/screens\/[^"]+\.png)"[^>]*>/g)) {
+  const size = await screenshotSize(path);
+  if (tag.startsWith('<source')) {
+    assert.deepEqual(size, await screenshotSize(path.replace('-dark.png', '-light.png')), path);
+  } else {
+    assert.match(tag, /alt="[^"]+"/, path);
+    assert.ok(tag.includes(`width="${size[0]}"`) && tag.includes(`height="${size[1]}"`), path);
+  }
+}
+assert.ok((await read('support/index.html')).includes('id="link-devices"'));
 if (process.env.MYCEL_IOS_INSTALL_URL) {
   const url = process.env.MYCEL_IOS_INSTALL_URL.replaceAll('&', '&amp;');
   for (const html of [home, invite]) assert.ok(html.includes(`href="${url}"`));
 } else {
   assert.doesNotMatch(invite, /testflight\.apple\.com|apps\.apple\.com/);
 }
-console.log('Invite associations, install destinations and support pages passed.');
+console.log('Invite associations, install destinations, screenshots and support pages passed.');

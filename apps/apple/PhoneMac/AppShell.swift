@@ -43,7 +43,7 @@ final class PresenceStore: ObservableObject {
     var newNearby: Int { nearby.filter { !$0.isContact }.count }
     /// Devices connected right now.
     @Published private(set) var onlineCount = 0
-    /// False until the first `list_contacts` answer, so "Not reachable" never flashes at launch.
+    /// False until the first `list_contacts` answer, so "No live connection" never flashes at launch.
     @Published private(set) var loaded = false
     private var watchers = 0
 

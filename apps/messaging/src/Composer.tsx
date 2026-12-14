@@ -168,7 +168,7 @@ export function Composer({
   const onChange = (value: string) => {
     setText(value);
     const now = Date.now();
-    if (!editing && value.trim() && now - lastTyping.current > TYPING_EVERY_MS) {
+    if (!conversation.selfChat && !editing && value.trim() && now - lastTyping.current > TYPING_EVERY_MS) {
       lastTyping.current = now;
       void mycel.chat.typing(conversation.id).catch(() => {});
     }
@@ -223,9 +223,11 @@ export function Composer({
   const canSend = (editing ? !!text.trim() : !!text.trim() || files.length > 0) && staging === 0;
   const placeholder = editing
     ? "Edit message"
-    : conversation.direct
-      ? `Message ${conversation.title.split(" ")[0]}`
-      : `Message ${conversation.title}`;
+    : conversation.selfChat
+      ? "Write a note"
+      : conversation.direct
+        ? `Message ${conversation.title.split(" ")[0]}`
+        : `Message ${conversation.title}`;
 
   return (
     <div className="mx-composer">

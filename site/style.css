@@ -237,32 +237,27 @@ a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; 
 .fine a { color: inherit; text-decoration-color: color-mix(in srgb, currentColor 50%, transparent); }
 .fine a:hover { color: #fff; }
 
-/* Screenshots of the apps, half on the black band. Positions are the Paper
-   frame (1144 × 640) in percentages, so they scale down together. */
+/* Screenshots of the apps, half on the black band. */
 .hero-art {
   padding-inline: var(--gutter);
   background: linear-gradient(var(--brand-black) 52%, transparent 52%);
 }
 .hero-art-frame {
-  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   max-width: 1144px;
-  /* The Paper frame sits 12 px right of centre; keep that where it fits. */
-  left: clamp(0px, (100vw - 1144px - 2 * var(--gutter)) / 2, 12px);
   margin-inline: auto;
-  aspect-ratio: 1144 / 640;
 }
-.art-mac, .art-phone { position: absolute; height: auto; }
+/* The taller Mac window and the phone each need an unobstructed composer. */
+.art-mac, .art-phone { height: auto; }
 .art-mac {
-  left: 0;
-  top: 0;
-  width: 90.91%;
+  width: 73.5%;
   border-radius: 12px;
   box-shadow: 0 24px 64px color-mix(in srgb, var(--brand-black) 18%, transparent), 0 0 0 1px var(--line);
 }
 .art-phone {
-  left: 78.67%;
-  top: 15%;
-  width: 21.33%;
+  width: 23.6%;
   border-radius: 16.4% / 7.55%;
   box-shadow: 0 24px 64px color-mix(in srgb, var(--brand-black) 32%, transparent),
     0 0 0 6px var(--bezel), 0 0 0 7px var(--on-black-fill);
@@ -543,7 +538,7 @@ a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; 
 .platforms-head p { max-width: 560px; color: var(--ink-2); }
 .screens {
   display: grid;
-  grid-template-columns: 560fr 380fr 140fr 137fr;
+  grid-template-columns: 443fr 470fr 143fr 140fr;
   align-items: end;
   gap: 22px;
   width: min(1280px, 100% - 2 * var(--gutter));
@@ -727,10 +722,9 @@ a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; 
   .fine { margin-top: 12px; font-size: 13px; line-height: 18px; }
 
   .hero-art { padding-bottom: 8px; background: linear-gradient(var(--brand-black) 55%, transparent 55%); }
-  .hero-art-frame { aspect-ratio: auto; display: flex; justify-content: center; }
+  .hero-art-frame { justify-content: center; }
   .art-mac { display: none; }
   .art-phone {
-    position: static;
     width: 230px;
     border-radius: 36px;
     box-shadow: 0 24px 56px color-mix(in srgb, var(--brand-black) 30%, transparent),

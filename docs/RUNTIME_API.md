@@ -175,6 +175,7 @@ runtime runs, so the result's `nextMode` changes and its `mode` does not.
 |---|---|---|---|
 | `list_conversations` | none | `ConversationSummary[]` | The conversations, newest activity first. |
 | `get_conversation` | `id` | `ConversationSummary` | One conversation. |
+| `self_chat` | none | `ConversationSummary` | Open or create the current profile’s private notes. |
 | `create_conversation` | `title?: string`, `members: PeerId[]` | `ConversationSummary` | Starts a direct chat or a group. |
 | `rename_conversation` | `id`, `title: string` | `null` | Names a group. Admins only. |
 | `add_members` | `id`, `members: PeerId[]` | `null` | Adds contacts to a group. Admins only. |
@@ -577,6 +578,13 @@ can own several two-person spaces. They show as one conversation:
 Only original private chats merge. Requests, declined invitations and anything
 ever named, marked a group or joined by a third person stay apart. The rules
 are in `mycel_kit_chat::thread`.
+
+`self_chat` returns the same conversation across launches. Its summary has
+`selfChat: true` and `direct: true`, with only the current profile as a
+member. Other summaries may omit `selfChat` on older versions. This space
+cannot add peers or keepers, be shared through device linking, or host calls.
+A message saved here is delivered to its sole recipient locally. Clients
+hide peer delivery indicators. Private notes remain part of profile backups.
 
 `create_conversation` with one member and no title returns the existing direct
 chat with that person, if there is one this device can still write in. In
@@ -1097,6 +1105,7 @@ except `sync_now`. Each method returns a promise.
 | `notices.dismiss(notice)` | `dismiss_notice` |
 | `chat.list()` | `list_conversations` |
 | `chat.get(id)` | `get_conversation` |
+| `chat.self()` | `self_chat` |
 | `chat.create(title, members)` | `create_conversation` |
 | `chat.rename(id, title)` | `rename_conversation` |
 | `chat.addMembers(id, members)` | `add_members` |
@@ -1186,6 +1195,7 @@ impl Runtime {
     // conversations
     pub fn conversations(&self) -> Vec<ConversationSummary>;
     pub fn conversation(&self, id: ConversationId) -> Result<ConversationSummary>;
+    pub fn self_chat(&self) -> Result<ConversationSummary>;
     pub fn create_conversation(&self, title: Option<String>, members: Vec<PeerId>) -> Result<ConversationSummary>;
     pub fn rename_conversation(&self, id: ConversationId, title: String) -> Result<()>;
     pub fn add_members(&self, id: ConversationId, members: Vec<PeerId>) -> Result<()>;
@@ -1239,6 +1249,7 @@ Where a command and its method differ:
 |---|---|
 | `get_profile` | `profile` |
 | `list_contacts`, `list_nearby`, `list_notices` | `contacts`, `nearby`, `notices` |
+| `self_chat` | `self_chat` |
 | `list_conversations`, `get_conversation` | `conversations`, `conversation` |
 | `list_messages` | `messages` |
 | `send_message` | `send_message_with` |
@@ -1304,7 +1315,7 @@ A native shell does four things with them:
 
 Profile commands are local to the native application. Restoration and import select a separately verified profile for next launch and retain the previous profile. Identity, contact data, conversation history and locally available attachments travel together. A legacy identity held in the iOS Keychain requires access to the original item. Native backup keys are generated per export. A newly created backup cannot be recovered from its file alone.
 
-Carriage starts disabled on a personal device. Enabling it allows incoming transit bundles up to 64 MiB total, 4 MiB per original sender and seven days per bundle. Turning it off clears transit custody. The sender’s own encrypted message stays in its conversation history and can retry. A route expiring is insufficient evidence to label that message expired. The status counters for eviction and expiry start over with the process. An unavailable custody store prevents accepting custody and the app can still send and receive personal messages.
+Carriage starts enabled on personal devices with mesh storage, including upgrades with no saved choice. Explicit choices persist across restarts. An unreadable or invalid preference disables carriage. The standalone keeper service retains its previous default. The limits are 64 MiB total, 4 MiB per original sender and seven days per bundle. Turning it off clears transit custody. The sender’s own encrypted message stays in its conversation history and can retry. A route expiring is insufficient evidence to label that message expired. The status counters for eviction and expiry start over with the process. An unavailable custody store prevents accepting custody and the app can still send and receive personal messages.
 
 A default keeper requires its full signed contact card. Once selected, this device invites it into chats it administers. Disabling or replacing a keeper revokes only grants made by this preference and leaves manually managed memberships in place. If the device has lost admin rights, `pendingRemovals` counts grants awaiting cleanup. The service can accept a durable inventory and help a sender reach Sent. Delivered requires evidence from the original readers. [Private keeper setup](../services/keeper/README.md)
 

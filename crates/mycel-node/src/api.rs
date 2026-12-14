@@ -116,6 +116,9 @@ pub struct ConversationSummary {
     pub title: String,
     /// True for a 1:1 conversation.
     pub direct: bool,
+    /// A personal conversation owned by this profile, never a direct chat with a peer.
+    #[serde(default)]
+    pub self_chat: bool,
     pub members: Vec<Member>,
     pub last_message: Option<MessageView>,
     pub unread: u32,

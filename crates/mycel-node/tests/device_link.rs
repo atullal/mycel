@@ -250,3 +250,83 @@ async fn another_persons_one_linked_recipient_satisfies_delivery_and_read_across
     assert_eq!(response, json!({"recipients":[{"name":"B","delivery":"read"}]}));
     c.shutdown().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn link_two_existing_profiles_without_merging_their_private_history() {
+    let root = tempfile::tempdir().unwrap();
+    let open = |name: &str| Runtime::open(root.path().join(name), NetworkMode::Local, None);
+    let (phone, laptop, friend) =
+        (open("phone").await.unwrap(), open("laptop").await.unwrap(), open("friend").await.unwrap());
+    let connect = |a: &Runtime, b: &Runtime| {
+        a.node().add_peer_addr(b.node().addr());
+        b.node().add_peer_addr(a.node().addr());
+    };
+    let has = |app: &Runtime, chat: &String, msg: &String| {
+        app.messages(chat.clone(), None, None).is_ok_and(|v| v.iter().any(|m| &m.id == msg))
+    };
+    let mut originals = vec![];
+    for (app, name) in [(&phone, "My phone"), (&laptop, "My laptop")] {
+        app.set_name(name.into()).unwrap();
+        connect(app, &friend);
+        app.add_contact(friend.profile().contact_code_full).unwrap();
+        friend.add_contact(app.profile().contact_code_full).unwrap();
+        let chat = app.create_conversation(None, vec![friend.profile().id]).unwrap().id;
+        let msg = app.send_message(chat.clone(), name.into(), None, vec![]).await.unwrap();
+        eventually(|| has(&friend, &chat, &msg.id)).await;
+        let notes = app.self_chat().unwrap().id;
+        let note = app.send_message(notes.clone(), "Personal note".into(), None, vec![]).await.unwrap();
+        originals.push((app.profile().id, name, chat, msg.id, notes, note.id));
+    }
+    let group = phone.create_conversation(Some("Trip".into()), vec![friend.profile().id]).unwrap().id;
+    let old = phone.send_message(group.clone(), "Before linking".into(), None, vec![]).await.unwrap();
+    connect(&phone, &laptop);
+    let invite = code(&command(&phone, "link_offer", json!({"groups":[group]})));
+    let reply = code(&command(&laptop, "link_confirm", json!({"code":invite})));
+    let receipt = code(&command(&phone, "link_confirm", json!({"code":reply})));
+    assert_eq!(command(&laptop, "link_confirm", json!({"code":receipt}))["step"], "linked");
+    eventually(|| has(&laptop, &group, &old.id)).await;
+    for app in [phone, laptop] {
+        app.shutdown().await.unwrap();
+    }
+    let (phone, laptop) = (open("phone").await.unwrap(), open("laptop").await.unwrap());
+    connect(&phone, &laptop);
+    connect(&phone, &friend);
+    connect(&laptop, &friend);
+    let source = originals[0].2.clone();
+    let private_ids = [originals[0].3.clone(), originals[1].3.clone()];
+    for ((app, other), (id, name, chat, msg, notes, note)) in
+        [(&phone, &laptop), (&laptop, &phone)].into_iter().zip(originals)
+    {
+        assert_eq!(app.profile().id, id);
+        assert_eq!(app.profile().name, name);
+        assert_eq!(command(app, "link_devices", json!({}))[0]["id"], other.profile().id);
+        assert_eq!(app.create_conversation(None, vec![friend.profile().id]).unwrap().id, chat);
+        assert!(has(app, &chat, &msg));
+        assert!(other.conversation(chat).is_err());
+        assert_eq!(app.self_chat().unwrap().id, notes);
+        assert!(has(app, &notes, &note));
+        assert!(other.conversation(notes).is_err());
+        let sent = app.send_message(group.clone(), "After restart".into(), None, vec![]).await.unwrap();
+        eventually(|| has(other, &group, &sent.id)).await;
+    }
+    // Both devices already talked to this same contact. Consent should
+    // open a new conversation without combining either original history.
+    let offer = code(&command(&phone, "direct_share_offer", json!({"id":source,"devices":[laptop.profile().id]})));
+    let reply = code(&command(&friend, "direct_share_confirm", json!({"id":source,"code":offer,"devices":[]})));
+    let granted = command(&phone, "direct_share_confirm", json!({"id":source,"code":reply}));
+    let room = granted["conversation"].as_str().unwrap().to_owned();
+    eventually(|| {
+        friend.conversation(room.clone()).is_ok_and(|c| c.my_role == Some(mycel_node::api::MemberRole::Admin))
+    })
+    .await;
+    command(&friend, "direct_share_confirm", json!({"id":source,"code":code(&granted)}));
+    eventually(|| laptop.conversation(room.clone()).is_ok_and(|c| !c.request)).await;
+    let new = laptop.send_message(room.clone(), "Shared from here".into(), None, vec![]).await.unwrap();
+    for app in [&phone, &laptop, &friend] {
+        eventually(|| has(app, &room, &new.id)).await;
+        assert!(private_ids.iter().all(|id| !has(app, &room, id)));
+    }
+    for app in [phone, laptop, friend] {
+        app.shutdown().await.unwrap();
+    }
+}
