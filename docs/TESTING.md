@@ -1187,6 +1187,10 @@ between real devices is listed [below](#between-real-devices).
 
 ### On real networks
 
+For [issue #45](https://github.com/mycel-org/mycel/issues/45), use the
+[network field report](NETWORK_FIELD_REPORT.md) with two testers on separate
+networks. Share sanitized observations only. Keep connection logs private.
+
 No test that runs by default covers:
 
 - the public DHT and n0's relay and DNS servers;
