@@ -77,15 +77,22 @@ async fn confirm_on_both_sides_then_sync_only_the_approved_group_with_its_histor
     // preview or approve the codes. Make the connection explicit for sync.
     admin.node().add_peer_addr(guest.node().addr());
     guest.node().add_peer_addr(admin.node().addr());
-    tokio::time::timeout(Duration::from_secs(15), async {
-        while !guest.messages(room.clone(), None, None).is_ok_and(|messages| messages.iter().any(|m| m.id == before.id))
-        {
+    // History can arrive before classify_arrival makes the conversation
+    // visible. Wait for both, then check the first visible summary's permissions.
+    let received = tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            if let Ok(summary) = guest.conversation(room.clone())
+                && guest
+                    .messages(room.clone(), None, None)
+                    .is_ok_and(|messages| messages.iter().any(|m| m.id == before.id))
+            {
+                break summary;
+            }
             tokio::time::sleep(Duration::from_millis(40)).await;
         }
     })
     .await
-    .expect("group history after approval");
-    let received = guest.conversation(room.clone()).unwrap();
+    .expect("visible conversation and group history after approval");
     assert_eq!(received.my_role, Some(MemberRole::Member));
     assert!(!received.can_invite_by_code);
     assert!(!received.request);
