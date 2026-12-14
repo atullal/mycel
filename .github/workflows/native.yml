@@ -63,10 +63,14 @@ jobs:
           rustup target add aarch64-linux-android
           cargo install --locked cargo-ndk --version 4.1.2
           echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      # Cache downloaded dependencies only. Never share Gradle credentials,
+      # init scripts, signing material or project build outputs.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: gradle
         with:
-          cache-provider: basic
-          cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
+          path: ~/.gradle/caches/modules-2
+          key: android-modules-v1-${{ runner.os }}-${{ hashFiles('apps/android/*.gradle', 'apps/android/app/*.gradle', 'apps/android/gradle.properties', 'apps/host/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: android-modules-v1-${{ runner.os }}-
       - name: Check the unsigned Android release payload
         run: |
           source scripts/remap-paths.sh
@@ -75,6 +79,11 @@ jobs:
             apps/android/app/build/outputs/apk/release/app-release-unsigned.apk \
             apps/android/app/build/outputs/bundle/release/app-release.aab 4
       - run: scripts/ci/gradle-android.sh assembleDebug
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected && steps.gradle.outputs.cache-hit != 'true'
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: ${{ steps.gradle.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: native-android-candidates
