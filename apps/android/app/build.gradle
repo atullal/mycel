@@ -66,6 +66,9 @@ dependencies {
     def output = layout.buildDirectory.dir("generated/native/" + mode + "/jniLibs").get().asFile
     android.sourceSets[mode].jniLibs.srcDir output
     def core = tasks.register("buildMycelCore" + mode.capitalize(), Exec) {
+        // Report broken Java or resources before spending time on the native build.
+        // A standalone buildMycelCore task still works without the Java toolchain.
+        mustRunAfter "compile" + mode.capitalize() + "JavaWithJavac"
         workingDir rootProject.file("../..")
         def staging = layout.buildDirectory.dir("intermediates/cargo/" + mode).get().asFile
         outputs.dir output

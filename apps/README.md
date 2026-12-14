@@ -11,6 +11,17 @@ The SwiftUI, Android Views and GTK 4 clients run the same Rust node. Each instal
 | Android | Install JDK 17+, Android SDK 36, the NDK and cargo-ndk. Set `ANDROID_HOME` and `ANDROID_NDK_HOME`. Run `apps/host/src-tauri/gen/android/gradlew -p apps/android assembleDebug`, then install `apps/android/app/build/outputs/apk/debug/app-debug.apk`. This build targets arm64, Android 8 or later. | `scripts/package-native-android.sh` reads the release key, alias, passwords and version code from the environment. It verifies the signed APK, its 16 KiB ZIP alignment and the app bundle. |
 | Linux | Install the Rust node's build dependencies, Python 3, PyGObject and GTK 4. Run `make -C apps/linux install` and open Mycel from the application menu. QR scanning uses zbar. Capture, playback and video calls use GStreamer. | On a Debian-family build host, run `scripts/package-native-linux.sh`. Set `MYCEL_LINUX_SIGNING_FINGERPRINT` to the full distribution key fingerprint to create and verify a detached signature. The resulting `.deb` declares its shared library, media and QR dependencies. Linux key protection uses Secret Service through `secret-tool`. |
 
+### Verifying signed candidates
+
+Use a fresh `MYCEL_NATIVE_OUTPUT` folder for each candidate. Keep signing secrets outside the source tree.
+
+- For local Apple tests, set the export options destination to `export`. The packaging script verifies the archive, then checks the locally exported product again after Xcode signs it. A standard phone export must have the Mycel Universal Links entitlement. Wake-enabled builds must have matching push and app environments. Mac Developer ID exports need a timestamp, hardened runtime and both media entitlements.
+- For a registered-device test using a wildcard profile, set `MYCEL_DEVICE_TEST=1` with iOS development export options (method `debugging`). Leave the wake endpoint and custom push entitlements unset. The build omits Universal Links and remote notifications. Unset the switch for all other builds. This path rejects upload destinations. It cannot validate TestFlight or any extension requiring an explicit App ID.
+- For Android, the direct release signing path checks the APK certificate and ZIP alignment, then verifies each AAB payload with the same signer. Use the Play Console app signing certificate to check upgrades installed from Play. A separate Play upload key must never sign a replacement direct APK.
+- For Linux, the native workflow validates the desktop entry and AppStream metadata from the extracted Debian package. Test upgrades and startup on Ubuntu separately.
+
+See the [listing fields](../docs/store/listings.md), [capture plan](../docs/store/screenshots.md) and [Play review worksheet](../docs/store/play-data-safety.md).
+
 Install the Rust targets for the destination, including `aarch64-apple-ios` for iPhone and iPad, `aarch64-apple-ios-sim` for an Apple silicon simulator, `aarch64-apple-darwin` for Apple silicon Mac, `x86_64-apple-darwin` for Intel Mac and `aarch64-linux-android` for Android. Regenerate the Xcode project after changing its structure with `xcodegen generate --spec apps/apple/project.yml`.
 
 ## Invites, notifications and offline delivery

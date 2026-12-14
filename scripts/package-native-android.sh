@@ -47,11 +47,6 @@ if [[ "$signers" != "$expected" ]]; then
     exit 1
 fi
 "$tools/zipalign" -c -P 16 4 "$apk"
-jarsigner -verify "$bundle"
-bundle_signers=$(keytool -J-Duser.language=en -printcert -jarfile "$bundle" | awk '/SHA256:/{gsub(":", "", $2); print tolower($2)}')
-if [[ "$bundle_signers" != "$expected" ]]; then
-    echo "App bundle and release signing identities differ." >&2
-    exit 1
-fi
+java "$root/apps/android/VerifyBundle.java" "$bundle" "$expected"
 cp "$apk" "$out/mycel-native_android.apk"
 cp "$bundle" "$out/mycel-native_android.aab"

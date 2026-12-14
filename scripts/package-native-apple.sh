@@ -12,13 +12,25 @@ case "$kind" in
     *) exit 2;;
 esac
 archive="$out/Mycel-$kind.xcarchive"
+mode=standard
+validator="$root/apps/apple/Bridge/check-archive.py"
+if [[ "${MYCEL_DEVICE_TEST:-0}" == 1 ]]; then
+    mode=device-test
+    : "${MYCEL_EXPORT_OPTIONS:?A device test needs development export options}"
+    python3 "$validator" --export "$kind" --preflight "$MYCEL_EXPORT_OPTIONS" "$mode"
+    if [[ -n "${MYCEL_WAKE_ENDPOINT:-}" || -n "${MYCEL_APPLE_PUSH_ENTITLEMENTS:-}" ]]; then
+        echo "A wildcard device test cannot enable push or Associated Domains." >&2
+        exit 1
+    fi
+    args+=("CODE_SIGN_IDENTITY=Apple Development" "MYCEL_APPLE_PUSH_ENTITLEMENTS=")
+fi
 if [[ -z "${MYCEL_EXPORT_OPTIONS:-}" ]]; then
     xcodebuild "${args[@]}" -scheme "$scheme" -destination "$dest" -archivePath "$archive" CODE_SIGNING_ALLOWED=NO archive
-    python3 "$root/apps/apple/Bridge/check-archive.py" "$kind" "$archive" unsigned
+    python3 "$validator" "$kind" "$archive" unsigned
     exit
 fi
 test -f "$MYCEL_EXPORT_OPTIONS"
-if [[ "$kind" == ios ]]; then
+if [[ "$kind" == ios && "$mode" == standard ]]; then
     if [[ -n "${MYCEL_WAKE_ENDPOINT:-}" ]]; then
         case "${MYCEL_APNS_ENVIRONMENT:-}" in
             development|production) ;;
@@ -38,8 +50,12 @@ for name in MYCEL_MOBILE_PLIST MYCEL_APNS_ENVIRONMENT MYCEL_MAC_KEYCHAIN MYCEL_M
     if [[ -n "$value" ]]; then args+=("$name=$value"); fi
 done
 xcodebuild "${args[@]}" -scheme "$scheme" -destination "$dest" -archivePath "$archive" archive
-python3 "$root/apps/apple/Bridge/check-archive.py" "$kind" "$archive" signed
+python3 "$validator" "$kind" "$archive" signed
 xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$MYCEL_EXPORT_OPTIONS" -exportPath "$out/export-$kind"
+# A destination of upload has no local IPA. Validate local exports after Xcode re-signs them.
+if [[ "$(plutil -extract destination raw -o - "$MYCEL_EXPORT_OPTIONS" 2>/dev/null || true)" != upload ]]; then
+    python3 "$validator" --export "$kind" "$out/export-$kind" "$MYCEL_EXPORT_OPTIONS" "$mode"
+fi
 if [[ "$kind" == mac && -n "${MYCEL_NOTARY_PROFILE:-}" ]]; then
     app="$out/export-mac/Mycel.app"
     codesign --verify --strict --deep "$app"
