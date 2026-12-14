@@ -116,8 +116,12 @@ cargo run --release -p mycel-sim -- all
 ## What CI runs
 
 `.github/workflows/ci.yml` runs on every pull request, merge-queue entry and
-push to `main`. Its last job, CI result, passes only when every other job
-passed or was skipped. It is the one check that branch protection requires.
+push to `main`. A new push to a pull request cancels the previous run.
+The required **CI result** fails on failures, cancellations and unexpected
+skips. Dependency review and sign-off apply to pull requests only. The
+native workflow runs for code changes and every integration build. A pull
+request limited to Markdown, `docs/` or `site/` skips native packaging.
+Branch protection also requires each CodeQL analysis and the findings check.
 
 ### CI jobs and their local commands
 
@@ -188,6 +192,7 @@ stay a failure.
 
 ```sh
 cargo test --locked --lib -p mycel-crypto -p mycel-trust -p mycel-sync -p mycel-rules
+cargo test --locked -p mycel-cli --bin mycel
 cargo test --locked -p mycel-net --test blob_security
 cargo test --locked -p mycel-node --test attachment_security
 ```
@@ -204,13 +209,14 @@ RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --workspace --exclude my
 #### Rules (WebAssembly)
 
 Lints the rules workspace for the WebAssembly target, rebuilds the guest
-bundles into the rules runtime's test fixtures, then runs the runtime against
-them.
+bundles and compares their bytes to the committed fixtures before runtime
+tests. Also checks the frozen beta checksum and compiles the fuzz target.
 
 ```sh
 (cd rules && cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings)
-rules/build.sh
+rules/build.sh --check
 cargo test --locked -p mycel-rules
+cargo check --locked --manifest-path fuzz/Cargo.toml
 ```
 
 #### Dependencies (cargo-deny)
@@ -287,7 +293,8 @@ runner](#timing-on-the-macos-ci-runner) describe GitHub's hosted runner.
 | Workflow | Runs | What it does |
 |---|---|---|
 | Apps (`apps.yml`) | pushes to `main`, `dev-*` and `v*` tags | builds the legacy desktop apps and runs Linux and Windows smoke tests |
-| Audit (`audit.yml`) | daily | checks locked dependencies against new advisories |
+| Native messenger (`native.yml`) | CI and manual runs | tests and packages Linux, Android, Mac and iOS without release credentials |
+| Audit (`audit.yml`) | daily | checks dependencies and [fuzzes the chat codec](../fuzz/README.md) |
 | CodeQL (`codeql.yml`) | pull requests, pushes to `main`, weekly | code scanning of Rust, TypeScript and the workflows |
 | Scorecard (`scorecard.yml`) | pushes to `main`, weekly, branch protection changes | OpenSSF Scorecard supply-chain checks |
 

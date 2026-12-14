@@ -10,7 +10,7 @@
 
 ## Wire format and stored data
 
-<!-- "Unchanged", or what changed and what an older build would see. Every device has to run the same build. -->
+<!-- If unchanged, say so. Otherwise describe what older peers see, how existing profiles upgrade, mixed-version test results and how to roll back safely. -->
 
 ## Checklist
 

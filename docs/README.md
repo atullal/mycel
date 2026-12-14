@@ -1,15 +1,20 @@
 # Mycel documentation
 
-Mycel is experimental and unaudited. These documents describe what the code
-does today, and say where something has only been tested in simulation or on
-one kind of device.
+The [public native beta](https://mycel-chat.com/#download) is 0.1.0.
+Version 0.1.1 is a private candidate. Behaviour and controls can differ
+between releases and the original Tauri client. Use non-sensitive test
+conversations until the cryptography and trust layer have had an independent audit.
+
+[Support](https://mycel-chat.com/support/) · [App privacy](https://mycel-chat.com/app-privacy/) · [Terms](https://mycel-chat.com/terms/)
 
 ## Using Mycel
 
 | Document | What it covers |
 |---|---|
 | [User guide](USER_GUIDE.md) | installing the app, adding contacts, messages, files, calls, troubleshooting |
-| [Platforms](PLATFORMS.md) | what works on each system, how it was tested, building each app |
+| [Native clients](../apps/README.md) | Apple, Android and Linux builds, signing and migration |
+| [Platforms](PLATFORMS.md) | platform support and earlier client tests |
+| [Native roadmap](NATIVE_PRODUCTION_ROADMAP.md) | current release status and the historical December review |
 | [Configuration](CONFIGURATION.md) | the `mycel` command and every setting |
 
 ## How it works

@@ -19,19 +19,15 @@
   <a href="#licence"><img src="https://img.shields.io/badge/licence-MIT%20or%20Apache--2.0-2d5e4b" alt="Licence: MIT or Apache-2.0"></a>
 </p>
 
-Mycel is a messaging app, and the platform under it, in which devices talk to
-each other directly. Every device keeps its own keys, encrypts end to end and
-checks everything it receives. When two devices have no direct path, other
-devices running Mycel carry the traffic between them without being able to
-read it, and hold messages for someone who is offline.
-
-The native messenger uses SwiftUI on iPhone, iPad and Mac, Android Views on Android and GTK on Linux. Its Apple Watch companion reads recent chats and queues replies through the paired iPhone. Build and install these clients using the [native guide](apps/README.md). The [native roadmap](docs/NATIVE_PRODUCTION_ROADMAP.md) records the current beta evidence and remaining release gates.
-
-The original Tauri client also supports Windows and includes an encrypted handover for people moving to the native app.
+Mycel is an end-to-end encrypted messenger. Two people on the same Wi-Fi
+can chat even when the internet is down. If they cannot connect directly,
+other Mycel devices can pass a message along over several hops or hold an
+encrypted copy until a later encounter. Delivery depends on a route opening
+and confirmation getting back from the recipient.
 
 > [!WARNING]
-> Mycel is experimental. Its cryptography and trust layer have not had an
-> outside audit. Do not rely on it yet to keep anything secret or safe.
+> Mycel is in beta. Its cryptography and trust layer have not had an
+> independent audit. Use it for non-sensitive conversations.
 
 <p align="center">
   <img src="site/assets/screens/mac-chat-light.png" width="840" alt="Mycel on a Mac: the Chats list and nearby contacts alongside a chat with a file, a voice note, replies and reactions.">
@@ -39,89 +35,69 @@ The original Tauri client also supports Windows and includes an encrypted handov
 
 ## What it does
 
-- Direct chats and groups, with replies, edits, reactions, read receipts,
-  search and voice notes. A message from someone who is not a contact arrives
-  as a request, and nothing is sent back until you accept it.
-- Files of any size, sent in pieces that are checked as they arrive, resumed
-  where they stopped, and fetched from every device that has them.
-- Voice and video calls, one to one and in groups of up to eight, that move
-  between network paths without dropping.
-- End-to-end encryption with signed membership. Each chat has a signed record
-  of who belongs to it; removing someone changes the key. Keys are sealed to
-  each member with X25519 combined with ML-KEM-768, and are replaced on a
-  schedule.
-- Every path a device has, at once: the local network, the internet,
-  Bluetooth, peer-to-peer Wi-Fi and a cable. A Local only mode never contacts
-  the internet.
-- A mesh. Devices forward each other's sealed traffic over several hops, a
-  device the internet can reach relays for devices behind routers, and
-  messages for someone offline wait with devices that agree to hold them.
-- No server of its own. By default Mycel uses the public relay and lookup
-  servers that [n0](https://n0.computer) runs for Iroh, which see only
-  ciphertext. They can be switched off, and devices then find each other
-  through the BitTorrent DHT.
-
-Not every feature runs on every platform, and several have only been tested
-in simulation or on one kind of device. [Platforms](docs/PLATFORMS.md) and
-the [status](#status) section below say which.
+- Start a chat with a QR code or invitation. Review requests from new
+  people. Send text, voice messages and files, or make a call.
+- Keep your identity on your device. You can link existing profiles and
+  share selected groups. Existing private chats stay on their original
+  devices. Both people can approve a new shared chat for future messages.
+- Back up a profile locally and keep the recovery key separately. You
+  need both to restore your identity and the history in the backup.
+- Choose **Local only** to restrict Mycel to local routes. Internet mode
+  can use public lookup and relay services. Devices helping with delivery
+  may see identifiers, timing and traffic volume. See [app privacy](https://mycel-chat.com/app-privacy/).
+- Verify signed chat membership on each device. Removing a member changes
+  the chat key. The [security specification](docs/TRUST.md) describes the
+  hybrid key exchange and its limits.
 
 ## Install
 
-The [website](https://mycel-chat.com/) offers the build for your system.
-Every build, for macOS, Windows, Linux and Android, is also on the
-[releases page](https://github.com/mycel-org/mycel/releases), with a
-`SHA256SUMS` file and a build provenance attestation:
+[Download the native beta](https://mycel-chat.com/#download) for macOS 14+
+(Intel or Apple silicon), Android 8+ (arm64) or Ubuntu 24.04 (x86-64).
+Compare your file with `SHA256SUMS` on the
+[0.1.0 release](https://github.com/mycel-org/mycel/releases/tag/native-beta-2026-12-12.2).
 
-```sh
-gh attestation verify <downloaded file> --repo mycel-org/mycel
-```
+The beta may show your name to people nearby. Choose a nickname you are
+comfortable sharing. Start with the [user guide](docs/USER_GUIDE.md) or
+[get help](https://mycel-chat.com/support/) with setup, linking and recovery.
 
-The [user guide](docs/USER_GUIDE.md) covers installing, the permissions the
-app asks for, adding a contact and troubleshooting. Two things to know first:
-
-- Everyone you talk to needs the same version. The format on the wire still
-  changes between versions.
-- iPhone and iPad need a build signed with your own Apple developer account
-  ([how](docs/PLATFORMS.md)).
+There is no public iPhone, iPad or Apple Watch install link yet. Windows
+uses the original Tauri client. Keep your existing profile when
+[moving to a native app](apps/README.md).
 
 ## Build from source
 
-You need Rust (the toolchain in `rust-toolchain.toml` installs itself through
-rustup), Node.js 22.18 or later, and on a Mac the Xcode Command Line Tools.
-On Linux, install the libraries the Linux job in
-[`apps.yml`](.github/workflows/apps.yml) installs.
+Follow the [native build guide](apps/README.md) for the platform SDKs,
+signing and packaging commands. The Apple Watch companion reads recent
+chats and queues replies through a paired iPhone.
+
+For the command-line node and browser interface, install Rust through
+rustup, Node.js 22.18 or later and the [build dependencies](CONTRIBUTING.md).
 
 ```sh
-npm install && npm run build                 # the user interface
-cargo build -p mycel-cli                     # the mycel command
-./target/debug/mycel serve --name Alice      # a device, with the UI on http://127.0.0.1:7777
+npm ci && npm run build
+cargo build -p mycel-cli
+./target/debug/mycel serve --name Alice     # http://127.0.0.1:7777
 ```
 
-`npm run dev` serves the interface in a browser with simulated people and no
-network, which is the quickest way to look around. The native apps are built
-with `scripts/package-mac.sh`, `scripts/package-ios.sh`,
-`scripts/package-android.sh`, or `cargo tauri build` in `apps/host`;
-[Platforms](docs/PLATFORMS.md) has the details.
-
-To run the tests:
+Use `npm run dev` for a browser demo with simulated people. Run the
+core and web tests from the repository root.
 
 ```sh
 cargo test --workspace --exclude mycel-host
 npm test
 ```
 
-[Testing](docs/TESTING.md) lists every check CI runs and how to run it
-locally.
+[Testing](docs/TESTING.md) explains how to run the checks locally.
 
 ## How it is put together
 
-Mycel is a Rust core in a [Tauri](https://tauri.app) shell, with the
-interface in React. The transport is [Iroh](https://iroh.computer): QUIC
-connections dialled by public key, over several paths at once.
+The clients share a Rust runtime. [Iroh](https://iroh.computer) connects
+devices by public key over multipath QUIC.
 
 | Layer | Crates | What it does |
 |---|---|---|
-| Apps | `apps/messaging`, `apps/host` | the Messaging app and the host it runs in |
+| Native apps | `apps/apple`, `apps/android`, `apps/linux`, `mycel-native` | SwiftUI, Android Views and GTK 4 clients and the Rust bridge |
+| Original client | `apps/messaging`, `apps/host` | React messaging interface and Tauri host |
 | SDK | `packages/sdk`, `mycel-kit-chat` | the TypeScript client and the chat data model |
 | Rules | `mycel-rules`, `rules/` | validation rules compiled to WebAssembly, run the same on every device |
 | Data and sync | `mycel-sync` | signed, encrypted changes; documents and ordered feeds |
@@ -138,8 +114,7 @@ behind the design.
 
 ## Documentation
 
-The [documentation index](docs/README.md) lists everything. The places to
-start:
+Start with the [documentation index](docs/README.md) or one of these guides.
 
 | | |
 |---|---|
@@ -151,28 +126,25 @@ start:
 
 ## Status
 
-Mycel works and is tested in CI on Linux, macOS and Windows, but it is not
-ready to be relied on.
+The public native beta is **0.1.0**. Version **0.1.1** is a private release
+candidate. The Mac disk image was notarised and the iOS package was signed
+locally. Neither candidate has been published.
 
-- No outside audit of the cryptography or the trust layer.
-- Versions do not interoperate yet, and there is no migration between them.
-- A device's key is the account. If the device is lost, there is no recovery.
-- macOS and iPhone have run on real devices. Windows and Linux have only run
-  in CI, and Android only in an emulator.
-- Relaying between devices over the internet and lookups through the DHT have
-  been tested between processes on one computer, not across real routers.
-- A suspended iPhone or iPad receives nothing until Mycel is opened again,
-  unless you self-host the optional wake service
-  ([`services/wake`](services/wake/README.md)), which wakes it through APNs or
-  FCM.
-
-The [changelog](CHANGELOG.md) records what each version contains and its
-known limitations.
+- In 0.1.1, **Message yourself** saves notes and files in one profile.
+  Nearby name sharing starts off. **Help deliver messages for others**
+  starts on where supported and respects saved choices. In the public
+  beta, carrying messages is opt-in.
+- Mixed-version tests covered text and group membership. Creating and
+  accepting a group invitation code both require 0.1.1. See the
+  [roadmap](docs/NATIVE_PRODUCTION_ROADMAP.md) for test limits.
+- Phone background delivery depends on the OS, permissions and the
+  [optional wake service](services/wake/README.md). You may need to reopen
+  Mycel. Physical device and network testing remains incomplete.
 
 ## Contributing
 
 Contributions are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to
-set up, which checks to run and how changes land; the
+set up, which checks to run and how changes land. The
 [Code of Conduct](CODE_OF_CONDUCT.md) applies to everyone taking part.
 
 ## Security

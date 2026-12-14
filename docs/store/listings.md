@@ -1,6 +1,6 @@
 # Mycel store copy
 
-English (US) working copy for the native clients. Use the blocks as separate fields. Reserve the beta instructions for tester channels. Publish the production copy only after the integrated build passes review. The links in the submission checklist need live verification.
+English (US) working copy for the native clients. Use the blocks as separate fields. Reserve the beta instructions for tester channels. Publish the production copy only after the integrated build passes review. This draft describes the private 0.1.1 candidate. Public downloads remain on 0.1.0.
 
 ## Apple App Store
 
@@ -104,7 +104,7 @@ Try Mycel with someone you know. Exchange a contact code, send a message and try
 
 ### What to test
 
-1. Install the same build on two devices. Choose how to connect, enter different names, exchange a contact code and approve the request.
+1. For this test, install the candidate on two devices. Choose how to connect, enter different names, exchange a contact code and approve the request.
 2. Send a short message and reply from the other device. Try a photo and a voice message.
 3. On a shared network that allows devices to communicate, try Local only. Disconnect one device, send another message and reconnect. Check for a single copy and an accurate delivery status.
 4. Restart both apps. Check that the conversation is still there. If an upgrade asks you to create a new identity, stop and preserve the original installation.
@@ -132,6 +132,6 @@ Mycel is an open-source messenger for local networks and the internet. Exchange 
 ## Submission checklist
 
 - Confirm publisher name, category, rights, age ratings, encryption and export questions, territories and current screenshots. Keep device limits in the supported-device settings.
-- Verify [marketing](https://mycel-chat.com/), [support](https://mycel-chat.com/support/), [app privacy](https://mycel-chat.com/app-privacy/) and [terms](https://mycel-chat.com/terms/) on the public domain. The latter three are staged. Verify the private reporting route and monitored store email before submission.
+- Recheck the live [marketing page](https://mycel-chat.com/), [support](https://mycel-chat.com/support/), [app privacy](https://mycel-chat.com/app-privacy/) and [terms](https://mycel-chat.com/terms/) on the public domain. Verify the private reporting route and monitored store email before submission.
 - Check [Apple’s listing fields](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/) and [Google’s listing fields](https://support.google.com/googleplay/android-developer/answer/9859152?hl=en) against the final localization. The Apple keywords must fit 100 UTF-8 bytes. Test the optional Watch paragraph only on the paired release.
 - Avoid guarantees of anonymity, universal offline delivery or always-on notifications. Omit claims about an independent audit, phone background delivery or profile photos on older clients.
