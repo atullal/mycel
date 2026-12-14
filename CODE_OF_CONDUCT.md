@@ -36,7 +36,11 @@ This Code of Conduct applies within all community spaces, and also applies when 
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement at GitHub's private reporting form, <https://github.com/mycel-org/mycel/security/advisories/new> (only the maintainers see it; start the title with "Code of conduct"), or with GitHub's "Report content" on the comment or issue concerned. All complaints will be reviewed and investigated promptly and fairly.
+For harassment or abuse on GitHub, choose **Report content** on the issue, pull request or comment. You can [report directly to GitHub Support](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam), including when a maintainer is involved. Keep incident details out of public issues and discussions.
+
+For other incidents, check the [project support page](https://mycel-chat.com/support/#safety) for the current private reporting options. If the inbox is unavailable, do not share details in a public issue. Community leaders will review complaints promptly and fairly.
+
+Report software vulnerabilities separately using [private vulnerability reporting](https://github.com/mycel-org/mycel/security/advisories/new).
 
 All community leaders are obligated to respect the privacy and security of the reporter of any incident.
 
