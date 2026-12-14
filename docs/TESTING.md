@@ -274,10 +274,10 @@ The macOS Clippy and Tests jobs can run on the project's own Mac, a
 self-hosted runner, in place of GitHub's hosted macOS runner. A job named
 Runners decides where they go.
 
-Runners sends the two jobs to the project's Mac when the repository variable
-`MACOS_RUNNER` is `self-hosted`, and only for code that a maintainer pushed.
-Pull requests from forks and from Dependabot never run there. With the
-variable unset, every job runs on GitHub's runners.
+The project Mac is eligible only for a push to protected `main` when the
+repository variable `MACOS_RUNNER` is `self-hosted`. Pull requests,
+including same-repository branches, use GitHub-hosted runners. Unset the
+variable to use hosted runners for every job.
 
 The measurements under [Timing on the macOS CI
 runner](#timing-on-the-macos-ci-runner) describe GitHub's hosted runner.
@@ -286,7 +286,7 @@ runner](#timing-on-the-macos-ci-runner) describe GitHub's hosted runner.
 
 | Workflow | Runs | What it does |
 |---|---|---|
-| Apps (`apps.yml`) | pushes to `main`, `dev-*` and `v*` tags | builds, tests and smoke-tests the Linux and Windows apps |
+| Apps (`apps.yml`) | pushes to `main`, `dev-*` and `v*` tags | builds the legacy desktop apps and runs Linux and Windows smoke tests |
 | Audit (`audit.yml`) | daily | checks locked dependencies against new advisories |
 | CodeQL (`codeql.yml`) | pull requests, pushes to `main`, weekly | code scanning of Rust, TypeScript and the workflows |
 | Scorecard (`scorecard.yml`) | pushes to `main`, weekly, branch protection changes | OpenSSF Scorecard supply-chain checks |
@@ -297,8 +297,8 @@ packages, checks that the binary contains no build-machine paths
 (`scripts/ci/check-build-paths.sh`), starts the app on a virtual display, and
 probes whether WebKitGTK can send video the way the app does. Its Windows job
 builds the installer and the MSI, runs the same path check, starts the app,
-and runs the video probe in Edge. On a tag, a third job publishes the
-installers with `SHA256SUMS` and a build provenance attestation. What these
+and runs the video probe in Edge. On a release tag, a fresh GitHub-hosted Mac signs and notarizes the universal
+app and disk image. A release job then publishes the verified installers with `SHA256SUMS` and a build provenance attestation. What these
 jobs found is under [Linux and Windows on GitHub
 Actions](#linux-and-windows-on-github-actions).
 

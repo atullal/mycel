@@ -3,8 +3,8 @@
 The static Mycel website, including the homepage, features, white papers,
 website privacy and invitations. Its colours, type and motion come from the shared design tokens
 (`design/tokens.css`, copied in at build time), the same ones the native apps
-use, and it follows the brand rules in `design/DESIGN.md`. It loads nothing
-from other sites.
+use, and it follows the brand rules in `design/DESIGN.md`. Platform logos and artwork are served locally. Production can
+load the Cloudflare Web Analytics beacon described below.
 
 ```sh
 node site/build.mjs                 # writes site/dist

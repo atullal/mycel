@@ -90,7 +90,7 @@ const SYSTEMS = [
     id: 'mac',
     name: 'macOS',
     needs: 'macOS 11 or later, Apple silicon and Intel',
-    files: [[/_universal\.dmg$/, 'Disk image']],
+    files: [[/_universal_notarized\.dmg$/, 'Disk image']],
   },
   {
     id: 'windows',
