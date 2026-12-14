@@ -36,6 +36,11 @@ jobs:
         run: |
           cargo deny --locked --manifest-path rules/Cargo.toml --target wasm32-unknown-unknown \
             check advisories -A advisory-not-detected
+      - name: Standalone QUIC test dependencies
+        run: |
+          for crate in noq noq-proto; do
+            cargo deny --locked --config scripts/ci/noq-deny.toml --manifest-path "vendor/$crate/Cargo.toml" check advisories
+          done
       - name: Rust (fuzz workspace)
         run: cargo deny --locked --manifest-path fuzz/Cargo.toml check advisories -A advisory-not-detected
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

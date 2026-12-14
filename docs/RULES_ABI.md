@@ -263,7 +263,10 @@ every instance is discarded after one call. Rules must not use `f32` or `f64`.
 rules/build.sh --check
 ```
 
-CI compares both generated modules byte for byte with the committed copies.
+The Apple silicon CI job compares both generated modules byte for byte
+with the committed copies. Linux tests the committed modules and then its
+own rebuild. Its toolchain can emit different bytes. Use Apple silicon to
+regenerate the release fixtures.
 The build stages the shared ABI at a fixed relative path because an external
 path can change Cargo metadata and WebAssembly function order. To replace
 the current modules after reviewing compatibility, run `rules/build.sh`

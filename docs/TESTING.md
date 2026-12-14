@@ -209,8 +209,8 @@ RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --workspace --exclude my
 #### Rules (WebAssembly)
 
 Lints the rules workspace for the WebAssembly target, rebuilds the guest
-bundles and compares their bytes to the committed fixtures before runtime
-tests. Also checks the frozen beta checksum and compiles the fuzz target.
+bundles and tests both the committed and Linux-built modules. The Mac
+Clippy job compares the rebuilt bytes to the release fixtures. Also checks the frozen beta checksum and compiles the fuzz target.
 
 ```sh
 (cd rules && cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings)

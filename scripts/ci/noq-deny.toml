@@ -1,0 +1,6 @@
+# The two standalone QUIC test workspaces use their default features.
+# The application and its full feature graph use the stricter root policy.
+[advisories]
+unmaintained = "all"
+unsound = "all"
+yanked = "deny"

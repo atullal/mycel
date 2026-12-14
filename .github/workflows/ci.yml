@@ -137,6 +137,9 @@ jobs:
         if: runner.environment == 'github-hosted'
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Verify the shipped WebAssembly bytes on the release host
+        if: runner.os == 'macOS'
+        run: rules/build.sh --check
       - name: Clippy
         run: |
           # The simulator and benchmarks are Unix dev tools.
@@ -287,12 +290,14 @@ jobs:
       - name: Clippy
         working-directory: rules
         run: cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings
-      # Compare before testing. Replacing the fixtures here would hide drift
-      # between the reviewed source and what the native apps actually embed.
-      - name: Reproduce current rules and verify the frozen beta
+      # Linux can emit a different function order. Test both the shipping
+      # bytes and locally built modules. The Mac job checks exact bytes.
+      - name: Verify the frozen beta and test the committed modules
         run: |
-          rules/build.sh --check
           echo 'bc15c0c04ac9dece5211e4eaa2edeb71f9532beb29dadbf3b9499a7bff2e52dd  crates/mycel-rules/fixtures/chat_rules_beta.wasm' | sha256sum --check --strict
+          cargo test --locked -p mycel-rules
+      - name: Rebuild for Linux-hosted runtime tests
+        run: rules/build.sh
       - name: Check the chat codec fuzz target
         run: |
           cargo fmt --manifest-path fuzz/Cargo.toml --check
