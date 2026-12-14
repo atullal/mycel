@@ -7,7 +7,7 @@ body:
       value: |
         This is a public request for contact instructions. Do not add names, addresses,
         incident details, screenshots, contact codes or other private information.
-        For a software vulnerability, use [private vulnerability reporting](https://github.com/atullal/mycel/security/advisories/new) instead.
+        For a software vulnerability, use [private vulnerability reporting](https://github.com/mycel-org/mycel/security/advisories/new) instead.
   - type: checkboxes
     id: contact
     attributes:

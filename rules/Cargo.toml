@@ -11,8 +11,8 @@ version = "0.1.0"
 rust-version = "1.96"
 license = "MIT OR Apache-2.0"
 authors = ["The Mycel contributors"]
-repository = "https://github.com/atullal/mycel"
-homepage = "https://github.com/atullal/mycel"
+repository = "https://github.com/mycel-org/mycel"
+homepage = "https://github.com/mycel-org/mycel"
 
 # The main workspace's lints (../Cargo.toml), except clippy::mem_forget: the
 # guest hands memory to the host on purpose.

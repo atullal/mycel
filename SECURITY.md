@@ -27,7 +27,7 @@ update every device.
 discussions.**
 
 Report them privately through GitHub:
-<https://github.com/atullal/mycel/security/advisories/new>
+<https://github.com/mycel-org/mycel/security/advisories/new>
 
 Only the maintainers can see the report. Include:
 

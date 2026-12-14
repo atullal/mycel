@@ -50,7 +50,7 @@ recover: the identity key on the device is the account.
 ## Install
 
 Test builds are published as pre-releases on the
-[releases page](https://github.com/atullal/mycel/releases); use the newest
+[releases page](https://github.com/mycel-org/mycel/releases); use the newest
 one. There is no download for iPhone and iPad: that app has to be built and
 signed with your own Apple developer account.
 

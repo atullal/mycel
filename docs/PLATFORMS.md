@@ -405,7 +405,7 @@ A tag also publishes the installers as a GitHub pre-release, with a
 `SHA256SUMS` file and a build provenance attestation:
 
 ```sh
-gh attestation verify <downloaded file> --repo atullal/mycel
+gh attestation verify <downloaded file> --repo mycel-org/mycel
 ```
 
 The workflow does not build the iPhone and iPad or Android apps.

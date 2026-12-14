@@ -247,7 +247,7 @@ its upstream and its licence.
 ## Where to ask
 
 Questions, bug reports and proposals all go to the
-[issue tracker](https://github.com/atullal/mycel/issues/new/choose).
+[issue tracker](https://github.com/mycel-org/mycel/issues/new/choose).
 
 - For a bug, use the bug report form. Say which platform and build you ran,
   what you did, what you expected, and what happened. Attach `mycel.log`

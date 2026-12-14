@@ -16,12 +16,14 @@ python3 -m http.server -d site/dist # http://localhost:8000
 release with published checksums. Without a qualifying release it links to
 the releases page. CI reads the release list from GitHub before building.
 Set `MYCEL_NATIVE_BETA_TAG` to the exact native prerelease to offer it.
+When pinned, the build stops before replacing the site if the Mac, Linux or
+Android installer or the checksum file is missing or points to a different tag.
 To preview the public downloads locally, use the same release data as the site.
 The example tag below identifies the December 2026 beta.
 
 ```sh
 mycel_releases="$(mktemp)"
-gh api 'repos/atullal/mycel/releases?per_page=30' > "$mycel_releases"
+gh api 'repos/mycel-org/mycel/releases?per_page=30' > "$mycel_releases"
 export SITE_RELEASE_JSON="$mycel_releases" MYCEL_NATIVE_BETA_TAG=native-beta-2026-12-12.2
 node site/build.mjs && node site/check-release.mjs
 python3 -m http.server --bind 127.0.0.1 --directory site/dist 8000
@@ -58,8 +60,8 @@ setting `MYCEL_APPLE_APP_ID`. Set `MYCEL_IOS_INSTALL_URL` to the official TestFl
 or App Store product URL. The invitation page and homepage share this destination.
 
 Set `MYCEL_SAFETY_EMAIL` and `MYCEL_PRIVACY_EMAIL` only after testing receipt and
-replies on monitored mycel-chat.com aliases. Without them the site offers a request for
-a private contact. Never post abuse reports or private data to GitHub issues.
+replies on monitored mycel-chat.com aliases. Without them the site explains that a private inbox
+is unavailable. Never post abuse reports or private data to GitHub issues.
 The app policy lives at /app-privacy/, separate from website privacy at /privacy/.
 Before promoting a store build, review all policies against that build and verify
 the private reporting and moderation workflow end to end.
@@ -73,12 +75,11 @@ Cloudflare build. The project uses static assets and needs no Worker runtime sec
 
 ```sh
 mycel_releases="$(mktemp)"
-gh api 'repos/atullal/mycel/releases?per_page=30' > "$mycel_releases"
-SITE_RELEASE_JSON="$mycel_releases" SITE_SOURCE_REF="$(git rev-parse HEAD)" \
-  MYCEL_NATIVE_BETA_TAG="$(gh variable get MYCEL_NATIVE_BETA_TAG --repo atullal/mycel)" \
-  MYCEL_WEB_ANALYTICS_TOKEN="$(gh variable get MYCEL_WEB_ANALYTICS_TOKEN --repo atullal/mycel)" \
-  node site/build.mjs
-node site/check-release.mjs
+gh api 'repos/mycel-org/mycel/releases?per_page=30' > "$mycel_releases"
+export SITE_RELEASE_JSON="$mycel_releases" SITE_SOURCE_REF="$(git rev-parse HEAD)" \
+  MYCEL_NATIVE_BETA_TAG="$(gh variable get MYCEL_NATIVE_BETA_TAG --repo mycel-org/mycel)" \
+  MYCEL_WEB_ANALYTICS_TOKEN="$(gh variable get MYCEL_WEB_ANALYTICS_TOKEN --repo mycel-org/mycel)"
+node site/build.mjs && node site/check-release.mjs
 wrangler deploy --dry-run --config site/wrangler.jsonc
 wrangler deploy --config site/wrangler.jsonc
 ```

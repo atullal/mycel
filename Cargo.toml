@@ -9,8 +9,8 @@ version = "0.0.1"
 rust-version = "1.96"
 license = "MIT OR Apache-2.0"
 authors = ["The Mycel contributors"]
-repository = "https://github.com/atullal/mycel"
-homepage = "https://github.com/atullal/mycel"
+repository = "https://github.com/mycel-org/mycel"
+homepage = "https://github.com/mycel-org/mycel"
 
 # Versions shared by several first-party crates.
 [workspace.dependencies]

@@ -2,9 +2,16 @@
   <img src="design/brand/mark-3d/stills/mark-256.png" width="88" height="88" alt="">
 </p>
 <h1 align="center">Mycel</h1>
-<p align="center">Private messaging with no server.</p>
+<p align="center">Private messaging with or without the internet.</p>
 <p align="center">
-  <a href="https://github.com/atullal/mycel/actions/workflows/ci.yml"><img src="https://github.com/atullal/mycel/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://mycel-chat.com/#download">Download</a> ·
+  <a href="docs/USER_GUIDE.md">User guide</a> ·
+  <a href="docs/ARCHITECTURE.md">Architecture</a> ·
+  <a href="https://github.com/mycel-org/mycel/discussions">Discussions</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a>
+</p>
+<p align="center">
+  <a href="https://github.com/mycel-org/mycel/actions/workflows/ci.yml"><img src="https://github.com/mycel-org/mycel/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="#licence"><img src="https://img.shields.io/badge/licence-MIT%20or%20Apache--2.0-2d5e4b" alt="Licence: MIT or Apache-2.0"></a>
 </p>
 
@@ -58,11 +65,11 @@ the [status](#status) section below say which.
 
 The [website](https://mycel-chat.com/) offers the build for your system.
 Every build, for macOS, Windows, Linux and Android, is also on the
-[releases page](https://github.com/atullal/mycel/releases), with a
+[releases page](https://github.com/mycel-org/mycel/releases), with a
 `SHA256SUMS` file and a build provenance attestation:
 
 ```sh
-gh attestation verify <downloaded file> --repo atullal/mycel
+gh attestation verify <downloaded file> --repo mycel-org/mycel
 ```
 
 The [user guide](docs/USER_GUIDE.md) covers installing, the permissions the

@@ -26,6 +26,12 @@ assert.match(home, /<section id="download"/);
 assert.doesNotMatch(home, /Check app availability|href="undefined"/);
 const installers = [...home.matchAll(/<a class="file-button" href="([^"]+)"/g)].map(m => m[1]);
 const offers = [...home.matchAll(/<a class="button" data-system="(mac|linux|android|windows)" href="([^"]+)"/g)];
+if (process.env.MYCEL_NATIVE_BETA_TAG) {
+  assert.deepEqual(offers.map(match => match[1]).sort(), ['android', 'linux', 'mac']);
+  for (const url of installers) {
+    assert.ok(new URL(url).pathname.includes('/releases/download/' + process.env.MYCEL_NATIVE_BETA_TAG + '/'));
+  }
+}
 for (const [, system, url] of offers) {
   assert.ok(installers.includes(url), system + ' download missing from platform list');
   assert.equal(new URL(url).origin, 'https://github.com');

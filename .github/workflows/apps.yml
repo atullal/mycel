@@ -4,7 +4,7 @@
 # publishes them as a GitHub pre-release, with SHA256SUMS and a build
 # provenance attestation:
 #
-#   gh attestation verify <downloaded file> --repo atullal/mycel
+#   gh attestation verify <downloaded file> --repo mycel-org/mycel
 #
 # The core tests run in the CI workflow (ci.yml).
 name: Apps

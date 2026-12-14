@@ -53,7 +53,7 @@ const markFiles = [
 /** The still mark, at `size` CSS pixels (`small` on phones). */
 const markStill = (root, size, small) =>
   `<img class="pearl" src="${root}assets/mark/mark-512.${stillExt}" srcset="${root}assets/mark/mark-256.${stillExt} 256w, ${root}assets/mark/mark-512.${stillExt} 512w" sizes="(max-width: 640px) ${small}px, ${size}px" alt="" width="${size}" height="${size}">`;
-const repo = process.env.GITHUB_REPOSITORY || 'atullal/mycel';
+const repo = process.env.GITHUB_REPOSITORY || 'mycel-org/mycel';
 const repoUrl = `https://github.com/${repo}`;
 const sourceRef = process.env.SITE_SOURCE_REF || 'main';
 if (!/^(main|[0-9a-f]{40})$/.test(sourceRef)) throw new Error('SITE_SOURCE_REF must be main or a full commit SHA');
@@ -80,7 +80,7 @@ const iosAction = appleInstall.startsWith('https://testflight.apple.com/') ? 'Jo
 const socialImage = new URL(socialImagePath, siteUrl).href;
 const siteDescription = 'Chat with or without the internet. Mycel is a free, open-source messenger with end-to-end encryption. Get started without a phone number or account.';
 const siteIdentity = { '@type': 'WebSite', '@id': siteUrl + '#website', name: 'Mycel', url: siteUrl };
-const projectIdentity = { '@type': 'Organization', '@id': siteUrl + '#project', name: 'Mycel', url: siteUrl, sameAs: [repoUrl], logo: new URL('assets/app-icon.png', siteUrl).href };
+const projectIdentity = { '@type': 'Organization', '@id': siteUrl + '#project', name: 'Mycel', url: siteUrl, sameAs: ['https://github.com/mycel-org', repoUrl], logo: new URL('assets/app-icon.png', siteUrl).href };
 const bootScript = "document.documentElement.classList.add('js')";
 const indexablePages = [];
 
@@ -246,10 +246,18 @@ async function globePoster() {
 }
 
 const releases = await availableReleases();
-const nativeRelease = releases.find(r => (!r.prerelease || r.tag_name === nativeBetaTag) &&
+const nativeRelease = releases.find(r => (nativeBetaTag ? r.tag_name === nativeBetaTag : !r.prerelease) &&
   releaseChecksums(r) && buildsIn(r, NATIVE_SYSTEMS).length);
 const release = nativeRelease || releases.find(r => !r.prerelease && releaseChecksums(r)) || null;
 const builds = buildsIn(release, nativeRelease ? NATIVE_SYSTEMS : SYSTEMS);
+if (nativeBetaTag) {
+  const prefix = `${repoUrl}/releases/download/${nativeBetaTag}/`;
+  if (!nativeRelease || builds.length !== NATIVE_SYSTEMS.length ||
+      !releaseChecksums(nativeRelease).browser_download_url.startsWith(prefix) ||
+      builds.some(build => build.files.some(file => !file.url.startsWith(prefix)))) {
+    throw new Error(`Missing or mismatched installers or checksums for ${repo}@${nativeBetaTag}`);
+  }
+}
 const version = versionOf(release);
 
 await rm(out, { recursive: true, force: true });
@@ -715,7 +723,7 @@ await writePage('privacy/index.html', fillPage(await readFile(join(here, 'privac
 // The public tracker is for reproducible bugs only. Only enable addresses
 // after the project has verified routing and arranged private triage.
 function contactLink(address, subject) {
-  if (!address) return `<a href="${repoUrl}/issues/new?template=private_contact.yml">Ask how to contact a maintainer privately</a>. Your request on GitHub is public. Leave out personal information and details of the incident`;
+  if (!address) return 'A private inbox for these requests is not available yet. Please keep personal details out of public issues';
   if (!/^[a-z0-9][a-z0-9._+-]*@mycel-chat\.com$/i.test(address)) throw new Error('Invalid Mycel contact address');
   return `<a href="mailto:${address}?subject=${encodeURIComponent(subject)}">${address}</a>`;
 }

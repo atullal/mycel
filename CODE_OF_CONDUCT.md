@@ -36,7 +36,7 @@ This Code of Conduct applies within all community spaces, and also applies when 
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement at GitHub's private reporting form, <https://github.com/atullal/mycel/security/advisories/new> (only the maintainers see it; start the title with "Code of conduct"), or with GitHub's "Report content" on the comment or issue concerned. All complaints will be reviewed and investigated promptly and fairly.
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement at GitHub's private reporting form, <https://github.com/mycel-org/mycel/security/advisories/new> (only the maintainers see it; start the title with "Code of conduct"), or with GitHub's "Report content" on the comment or issue concerned. All complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the reporter of any incident.
 

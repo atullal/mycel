@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Report a security vulnerability
-    url: https://github.com/atullal/mycel/security/advisories/new
+    url: https://github.com/mycel-org/mycel/security/advisories/new
     about: Privately, so it can be fixed before it's public. Never in an issue.
+  - name: Ask a question
+    url: https://github.com/mycel-org/mycel/discussions/categories/q-a
+    about: Get help with setup or development. Keep personal information and invitation codes private.

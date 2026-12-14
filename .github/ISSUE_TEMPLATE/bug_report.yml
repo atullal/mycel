@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         **Is this a security vulnerability?** Then don't file it here. Report it privately:
-        https://github.com/atullal/mycel/security/advisories/new (see SECURITY.md).
+        https://github.com/mycel-org/mycel/security/advisories/new (see SECURITY.md).
 
         Issues are public. Leave out contact codes, keys, message contents and anything else private.
   - type: textarea

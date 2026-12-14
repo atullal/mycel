@@ -26,8 +26,8 @@
     <binary>mycel-gtk</binary>
   </provides>
   <url type="homepage">https://mycel-chat.com/</url>
-  <url type="bugtracker">https://github.com/atullal/mycel/issues</url>
-  <url type="vcs-browser">https://github.com/atullal/mycel</url>
+  <url type="bugtracker">https://github.com/mycel-org/mycel/issues</url>
+  <url type="vcs-browser">https://github.com/mycel-org/mycel</url>
   <url type="help">https://mycel-chat.com/features/</url>
   <branding>
     <color type="primary" scheme_preference="light">#FFFFFF</color>
@@ -54,7 +54,7 @@
       <description>
         <p>The Linux beta supports group conversations, file transfers and calls.</p>
       </description>
-      <url type="details">https://github.com/atullal/mycel/releases/tag/native-beta-2026-12-12.2</url>
+      <url type="details">https://github.com/mycel-org/mycel/releases/tag/native-beta-2026-12-12.2</url>
     </release>
   </releases>
 </component>
