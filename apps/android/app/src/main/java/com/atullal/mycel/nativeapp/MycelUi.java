@@ -30,6 +30,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.PathInterpolator;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -508,6 +509,26 @@ final class MycelUi {
         if (click != null) hit.setOnClickListener(v -> click.run());
         hit.setLayoutParams(new LinearLayout.LayoutParams(dp(c, 48), dp(c, 48)));
         return hit;
+    }
+
+    static FrameLayout profileButton(Context c, String id, String name, String label, Runnable click) {
+        FrameLayout button = ringButton(c, 0, label, click);
+        int size = dp(c, 28);
+        button.addView(avatar(c, id, name, 28, null, color(c, R.color.mycel_surface)),
+                new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
+        return button;
+    }
+
+    static EditText searchInput(Context c, String hint) {
+        EditText search = new EditText(c);
+        search.setSingleLine(true);
+        search.setHint(hint);
+        search.setHintTextColor(color(c, R.color.mycel_ink_2));
+        search.setTextColor(color(c, R.color.mycel_ink));
+        type(search, Type.BODY);
+        search.setMinimumHeight(dp(c, 40));
+        search.setPadding(dp(c, 14), dp(c, 4), dp(c, 14), dp(c, 4));
+        return search;
     }
 
     /** A bare 40 circle icon button (composer, back), glyph 22, in a 48 hit area. */
@@ -1095,7 +1116,8 @@ final class MycelUi {
     static LinearLayout lockup(Context c, int hDp, boolean onBlack) {
         LinearLayout l = new LinearLayout(c);
         l.setOrientation(LinearLayout.HORIZONTAL);
-        l.setGravity(Gravity.TOP);
+        // A vertical LinearLayout may allocate the full row to its child.
+        l.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         int h = dp(c, hDp);
         l.addView(mark(c), new LinearLayout.LayoutParams(h, h));
         // design/brand/wordmark_*.xml: the frame is H tall with the cap height centred.

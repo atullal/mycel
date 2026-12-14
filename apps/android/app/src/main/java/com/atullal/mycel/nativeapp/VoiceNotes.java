@@ -263,17 +263,9 @@ final class VoiceNotes {
                 onLongPress);
     }
 
-    /** A voice message inside your bubble (mine) or someone's. */
-    static LinearLayout view(Context c, JSONObject file, boolean mine, Runnable onLongPress) {
-        return mine
-                ? voice(
-                        c,
-                        file,
-                        MycelUi.color(c, R.color.mycel_mine_ink),
-                        MycelUi.color(c, R.color.mycel_mine_wave_rest),
-                        MycelUi.color(c, R.color.mycel_mine_meta),
-                        onLongPress)
-                : view(c, file, MycelUi.color(c, R.color.mycel_accent), onLongPress);
+    static LinearLayout outgoing(Context c, JSONObject file, ChatAppearance colors, Runnable onLongPress) {
+        return voice(c, file, colors.ink, MycelUi.color(c, R.color.mycel_mine_wave_rest),
+                colors.meta, onLongPress);
     }
 
     /**

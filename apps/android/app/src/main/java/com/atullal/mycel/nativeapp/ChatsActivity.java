@@ -41,6 +41,7 @@ public final class ChatsActivity extends Activity {
     private final List<View> mineBubbles = new ArrayList<>();
     private EditText composer;
     private JSONObject profile, chat;
+    private ChatAppearance appearance;
     private JSONArray chats = new JSONArray(),
             friends = new JSONArray(),
             messages = new JSONArray();
@@ -586,7 +587,7 @@ public final class ChatsActivity extends Activity {
         inboxRows.setPadding(0, 0, 0, dp(16));
         if (!sub) {
             EditText search = searchField();
-            LinearLayout.LayoutParams field = new LinearLayout.LayoutParams(-1, dp(40));
+            LinearLayout.LayoutParams field = new LinearLayout.LayoutParams(-1, -2);
             field.setMargins(dp(16), dp(12), dp(16), dp(8));
             inboxRows.addView(search, field);
             nearbySlot = new FrameLayout(this);
@@ -634,12 +635,10 @@ public final class ChatsActivity extends Activity {
         bar.addView(smallTitle, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         LinearLayout actions = MycelUi.row(this);
         actions.addView(MycelUi.ringButton(this, R.drawable.ic_square_pen_lg, "New chat", this::compose));
-        FrameLayout me = MycelUi.ringButton(this, 0, "You: settings, devices and requests", this::youMenu);
         String myId = profile == null ? "" : profile.optString("id");
         String myName = profile == null ? "" : profile.optString("name");
-        me.addView(
-                MycelUi.avatar(this, myId, myName, 28, null, paper),
-                new FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER));
+        FrameLayout me = MycelUi.profileButton(this, myId, myName,
+                "You: settings, devices and requests", this::youMenu);
         int requests = 0;
         for (JSONObject c : objects(chats)) if (c.optBoolean("request")) requests++;
         if (requests > 0) {
@@ -651,14 +650,14 @@ public final class ChatsActivity extends Activity {
             me.addView(dot, at);
             me.setContentDescription("You: settings, devices and requests. " + requests + " message request" + (requests > 1 ? "s" : ""));
         }
-        LinearLayout.LayoutParams meAt = new LinearLayout.LayoutParams(dp(44), dp(44));
-        meAt.leftMargin = dp(4);
+        LinearLayout.LayoutParams meAt = new LinearLayout.LayoutParams(dp(48), dp(48));
         actions.addView(me, meAt);
         FrameLayout.LayoutParams actionsAt =
                 new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL);
         actionsAt.rightMargin = dp(10);
         bar.addView(actions, actionsAt);
-        toolbar.addView(bar, new LinearLayout.LayoutParams(-1, dp(52)));
+        bar.setMinimumHeight(dp(52));
+        toolbar.addView(bar, new LinearLayout.LayoutParams(-1, -2));
         headRule = new View(this);
         headRule.setBackgroundColor(lineSoft);
         headRule.setVisibility(View.INVISIBLE);
@@ -701,18 +700,12 @@ public final class ChatsActivity extends Activity {
     }
 
     private EditText searchBox(String hint, String label, String initial, Consumer<String> changed) {
-        EditText search = new EditText(this);
-        search.setSingleLine(true);
-        search.setHint(hint);
-        search.setHintTextColor(faint);
-        search.setTextColor(ink);
-        MycelUi.type(search, MycelUi.Type.BODY);
+        EditText search = MycelUi.searchInput(this, hint);
         int surface3 = tok(R.color.mycel_surface_3);
         android.graphics.drawable.Drawable rest = MycelUi.round(surface3, dp(20));
         android.graphics.drawable.Drawable focused =
                 MycelUi.round(raised, dp(20), dp(2), tok(R.color.mycel_focus_ring));
         search.setBackground(rest);
-        search.setPadding(dp(14), 0, dp(14), 0);
         android.graphics.drawable.Drawable glass = getDrawable(R.drawable.ic_search).mutate();
         glass.setTint(faint);
         glass.setBounds(0, 0, dp(18), dp(18));
@@ -1173,7 +1166,7 @@ public final class ChatsActivity extends Activity {
             // Read (decision 4): a filled disc with the two ticks cut out, so it differs from
             // Delivered by shape as well as colour.
             g = new ImageView(this);
-            g.setImageDrawable(new MycelUi.ReadMark(tok(onMine ? R.color.mycel_mine_read : R.color.mycel_read)));
+            g.setImageDrawable(new MycelUi.ReadMark(onMine ? appearance.read : tok(R.color.mycel_read)));
         } else g = MycelUi.glyph(this, res, size, color);
         g.setContentDescription(tickLabel(delivery));
         g.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
@@ -1313,6 +1306,7 @@ public final class ChatsActivity extends Activity {
 
     private void renderChat() {
         page = null;
+        appearance = new ChatAppearance(this, ChatAppearance.read(prefs, chat));
         shell(bg, DETAIL, chat.optString("title"));
         String id = chat.optString("id");
         boolean group = !chat.optBoolean("direct");
@@ -1356,7 +1350,8 @@ public final class ChatsActivity extends Activity {
             toolbar.addView(gap, dp(4), 1);
             toolbar.addView(MycelUi.ringButton(this, R.drawable.ic_video_lg, "Video call", () -> videoCall(id)));
         }
-        toolbar.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(56)));
+        toolbar.setMinimumHeight(dp(56));
+        toolbar.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
         headRule = new View(this);
         headRule.setBackgroundColor(lineSoft);
         headRule.setVisibility(View.INVISIBLE);
@@ -1364,6 +1359,9 @@ public final class ChatsActivity extends Activity {
         timeline = scrollable(content);
         timeline.setPadding(dp(16), 0, dp(16), dp(8));
         chatScroll = scroll;
+        scroll.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            if (b - t != oldB - oldT) for (View bubble : mineBubbles) bubble.invalidate();
+        });
         View chatRule = headRule;
         scroll.setOnScrollChangeListener(
                 (v, x, y, ox, oy) -> {
@@ -1542,10 +1540,10 @@ public final class ChatsActivity extends Activity {
             FrameLayout hit = new FrameLayout(this);
             FrameLayout circle = new FrameLayout(this);
             circle.setBackground(
-                    MycelUi.pressed(MycelUi.circle(accent), MycelUi.circle(tok(R.color.mycel_accent_hover))));
+                    MycelUi.pressed(MycelUi.circle(appearance.accent), MycelUi.circle(appearance.accentHover)));
             circle.setDuplicateParentStateEnabled(true);
             circle.addView(
-                    MycelUi.glyph(this, kind.equals("check") ? R.drawable.ic_check : R.drawable.ic_arrow_up, 20, accentInk),
+                    MycelUi.glyph(this, kind.equals("check") ? R.drawable.ic_check : R.drawable.ic_arrow_up, 20, appearance.accentInk),
                     new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
             hit.addView(circle, new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER));
             hit.setContentDescription(kind.equals("check") ? "Save the edit" : recording ? "Send voice note" : "Send");
@@ -1905,7 +1903,8 @@ public final class ChatsActivity extends Activity {
                         + MycelUi.clock(this, item.optLong("sentAt"));
         line.addView(MycelUi.tabular(tone(stamp, MycelUi.Type.BUBBLE_META, color)));
         if (showDelivery) {
-            ImageView tick = deliveryGlyph(delivery, color, 14, true);
+            int receipt = "delivered".equals(delivery) ? appearance.delivered : color;
+            ImageView tick = deliveryGlyph(delivery, receipt, 14, true);
             if (tick != null) {
                 LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(14), dp(14));
                 at.setMarginStart(dp(4));
@@ -1954,6 +1953,7 @@ public final class ChatsActivity extends Activity {
                         || scroll.getHeight() == 0
                         || (timeline.getHeight() - previousY - scroll.getHeight() < dp(56) && historyAnchor == null);
         scrollToNewest = false;
+        mineBubbles.clear();
         timeline.removeAllViews();
         if (earlier && messages.length() > 0) {
             android.widget.Button more =
@@ -2003,10 +2003,9 @@ public final class ChatsActivity extends Activity {
             boolean joinsNext = joins(item, next);
             if (newDay) timeline.addView(dayLabel(at), -1, -2);
             boolean tinted = group && !mine;
-            int fill = mine ? tok(R.color.mycel_mine) : tinted ? MycelUi.tint(this, item.optString("author")) : tok(R.color.mycel_theirs);
-            int textColor = mine ? tok(R.color.mycel_mine_ink) : tinted ? ink : tok(R.color.mycel_theirs_ink);
-            int metaColor = mine ? tok(R.color.mycel_mine_meta) : tinted ? muted : faint;
-            int voiceColor = tinted ? MycelUi.tone(this, item.optString("author")) : accent;
+            int textColor = mine ? appearance.ink : tinted ? ink : tok(R.color.mycel_theirs_ink);
+            int metaColor = mine ? appearance.meta : muted;
+            int voiceColor = tinted ? MycelUi.tone(this, item.optString("author")) : appearance.accent;
             boolean showMeta = !joinsNext || openMeta.contains(item.optString("id"));
             LinearLayout row = column();
             row.setGravity(mine ? Gravity.END : Gravity.START);
@@ -2066,21 +2065,30 @@ public final class ChatsActivity extends Activity {
                 }
                 if (hasBubble) {
                     LinearLayout bubble = column();
-                    bubble.setBackground(MycelUi.corners(fill, photos.isEmpty() ? tl : joined, photos.isEmpty() ? tr : joined, br, bl));
+                    float left = photos.isEmpty() ? tl : joined, right = photos.isEmpty() ? tr : joined;
+                    if (mine) {
+                        bubble.setBackground(new MineBubble(scroll, bubble, appearance, left, right, br, bl));
+                        mineBubbles.add(bubble);
+                    } else {
+                        int fill = tinted ? MycelUi.tint(this, item.optString("author")) : tok(R.color.mycel_theirs);
+                        bubble.setBackground(MycelUi.corners(fill, left, right, br, bl));
+                    }
                     boolean quoted = !item.isNull("replyTo");
                     int padX = quoted ? 4 : 14;
                     bubble.setPadding(dp(padX), dp(quoted ? 4 : 10), dp(padX), dp(showMeta ? 8 : 10));
                     if (quoted) bubble.addView(bubbleQuote(item, mine, widest));
                     for (JSONObject v : voices) {
-                        LinearLayout voice = VoiceNotes.view(this, v, voiceColor, () -> messageActions(item));
+                        LinearLayout voice = mine
+                                ? VoiceNotes.outgoing(this, v, appearance, () -> messageActions(item))
+                                : VoiceNotes.view(this, v, voiceColor, () -> messageActions(item));
                         voice.setPadding(quoted ? dp(0) : -dp(10), 0, 0, 0);
                         bubble.addView(voice, new LinearLayout.LayoutParams(dp(250) - dp(18), -2));
                     }
-                    for (JSONObject f : files) bubble.addView(fileBlock(f, mine, tinted, () -> fileActions(f)));
+                    for (JSONObject f : files) bubble.addView(fileBlock(f, mine, () -> fileActions(f)));
                     for (JSONObject f : pending) {
                         String blob = f.optString("blob");
                         bubble.addView(
-                                fileBlockLabel(f, mine, tinted, AttachmentTransfers.label(blob, f.optString("name"), prefs),
+                                fileBlockLabel(f, mine, AttachmentTransfers.label(blob, f.optString("name"), prefs),
                                         () -> AttachmentTransfers.toggle(blob, prefs)));
                     }
                     if (!body.isEmpty()) {
@@ -2170,21 +2178,22 @@ public final class ChatsActivity extends Activity {
         String quoteId = item.optString("replyTo");
         JSONObject quoted = byId(messages, quoteId);
         LinearLayout quote = MycelUi.row(this);
-        quote.setBackground(MycelUi.round(tok(R.color.mycel_quote_fill), MycelUi.dimen(this, R.dimen.mycel_r_quote)));
+        int stripe = mine ? appearance.ink : appearance.accent;
+        quote.setBackground(MycelUi.round(tok(mine ? R.color.mycel_mine_quote_fill : R.color.mycel_quote_fill),
+                MycelUi.dimen(this, R.dimen.mycel_r_quote)));
         quote.setPadding(dp(12), dp(8), dp(12), dp(8));
         View barView = new View(this);
-        barView.setBackground(MycelUi.round(accent, dp(1)));
+        barView.setBackground(MycelUi.round(stripe, dp(1)));
         quote.addView(barView, dp(2), -1);
         LinearLayout words = column();
         words.setPadding(dp(10), 0, 0, 0);
         TextView who =
                 tone(quoted == null ? "Reply" : quoted.optBoolean("isMine") ? "You" : quoted.optString("authorName"),
-                        MycelUi.Type.META, accent);
+                        MycelUi.Type.META, stripe);
         who.setTypeface(MycelUi.semibold(this));
         words.addView(who);
-        TextView said = MycelUi.oneLine(tone(quoted == null ? "Earlier message" : previewText(quoted), MycelUi.Type.META, muted));
-        said.setTextSize(14);
-        MycelUi.lineHeight(said, 18);
+        TextView said = MycelUi.oneLine(tone(quoted == null ? "Earlier message" : previewText(quoted),
+                MycelUi.Type.QUOTE, mine ? appearance.meta : muted));
         said.setMaxWidth(widest - dp(40));
         words.addView(said);
         quote.addView(words);
@@ -2217,14 +2226,13 @@ public final class ChatsActivity extends Activity {
             e.setTextSize(14);
             e.setIncludeFontPadding(false);
             chip.addView(e);
-            if (n > 1 || !byMe || true) {
-                TextView count = MycelUi.tabular(tone(String.valueOf(n), MycelUi.Type.BADGE, byMe ? accent : muted));
-                count.setPadding(dp(3), 0, 0, 0);
-                chip.addView(count);
-            }
+            TextView count = MycelUi.tabular(tone(String.valueOf(n), MycelUi.Type.BADGE, byMe ? accent : muted));
+            count.setPadding(dp(3), 0, 0, 0);
+            chip.addView(count);
             chip.setContentDescription("Reaction " + emoji + ", " + n + (byMe ? ", including yours" : ""));
             if (canReply(chat)) chip.setOnClickListener(v -> react(item, emoji));
-            LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(-2, dp(24));
+            chip.setMinimumHeight(dp(24));
+            LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(-2, -2);
             at.rightMargin = dp(4);
             chips.addView(chip, at);
         }
@@ -2294,29 +2302,29 @@ public final class ChatsActivity extends Activity {
      * File: width 260, padding 10. Tile 40, radius 8, white at 60 % on yours (surface-2 on
      * theirs), file glyph 20 accent. Name 15/20 500, middle-truncated; "PDF · 2.4 MB" in meta.
      */
-    private View fileBlock(JSONObject f, boolean mine, boolean tinted, Runnable open) {
+    private View fileBlock(JSONObject f, boolean mine, Runnable open) {
         String ext = f.optString("name");
         int dot = ext.lastIndexOf('.');
         ext = dot > 0 ? ext.substring(dot + 1).toUpperCase(Locale.ROOT) : "File";
-        return fileBlockLabel(f, mine, tinted, ext + " · " + android.text.format.Formatter.formatShortFileSize(this, f.optLong("size")), open);
+        return fileBlockLabel(f, mine, ext + " · " + android.text.format.Formatter.formatShortFileSize(this, f.optLong("size")), open);
     }
 
-    private View fileBlockLabel(JSONObject f, boolean mine, boolean tinted, String detail, Runnable open) {
+    private View fileBlockLabel(JSONObject f, boolean mine, String detail, Runnable open) {
         LinearLayout block = MycelUi.row(this);
-        block.setPadding(-dp(4), 0, 0, dp(2));
+        block.setPadding(0, 0, 0, dp(2));
         FrameLayout tile = new FrameLayout(this);
-        tile.setBackground(MycelUi.round(mine ? MycelUi.alpha(Color.WHITE, 0.6f) : surface, MycelUi.dimen(this, R.dimen.mycel_r_icon)));
-        tile.addView(MycelUi.glyph(this, R.drawable.ic_file_lg, 20, accent), new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
+        tile.setBackground(MycelUi.round(mine ? MycelUi.alpha(appearance.ink, 0.16f) : surface, MycelUi.dimen(this, R.dimen.mycel_r_icon)));
+        tile.addView(MycelUi.glyph(this, R.drawable.ic_file_lg, 20, mine ? appearance.ink : appearance.accent), new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
         block.addView(tile, dp(40), dp(40));
         LinearLayout words = column();
         words.setPadding(dp(10), 0, 0, 0);
-        TextView name = tone(f.optString("name"), MycelUi.Type.PREVIEW, ink);
+        TextView name = tone(f.optString("name"), MycelUi.Type.PREVIEW, mine ? appearance.ink : ink);
         name.setTypeface(MycelUi.semibold(this));
         name.setSingleLine(true);
         name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         name.setMaxWidth(dp(190));
         words.addView(name);
-        words.addView(MycelUi.oneLine(tone(detail, MycelUi.Type.META, mine ? tok(R.color.mycel_mine_meta) : tinted ? muted : faint)));
+        words.addView(MycelUi.oneLine(tone(detail, MycelUi.Type.META, mine ? appearance.meta : muted)));
         block.addView(words);
         block.setContentDescription(f.optString("name") + ", " + detail);
         block.setOnClickListener(v -> open.run());
@@ -2523,7 +2531,7 @@ public final class ChatsActivity extends Activity {
         MycelSheet sheet = new MycelSheet(this, "New chat", "Cancel", null, null);
         LinearLayout contacts = column();
         Consumer<String> draw = q -> drawContacts(sheet, contacts, q);
-        LinearLayout.LayoutParams findAt = new LinearLayout.LayoutParams(-1, dp(40));
+        LinearLayout.LayoutParams findAt = new LinearLayout.LayoutParams(-1, -2);
         findAt.setMargins(dp(16), 0, dp(16), dp(12));
         sheet.body.addView(searchBox("Find a person", "Find a person", "", draw), findAt);
         sheet.action(R.drawable.ic_users, "New group chat", false, () -> chooseMembers(null));
@@ -3121,6 +3129,16 @@ public final class ChatsActivity extends Activity {
         body.addView(top, -1, -2);
         MycelUi.sectionGap(this, body);
 
+        LinearLayout appearanceGroup = MycelUi.section(this, body, getString(R.string.chat_appearance));
+        String choice = ChatAppearance.read(prefs, item);
+        appearanceGroup.addView(MycelUi.listRow(this, R.drawable.ic_circle_half,
+                getString(R.string.chat_color), getString(ChatAppearance.label(choice)), null,
+                () -> new ChatColorSheet(this, choice, color -> {
+                    ChatAppearance.save(prefs, item, color);
+                    select(id);
+                }).show()), -1, -2);
+        MycelUi.sectionGap(this, body);
+
         // 3. People, for a group chat.
         if (!direct) {
             List<JSONObject> people = new ArrayList<>();
@@ -3268,7 +3286,7 @@ public final class ChatsActivity extends Activity {
         scroll.setFillViewport(true);
         center.setPadding(dp(24), dp(32), dp(24), dp(28));
         center.setGravity(Gravity.CENTER);
-        center.addView(MycelUi.lockup(this, 88, true));
+        center.addView(MycelUi.lockup(this, 88, true), new LinearLayout.LayoutParams(-2, -2));
         TextView title = tone(getString(R.string.connection_title), MycelUi.Type.DISPLAY, Color.WHITE);
         title.setGravity(Gravity.CENTER);
         title.setMaxWidth(dp(348));
@@ -3353,6 +3371,7 @@ public final class ChatsActivity extends Activity {
         center.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
         EditText name = new EditText(this);
         name.setSingleLine(true);
+        name.setMinimumHeight(dp(44));
         name.setHint(getString(R.string.intro_name));
         name.setHintTextColor(onBlack2);
         name.setTextColor(Color.WHITE);
@@ -3361,7 +3380,7 @@ public final class ChatsActivity extends Activity {
         name.setPadding(dp(20), 0, dp(20), 0);
         name.setContentDescription(getString(R.string.intro_name));
         name.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
-        center.addView(name, new LinearLayout.LayoutParams(-1, dp(44)));
+        center.addView(name, new LinearLayout.LayoutParams(-1, -2));
         TextView helper = tone(getString(R.string.intro_hint), MycelUi.Type.META, onBlack2);
         LinearLayout.LayoutParams helperAt = new LinearLayout.LayoutParams(-1, -2);
         helperAt.topMargin = dp(8);
