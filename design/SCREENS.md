@@ -584,19 +584,20 @@ goes straight to Mycel's page in the system settings.
 
 | Key | String | Asked when |
 | --- | --- | --- |
-| `NSLocalNetworkUsageDescription` | Mycel finds your contacts on this network and sends them messages, calls and files directly, without a server. | Onboarding step 3 |
-| `NSBluetoothAlwaysUsageDescription` | Mycel uses Bluetooth to reach your contacts close by when there’s no network. People nearby see your name only if you choose to show it. | Onboarding step 3 |
+| `NSLocalNetworkUsageDescription` | Mycel finds people and your other devices on this network so messages can travel without the internet. | Onboarding step 3 |
+| `NSBluetoothAlwaysUsageDescription` | Mycel uses Bluetooth to find people near you and to send messages without the internet. | Onboarding step 3 |
 | `NSCameraUsageDescription` | Mycel uses the camera for video calls, photos you send and scanning a contact’s QR code. | First video call, photo taken or QR scan |
 | `NSMicrophoneUsageDescription` | Mycel uses the microphone for voice and video calls and for voice messages. | First call or voice message |
 | `NSPhotoLibraryAddUsageDescription` | Mycel saves the photos and videos you choose to your library. | First Save to Photos |
 
 Choosing photos uses the system picker and needs no library permission.
-Mycel never asks for Contacts or location.
+The Apple apps do not request Contacts or location access.
 
 **Android:** the system prompt carries Android's own text. Mycel shows its
 reason in context first only when Android says a rationale is due, and asks
-for the microphone and camera together for a video call. Bluetooth is
-asked as Nearby devices, with `neverForLocation`.
+for the microphone and camera together for a video call. Android 12 and later use the Nearby devices prompt for Bluetooth, with
+`neverForLocation`. Android 8 through 11 require location permission for
+Bluetooth scanning. Mycel does not request GPS coordinates.
 
 **Linux:** the camera goes through the camera portal; there are no other
 prompts.
