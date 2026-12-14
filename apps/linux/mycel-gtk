@@ -172,6 +172,22 @@ def token(name, fallback):
     return getattr(TOKENS, name, fallback) if TOKENS else fallback
 
 
+CHAT_COLORS = token("CHAT_COLORS", {})
+CHAT_COLOR_NAMES = {
+    "": _("Use default"),
+    "petrol": _("Petrol"),
+    "cranberry": _("Cranberry"),
+    "pine": _("Pine"),
+    "periwinkle": _("Periwinkle"),
+}
+
+
+def appearance_key(chat, setting):
+    """Use the same profile database and stable thread as drafts. Separate keys
+    let new options coexist with older clients, including after a downgrade."""
+    return f"appearance:{setting}:{chat.get('threadKey') or chat['id']}"
+
+
 # Desktop type scale (DESIGN.md §3): size, line height, weight, tracking (em).
 TYPE_FALLBACK = {
     "display": (24, 30, 600, -0.02),
@@ -228,7 +244,6 @@ SIZE_ROW = token("SIZE_CHAT_ROW", 60)
 SIZE_RING = token("SIZE_RING_BUTTON", 32)
 SIZE_BUTTON = token("SIZE_BUTTON", 32)
 SIZE_FIELD = token("SIZE_COMPOSER_MIN", 36)
-SIZE_SEARCH = token("SIZE_SEARCH_FIELD", 32)
 SIZE_HEADER = token("SIZE_CHAT_HEADER", 52)
 SIZE_SETTINGS_ROW = token("SIZE_SETTINGS_ROW", 40)
 DUR_ENTER = token("DUR_ENTER_MS", 450)
@@ -425,6 +440,8 @@ GLYPHS = {
         "M22 21v-2a4 4 0 0 0-3-3.87",
         "M16 3.13a4 4 0 0 1 0 7.75",
     ],
+    "main-menu": ["M4 6h16M4 12h16M4 18h16"],
+    "compose": ["M12 20h9", "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"],
     "settings": [
         "M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38"
         "a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38"
@@ -731,6 +748,17 @@ def bare(glyph, title, action, size=22, style="bare"):
     widget.update_property([Gtk.AccessibleProperty.LABEL], [title])
     widget.connect("clicked", lambda _: action())
     return widget
+
+
+def sidebar_header(new_chat, main_menu):
+    """The desktop title belongs in the toolbar, leaving search directly below."""
+    header = Gtk.HeaderBar(css_classes=["sidebar-header"], show_title_buttons=False)
+    header.set_title_widget(label(_("Chats"), "t-body toolbar-title", 0.5, heading=1))
+    compose = bare("compose", _("New chat"), new_chat, 18)
+    menu = bare("main-menu", _("Main menu"), main_menu, 18)
+    header.pack_start(compose)
+    header.pack_end(menu)
+    return header, compose, menu
 
 
 def message_text(message):
@@ -1273,6 +1301,19 @@ def color_or(name, fallback, tokens_text):
     return f"@mycel_{name}" if f"mycel_{name} " in tokens_text else fallback
 
 
+def chat_color_css(dark):
+    rules = []
+    for choice, colors in CHAT_COLORS.items():
+        selector = f".bubble.mine.chat-{choice}"
+        rules.append(f".swatch.chat-{choice} {{ background: {colors['mine'][int(dark)]}; }}")
+        if not Palette.high_contrast:
+            meta = colors["mine-meta"][int(dark)]
+            delivered = colors["mine-delivered"][int(dark)]
+            rules.append(f"{selector} .meta, {selector} .meta .glyph, {selector} .duration {{ color: {meta}; }}")
+            rules.append(f"{selector} .meta .glyph.delivered {{ color: {delivered}; }}")
+    return "\n".join(rules)
+
+
 def app_css(tokens_text, dark=False):
     quote_fill = color_or("quote_fill", "alpha(@mycel_ink, 0.06)", tokens_text)
     ring_soft = color_or("ring_translucent", "alpha(@mycel_ink, 0.12)", tokens_text)
@@ -1286,7 +1327,7 @@ def app_css(tokens_text, dark=False):
     # black is brand black. The toast's action on its ink pill is the dark-theme accent.
     white = token("COLORS_LIGHT", {}).get("raised", "#FFFFFF")
     black = "@mycel_brand_black" if "mycel_brand_black " in tokens_text else "#000000"
-    accent_on_ink = token("COLORS_DARK", {}).get("accent", "#A8B1F7")
+    accent_on_ink = token("COLORS_DARK", {}).get("accent", "#6AD9DA")
     # Black screens look the same in both themes (SCREENS.md §1): they always use the
     # light theme's accent, call-accept and danger, never the dark ones.
     light = token("COLORS_LIGHT", {})
@@ -1321,8 +1362,7 @@ headerbar.sidebar-header, headerbar.chat-header {{
   box-shadow: none; border: none; min-height: {SIZE_HEADER}px; padding: 0 8px 0 12px; color: @mycel_ink;
 }}
 headerbar.sidebar-header {{ background: @mycel_surface; }}
-headerbar.chat-header {{ background: @mycel_bg; border-bottom: 1px solid transparent; transition: border-color {DUR_EXIT}ms; }}
-headerbar.chat-header.scrolled {{ border-bottom-color: @mycel_line_soft; }}
+headerbar.chat-header {{ background: @mycel_bg; box-shadow: inset 0 -1px @mycel_line_soft; }}
 headerbar windowcontrols button {{ color: @mycel_ink_2; }}
 .chat-status {{ color: @mycel_ink_2; }}
 .status-dot {{ border-radius: 999px; min-width: 8px; min-height: 8px; }}
@@ -1369,12 +1409,18 @@ button.pill.destructive {{ background: @mycel_danger_soft; color: @mycel_danger;
 button.pill:disabled {{ opacity: 0.4; }}
 
 /* Chats sidebar. */
-.chats-title {{ margin: 2px 16px 10px 16px; }}
+headerbar.sidebar-header {{ padding: 0 8px; }}
+headerbar .toolbar-title {{ font-weight: 700; }}
+headerbar button.bare, headerbar button.ring {{
+  min-width: 34px; min-height: 34px; padding: 0; border-radius: 8px;
+  box-shadow: none; color: @mycel_ink;
+}}
+headerbar button.bare:hover, headerbar button.ring:hover {{ background: @mycel_surface_2; }}
 .searchbox {{
-  min-height: {SIZE_SEARCH}px; border-radius: 999px; background: @mycel_surface_3; padding: 0 6px 0 12px;
+  min-height: 34px; border-radius: 8px; background: @mycel_surface_3; padding: 0 10px;
   margin: 0 12px 8px 12px; color: @mycel_ink;
 }}
-.searchbox .glyph {{ color: @mycel_ink_3; }}
+.searchbox .glyph {{ color: @mycel_ink_2; }}
 .searchbox:focus-within {{ background: @mycel_raised; box-shadow: 0 0 0 2px {focus}; }}
 .searchbox:focus-within .glyph.lead {{ color: @mycel_ink_2; }}
 .searchbox text {{ background: transparent; color: @mycel_ink; }}
@@ -1455,6 +1501,16 @@ list.chatlist > row.row-unread:selected .row-time {{ color: @mycel_accent; }}
 .meta .glyph {{ color: @mycel_ink_3; }}
 .mine .meta, .mine .meta .glyph {{ color: @mycel_mine_meta; }}
 .meta .glyph.read {{ color: @mycel_read; }}
+.mine .meta .glyph.delivered {{ color: @mycel_mine_delivered; }}
+.mine .duration {{ color: @mycel_mine_meta; }}
+.mine .voice-play, .mine .waveform, .mine .file-name {{ color: @mycel_mine_ink; }}
+.swatch {{ min-width: 22px; min-height: 22px; border-radius: 99px; background: @mycel_mine; }}
+.chat-choice {{ padding: 10px 14px; }}
+.chat-choice radio {{ margin: 0 10px; }}
+.chat-choice radio:checked {{ background: @mycel_accent; color: @mycel_accent_ink; }}
+.theme-dark .swatch {{ box-shadow: inset 0 0 0 1px alpha(@mycel_ink, 0.40); }}
+{chat_color_css(dark)}
+.bubble.mine .meta .glyph.read {{ color: @mycel_mine_read; }}
 .bubble.tinted .meta, .bubble.tinted .duration {{ color: @mycel_ink_2; }}
 .voice-play {{ color: @mycel_accent; }}
 .waveform {{ color: @mycel_accent; }}
@@ -1464,11 +1520,11 @@ button.voice-play {{ min-width: 32px; min-height: 32px; padding: 0; margin-left:
 .quote-bar {{ background: @mycel_accent; min-width: 2px; border-radius: 1px; }}
 .quote-name {{ color: @mycel_accent; font-weight: 600; }}
 .quote-text {{ color: @mycel_ink_2; }}
-.bubble.mine .quote {{ background: alpha(@mycel_mine_ink, 0.10); }}
+.bubble.mine .quote {{ background: alpha({black}, 0.14); }}
 .bubble.mine .quote-name, .bubble.mine .quote-text {{ color: @mycel_mine_ink; }}
 .bubble.mine .quote-bar {{ background: @mycel_mine_ink; }}
 .file-tile {{ min-width: 40px; min-height: 40px; border-radius: {R_ICON}px; background: @mycel_surface_2; color: @mycel_accent; }}
-.mine .file-tile {{ background: alpha({white}, 0.6); }}
+.mine .file-tile {{ background: alpha({black}, 0.14); color: @mycel_mine_ink; }}
 .file-name {{ font-weight: 500; }}
 .photo-frame {{ border-radius: {R_BUBBLE}px; }}
 .photo-time {{ background: {photo_meta}; color: {white}; border-radius: 999px; min-height: 20px; padding: 0 8px; margin: 8px; }}
@@ -1969,9 +2025,17 @@ def _from_oklch(lightness, chroma, hue):
     return color
 
 
-def mine_stops():
+def mine_color(choice, role):
+    if choice not in CHAT_COLORS:
+        return Palette.get(role.replace("-", "_"))
+    rgba = Gdk.RGBA()
+    rgba.parse(CHAT_COLORS[choice][role][int(Palette.dark)])
+    return rgba
+
+
+def mine_stops(choice=""):
     """mine-top to mine-bottom, interpolated in OKLCH (DESIGN.md §7.3) as nine sRGB stops."""
-    top, bottom = _oklch(Palette.get("mine_top")), _oklch(Palette.get("mine_bottom"))
+    top, bottom = _oklch(mine_color(choice, "mine-top")), _oklch(mine_color(choice, "mine-bottom"))
     turn = (bottom[2] - top[2] + math.pi) % (2 * math.pi) - math.pi
     stops = []
     for i in range(9):
@@ -1984,16 +2048,26 @@ def mine_stops():
 
 
 class Bubble(Gtk.Box):
-    """A message bubble (§7.3). Yours paints the periwinkle gradient itself: it spans
+    """A message bubble (§7.3). Yours paints the selected gradient itself: it spans
     the chat column's visible height, not the bubble, so a bubble's colour depends
     on where it sits, and it is redrawn as the column scrolls."""
 
     __gtype_name__ = "MycelBubble"
 
-    def __init__(self, mine, position, column):
+    def __init__(self, mine, position, column, choice=""):
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.mine, self.position, self.column = mine, position, column
         self.add_css_class("bubble")
+        self.choice = ""
+        self.set_color(choice)
+
+    def set_color(self, choice):
+        if self.choice:
+            self.remove_css_class("chat-" + self.choice)
+        self.choice = choice if self.mine and choice in CHAT_COLORS else ""
+        if self.choice:
+            self.add_css_class("chat-" + self.choice)
+        self.queue_draw()
 
     def corners(self):
         """Radii (top-left, top-right, bottom-right, bottom-left): 18, and 6 on the
@@ -2011,13 +2085,13 @@ class Bubble(Gtk.Box):
         # GTK draws in content coordinates. The bubble extends through the
         # CSS padding, including the shorter bottom inset under a timestamp.
         _, rect = self.compute_bounds(self)
-        found, bounds = self.compute_bounds(self.column)
+        found, bounds = self.compute_bounds(self.column or self)
         origin = rect.get_y() - (bounds.get_y() if found else 0)
         return rect, origin
 
     def do_snapshot(self, snapshot):
         painted = self.mine and not self.has_css_class("deleted") and not self.has_css_class("photo")
-        if painted and self.column is not None:
+        if painted:
             rect, origin = self.gradient_geometry()
             rounded = Gsk.RoundedRect()
             tl, tr, br, bl = (Graphene.Size().init(r, r) for r in self.corners())
@@ -2026,8 +2100,8 @@ class Bubble(Gtk.Box):
             snapshot.append_linear_gradient(
                 rect,
                 Graphene.Point().init(0, origin),
-                Graphene.Point().init(0, origin + max(1, self.column.get_height())),
-                mine_stops(),
+                Graphene.Point().init(0, origin + max(1, (self.column or self).get_height())),
+                mine_stops(self.choice),
             )
             snapshot.pop()
         Gtk.Box.do_snapshot(self, snapshot)
@@ -2196,7 +2270,7 @@ class Messenger(Gtk.Application):
         self.root.set_child(shell)
         self.split = split = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         split.add_css_class("split")
-        split.set_position(max(280, min(440, state.get("pane", 340))))
+        split.set_position(max(280, min(440, state.get("pane", 300))))
         split.set_shrink_start_child(False)
         split.set_shrink_end_child(False)
         split.set_resize_start_child(False)
@@ -2205,26 +2279,10 @@ class Messenger(Gtk.Application):
 
         self.sidebar = stack(0, "sidebar")
         self.sidebar.set_size_request(280, -1)
-        side_header = Gtk.HeaderBar()
-        side_header.add_css_class("sidebar-header")
-        side_header.set_show_title_buttons(False)
-        side_header.set_title_widget(Gtk.Box())
-        self.side_header = side_header
-        self.you_button = Gtk.Button()
-        self.you_button.add_css_class("ring")
-        self.you_button.add_css_class("you")
-        self.you_button.set_valign(Gtk.Align.CENTER)
-        you = _("You: settings, devices and requests")
-        self.you_button.set_tooltip_text(you)
-        self.you_button.update_property([Gtk.AccessibleProperty.LABEL], [you])
-        self.you_button.set_child(Glyph("user", 18, stroke=1.75))
-        self.you_button.connect("clicked", lambda _button: self.you_menu())
-        self.you_button.set_sensitive(False)
-        self.compose_button = ring("square-pen", _("New chat"), self.new_chat)
+        self.side_header, self.compose_button, self.you_button = sidebar_header(self.new_chat, self.you_menu)
         self.compose_button.set_sensitive(False)
-        side_header.pack_end(self.you_button)
-        side_header.pack_end(self.compose_button)
-        self.sidebar.append(side_header)
+        self.you_button.set_sensitive(False)
+        self.sidebar.append(self.side_header)
         self.sidebar_body = stack(0)
         self.sidebar_body.set_vexpand(True)
         self.sidebar.append(self.sidebar_body)
@@ -2555,6 +2613,7 @@ class Messenger(Gtk.Application):
             return
         chat_open = bool(self.selected)
         self.sidebar.set_visible(not self.narrow or not chat_open)
+        self.side_header.set_show_title_buttons(self.narrow and not chat_open)
         self.content_overlay.set_visible(not self.narrow or chat_open)
         details_open = self.details.get_reveal_child()
         self.detail.set_visible(not (self.narrow and details_open))
@@ -3021,10 +3080,6 @@ class Messenger(Gtk.Application):
             self.current = chat
             self.you_button.set_sensitive(True)
             self.compose_button.set_sensitive(True)
-            photo = (self.profile.get("photo") or {}).get("blob")
-            if getattr(self, "you_shown", None) != (self.profile["name"], photo) or rebuild:
-                self.you_shown = (self.profile["name"], photo)
-                self.you_button.set_child(profile_face(self.profile, 24))
             self.inbox()
             key = (selected, chat["request"], chat["active"], chat["myRole"], chat["title"], len(chat["members"])) if chat else None
             empty = None if chat else ("first-run" if not self.chats else "idle")
@@ -3051,7 +3106,7 @@ class Messenger(Gtk.Application):
         self.sidebar_body.append(self.title_slot)
         box = row(8, "searchbox")
         box.append(Glyph("search", 16, css="lead"))
-        self.search = Gtk.Text(placeholder_text=_("Search"), hexpand=True)
+        self.search = Gtk.Text(placeholder_text=_("Search chats"), hexpand=True)
         self.search.add_css_class("t-body")
         self.search.update_property([Gtk.AccessibleProperty.LABEL], [_("Search chats")])
         box.append(self.search)
@@ -3094,8 +3149,6 @@ class Messenger(Gtk.Application):
                 head.append(bare("chevron-left", _("Back to Chats"), lambda: self.folder(False, False), 20))
                 head.append(label(_("Message requests") if folder == "requests" else _("Archived chats"), "t-title", heading=1))
                 self.title_slot.append(head)
-            else:
-                self.title_slot.append(label(_("Chats"), "chats-title t-display", heading=1))
         self.update_nearby()
         query = self.search.get_text().casefold().strip()
         if not self.chats and not folder:
@@ -3415,7 +3468,6 @@ class Messenger(Gtk.Application):
         clear(self.detail)
         self.entry = self.typing_label = None
         self.players = []
-        self.chat_header.remove_css_class("scrolled")
         if not chat:
             self.set_header()
             self.details.set_reveal_child(False)
@@ -3438,14 +3490,14 @@ class Messenger(Gtk.Application):
         status = None if chat["request"] else self.presence_of(chat)
         self.set_window_title(chat["title"])
         who = row(10)
-        who.set_margin_start(4)
+        who.set_margin_start(2)
         self.back_button = bare("arrow-left", _("Back to Chats"), lambda: self.select(None), 20)
         self.back_button.set_tooltip_text(_("Back to Chats (Alt+Left)"))
         who.append(self.back_button)
         who.append(chat_avatar(chat, 32, None, "bg"))
         names = stack(0)
         names.set_valign(Gtk.Align.CENTER)
-        title = label(chat["title"], "t-title", heading=1)
+        title = label(chat["title"], "t-body toolbar-title", heading=1)
         title.set_ellipsize(Pango.EllipsizeMode.END)
         title.set_max_width_chars(36)
         names.append(title)
@@ -3489,7 +3541,6 @@ class Messenger(Gtk.Application):
         self.scroll = Gtk.ScrolledWindow(vexpand=True)
         self.scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         def scrolled(adjustment):
-            (self.chat_header.add_css_class if adjustment.get_value() > 1 else self.chat_header.remove_css_class)("scrolled")
             # Your bubbles' gradient is fixed to the column, so it moves under them.
             for bubble in self.mine_bubbles:
                 bubble.queue_draw()
@@ -3608,6 +3659,7 @@ class Messenger(Gtk.Application):
         self.mine_bubbles = []
         self.players = []
         chat = self.current
+        self.message_color = self.chat_color(chat) if chat else ""
         group = chat and not chat["direct"]
         if len(messages) < 100:
             note = row(6, "notice")
@@ -3694,7 +3746,7 @@ class Messenger(Gtk.Application):
         mine = message["isMine"]
         column = stack(0)
         column.set_halign(Gtk.Align.END if mine else Gtk.Align.START)
-        box = Bubble(mine, position, self.scroll)
+        box = Bubble(mine, position, self.scroll, self.message_color)
         box.add_css_class("mine" if mine else "theirs")
         if mine:
             self.mine_bubbles.append(box)
@@ -4714,7 +4766,7 @@ class Messenger(Gtk.Application):
         pane.set_size_request(320, -1)
         top = Gtk.CenterBox()
         top.add_css_class("details-header")
-        heading = label("Chat info", "t-title", 0.5)
+        heading = label(_("Chat info"), "t-body toolbar-title", 0.5)
         top.set_center_widget(heading)
         close = bare("x", "Close chat info", lambda: self.toggle_details(chat), 18)
         close.set_margin_end(8)
@@ -4834,9 +4886,21 @@ class Messenger(Gtk.Application):
             self.toast("Chat archived" if prefs["archived"] else "Chat moved back to Chats")
             self.select(None)
 
+        color = self.chat_color(chat)
+        swatch = Gtk.Box(css_classes=["swatch"], valign=Gtk.Align.CENTER)
+        if color:
+            swatch.add_css_class("chat-" + color)
+        appearance = section(_("Appearance"))
+        appearance.group.append(list_row(
+            _("Chat color"), lead=swatch, subtitle=CHAT_COLOR_NAMES[color],
+            action=lambda: self.choose_chat_color(chat),
+        ))
+        body.append(appearance)
+
         this = section("This chat")
         this.group.append(list_row("Pin to top", "pin", toggle=(bool(prefs.get("pinned")), lambda v: toggle("pinned", v))))
-        this.group.append(list_row("Mute notifications", "bell-off", toggle=(bool(prefs.get("muted")), lambda v: toggle("muted", v))))
+        if not chat.get("selfChat"):
+            this.group.append(list_row("Mute notifications", "bell-off", toggle=(bool(prefs.get("muted")), lambda v: toggle("muted", v))))
         this.group.append(list_row("Shared media and files", "image", action=lambda: self.shared_media(chat["id"])))
         this.group.append(list_row("Unarchive" if prefs.get("archived") else "Archive", "archive", action=archive, chevron=False))
         if admin and not chat["direct"]:
@@ -4941,6 +5005,70 @@ class Messenger(Gtk.Application):
             body.append(leave)
         self.details.set_child(pane)
         self.details.set_reveal_child(True)
+
+    def chat_color(self, chat):
+        choice = self.app_get(appearance_key(chat, "message-color"))
+        return choice if choice in CHAT_COLORS else ""
+
+    def set_chat_color(self, chat, choice):
+        key = appearance_key(chat, "message-color")
+        if choice in CHAT_COLORS:
+            self.app_set(key, choice)
+        elif not choice:
+            with self.settings:
+                self.settings.execute("DELETE FROM app WHERE key=?", (key,))
+        else:
+            raise ValueError("Unknown chat color")
+
+    def choose_chat_color(self, chat):
+        sheet = Sheet(self.window, _("Appearance"), cancel=_("Close"))
+        current = self.chat_color(chat)
+        preview = Bubble(True, "single", None, current)
+        preview.add_css_class("mine")
+        preview.set_halign(Gtk.Align.END)
+        sample = label(_("Your messages look like this."), "text t-body")
+        sample.set_wrap(True)
+        preview.append(sample)
+        sheet.add(preview)
+        block = section(_("Chat color"), _("This color applies only to this chat on this device."))
+
+        def changed(button, choice):
+            if not button.get_active():
+                return
+            try:
+                self.set_chat_color(chat, choice)
+            except sqlite3.Error:
+                sheet.close()
+                self.toast(_("Couldn’t save this chat color."))
+                return
+            preview.set_color(choice)
+            if self.selected == chat["id"]:
+                self.message_color = choice
+                for bubble in self.mine_bubbles:
+                    bubble.set_color(choice)
+                if self.details_open:
+                    self.show_details(chat)
+
+        first = None
+        for choice in ("", *CHAT_COLORS):
+            check = Gtk.CheckButton(css_classes=["chat-choice"])
+            if first is None:
+                first = check
+            else:
+                check.set_group(first)
+            check.set_active(choice == current)
+            line = row(12)
+            if choice:
+                line.append(Gtk.Box(css_classes=["swatch", "chat-" + choice], valign=Gtk.Align.CENTER))
+            else:
+                line.append(Glyph("settings", 22))
+            line.append(label(CHAT_COLOR_NAMES[choice], "t-body"))
+            check.set_child(line)
+            check.update_property([Gtk.AccessibleProperty.LABEL], [CHAT_COLOR_NAMES[choice]])
+            check.connect("toggled", changed, choice)
+            block.group.append(check)
+        sheet.add(block)
+        sheet.present()
 
     def chat_details(self, chat):
         self.details_open = True

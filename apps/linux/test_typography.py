@@ -45,6 +45,29 @@ def check_profile(app, box):
         assert max(gaps) - min(gaps) <= 1 and min(gaps) > 0, f"Off-center profile: {gaps}"
 
 
+def check_header(app, box):
+    gtk = app["Gtk"]
+    for direction in (gtk.TextDirection.LTR, gtk.TextDirection.RTL):
+        actions = []
+        header, compose, menu = app["sidebar_header"](lambda: actions.append("new"), lambda: actions.append("menu"))
+        box.append(header)
+        header.set_direction(direction)
+        header.allocate(300, 52, -1, None)
+        title = header.get_title_widget()
+        assert title.get_text() == app["_"]("Chats")
+        assert face(title)[:2] == ("Inter Variable", 700)
+        for widget in (compose, title, menu):
+            found, rect = widget.compute_bounds(header)
+            assert found and abs(rect.get_y() + rect.get_height() / 2 - 26) <= 1
+            if widget == title:
+                assert abs(rect.get_x() + rect.get_width() / 2 - header.get_width() / 2) <= 1
+            else:
+                assert rect.get_width() == rect.get_height() == 34
+                widget.emit("clicked")
+        assert actions == ["new", "menu"]
+        print(f"Chats toolbar {direction.value_nick} centered with two 34px controls")
+
+
 def check_bubble(app, box):
     bubble = app["Bubble"](True, "single", box)
     bubble.add_css_class("mine")
@@ -95,6 +118,7 @@ def check_scale(app, dpi):
     window.set_child(box)
     try:
         check_profile(app, box)
+        check_header(app, box)
         check_bubble(app, box)
         for role, (family, weight, size) in expected.items():
             label = app["label"]("Mycel", role)
@@ -114,9 +138,47 @@ def check_scale(app, dpi):
             gtk.StyleContext.remove_provider_for_display(display, provider)
 
 
+def check_chat_appearance(app):
+    import sqlite3
+    import tempfile
+    from types import SimpleNamespace
+
+    shell = app["Messenger"]
+    assert set(app["CHAT_COLOR_NAMES"]) == {"", *app["CHAT_COLORS"]}
+    chat = {"id": "a", "threadKey": "thread-a"}
+    linked = {"id": "different-id", "threadKey": "thread-a"}
+    notes = {"id": "notes"}
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "preferences.sqlite"
+        client = SimpleNamespace(settings=sqlite3.connect(path))
+        client.app_get = lambda k: shell.app_get(client, k)
+        client.app_set = lambda k, v: shell.app_set(client, k, v)
+        client.settings.execute("CREATE TABLE app (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        future = app["appearance_key"](chat, "future-option")
+        client.app_set(future, "preserved")
+        assert shell.chat_color(client, chat) == ""
+        for choice in app["CHAT_COLORS"]:
+            shell.set_chat_color(client, chat, choice)
+            client.settings.close()
+            client.settings = sqlite3.connect(path)
+            assert shell.chat_color(client, linked) == choice
+            assert shell.chat_color(client, notes) == ""
+            assert len(app["mine_stops"](choice)) == 9
+        client.app_set(app["appearance_key"](chat, "message-color"), "unsupported")
+        assert shell.chat_color(client, chat) == ""
+        shell.set_chat_color(client, notes, "pine")
+        shell.set_chat_color(client, chat, "")
+        assert shell.chat_color(client, chat) == ""
+        assert shell.chat_color(client, notes) == "pine"
+        assert client.app_get(future) == "preserved"
+        client.settings.close()
+    print("Chat appearance survives restart, respects thread isolation and preserves other options")
+
+
 def main(path):
     app = runpy.run_path(str(path.resolve()), run_name="mycel_qa")
     app["Gtk"].init()
+    check_chat_appearance(app)
     for dpi in (96, 120):
         check_scale(app, dpi)
 

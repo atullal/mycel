@@ -367,3 +367,39 @@ msgid "{n} unread message"
 msgid_plural "{n} unread messages"
 msgstr[0] "{n} mensaje sin leer"
 msgstr[1] "{n} mensajes sin leer"
+
+msgid "Appearance"
+msgstr "Apariencia"
+
+msgid "Chat color"
+msgstr "Color del chat"
+
+msgid "Use default"
+msgstr "Usar el predeterminado"
+
+msgid "Petrol"
+msgstr "Azul petróleo"
+
+msgid "Cranberry"
+msgstr "Arándano rojo"
+
+msgid "Pine"
+msgstr "Verde pino"
+
+msgid "Periwinkle"
+msgstr "Azul vinca"
+
+msgid "Your messages look like this."
+msgstr "Así se ven tus mensajes."
+
+msgid "This color applies only to this chat on this device."
+msgstr "Este color solo se muestra en este chat y en este dispositivo."
+
+msgid "Couldn’t save this chat color."
+msgstr "No se pudo guardar el color del chat."
+
+msgid "Main menu"
+msgstr "Menú principal"
+
+msgid "Search chats"
+msgstr "Buscar chats"
