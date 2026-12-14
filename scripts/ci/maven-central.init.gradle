@@ -1,0 +1,12 @@
+// Keep Google's Android repository first. Use Google's public Maven Central
+// mirror before Central in both plugin and app dependency resolution.
+gradle.settingsEvaluated { settings ->
+    [settings.pluginManagement.repositories, settings.dependencyResolutionManagement.repositories].each { repos ->
+        def index = repos.findIndexOf { it instanceof MavenArtifactRepository && it.url.host == 'repo.maven.apache.org' }
+        if (index >= 0) {
+            def mirror = repos.maven { url = 'https://maven-central.storage-download.googleapis.com/maven2/' }
+            repos.remove(mirror)
+            repos.add(index, mirror)
+        }
+    }
+}
