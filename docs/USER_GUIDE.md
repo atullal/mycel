@@ -35,36 +35,36 @@ What works on which platform, and how each was tested, is in
 
 ## Before you start
 
-**Every device must run the same build.** The wire format still changes
-between builds, and an older build can miss a newer one's messages or not
-see it on the network at all.
-
-The current build refuses profiles, contact codes and stored conversations
-made by earlier builds. If you ran an earlier build,
-[reset to a new profile](#reset-to-a-new-profile) and exchange contact codes
-again.
+Use the same release on each device when possible. Support for new message
+types and group invitations can vary between releases. Check the release
+notes and make an encrypted backup before switching apps. Keep your original
+profile until you have verified your contacts and chats in the new app.
 
 Each device is its own identity. There is no sign-in and no account to
 recover: the identity key on the device is the account.
 
 ## Install
 
-Test builds are published as pre-releases on the
-[releases page](https://github.com/mycel-org/mycel/releases); use the newest
-one. There is no download for iPhone and iPad: that app has to be built and
-signed with your own Apple developer account.
+Start at [Download Mycel](https://mycel-chat.com/#download) for the native
+apps. Check the version and minimum system requirements for your platform.
+The [native guide](../apps/README.md) covers building from source and moving
+from the original desktop app.
+
+The [GitHub releases page](https://github.com/mycel-org/mycel/releases) also
+lists earlier builds of the original Tauri client. The table below describes
+that client. File availability varies by release.
 
 | Platform | Requires | File |
 |---|---|---|
-| macOS | macOS 11 or later, Apple silicon or Intel | `Mycel_<version>_universal.dmg` |
+| macOS | macOS 11 or later, Apple silicon or Intel | `Mycel_<version>_universal_notarized.dmg` for verified releases |
 | Windows | Windows 10 or later | `Mycel_<version>_x64-setup.exe` or the `.msi` |
 | Linux | glibc 2.35 or newer | `.deb`, `.rpm` or `.AppImage` |
 | Android | Android 9 or later | `Mycel_<version>_android.apk` |
-| iPhone and iPad | iOS 16.4 or later | none: build it yourself |
+| iPhone and iPad | iOS 16.4 or later | Build from source with an Apple developer account |
 
-The Linux and Windows files come with a `SHA256SUMS` file and a build
-provenance attestation. [PLATFORMS.md](PLATFORMS.md) says how to verify the
-attestation, and how to build any of the apps from source.
+Check the downloaded file against its release's `SHA256SUMS`. For builds with
+provenance attestations, [PLATFORMS.md](PLATFORMS.md#builds-from-github-actions)
+explains how to verify them.
 
 The sections below give the first launch and the permissions for each
 platform. Without the network permissions, devices cannot see or reach each
@@ -72,19 +72,10 @@ other.
 
 ### macOS
 
-Open the disk image and drag Mycel to Applications. The app is not signed
-with an Apple developer ID, so macOS blocks a plain double-click the first
-time:
-
-1. Right-click (or Control-click) Mycel and choose *Open*, then *Open* again.
-2. On recent macOS, if there is no *Open* button, try once, then go to
-   *System Settings > Privacy & Security* and choose *Open Anyway*.
-3. If macOS says the app "is damaged", that is the quarantine flag on a
-   downloaded unsigned app. Remove it:
-
-   ```sh
-   xattr -dr com.apple.quarantine /Applications/Mycel.app
-   ```
+Open the disk image, drag Mycel to Applications and open it there.
+Some older releases were unsigned. If macOS blocks the app or says the
+download is damaged, keep Gatekeeper enabled. Download a fresh copy from
+the official site and [report the problem](#report-a-problem) if it persists.
 
 macOS then asks for the following. The settings named here are all in
 *System Settings*.
@@ -95,8 +86,7 @@ macOS then asks for the following. The settings named here are all in
 - "Do you want the application Mycel to accept incoming network
   connections?" This appears only with the macOS firewall on. Choose
   *Allow*. If you missed it, open *Network > Firewall > Options…* and set
-  Mycel to *Allow incoming connections*. Because the app is unsigned, macOS
-  may ask again after you replace it with a new build.
+  Mycel to *Allow incoming connections*.
 - "Mycel would like to use Bluetooth". Choose *Allow*. The setting is in
   *Privacy & Security > Bluetooth*.
 - The microphone and the camera, on your first call. The settings are in
@@ -106,8 +96,8 @@ macOS then asks for the following. The settings named here are all in
 
 ### Windows
 
-Run the installer. It is unsigned, so SmartScreen warns: choose
-*More info > Run anyway*.
+Check the release checksums and provenance before running the installer.
+If SmartScreen blocks it, [report the warning](#report-a-problem).
 
 Windows Firewall asks the first time Mycel listens for connections. Allow
 private networks, which discovery on the local network needs. Video calls
@@ -844,8 +834,9 @@ logs described under [Turn on link logs](#turn-on-link-logs) and
 
 ### macOS says Mycel is damaged and can't be opened
 
-That is Gatekeeper's quarantine on a downloaded unsigned app. The command
-that removes it is under [macOS](#macos).
+Discard the download and check the [macOS installation steps](#macos).
+If the warning returns, [report it](#report-a-problem) with the release
+version and the macOS version. Leave the quarantine protections in place.
 
 ### Mycel says another copy is using the data folder
 

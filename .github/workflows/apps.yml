@@ -1,8 +1,7 @@
-# Builds the Mycel app for Linux, Windows and macOS (the iPhone/iPad and
-# Android apps build on a Mac: scripts/package-*.sh) and smoke-tests the first
-# two. Installers are attached to each run as artifacts. A tag (dev-*, v*) also
-# publishes them as a GitHub pre-release, with SHA256SUMS and a build
-# provenance attestation:
+# Build the legacy Tauri desktop apps. Only a dev-* or v* tag push
+# publishes a prerelease with SHA256SUMS and provenance attestations.
+# Ordinary builds exercise macOS without using Apple credentials.
+# Verify a published file with
 #
 #   gh attestation verify <downloaded file> --repo mycel-org/mycel
 #
@@ -11,6 +10,12 @@ name: Apps
 
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        description: "All platforms (no signing), or a signed macOS rehearsal on main"
+        type: choice
+        default: all
+        options: [all, macos]
   push:
     branches: [main]
     tags: ["dev-*", "v*"]
@@ -31,6 +36,7 @@ env:
 
 jobs:
   linux:
+    if: github.event_name != 'workflow_dispatch' || inputs.platform != 'macos'
     name: Linux app (deb, rpm, AppImage)
     runs-on: ubuntu-22.04
     timeout-minutes: 90
@@ -135,6 +141,7 @@ jobs:
           if-no-files-found: error
 
   windows:
+    if: github.event_name != 'workflow_dispatch' || inputs.platform != 'macos'
     name: Windows app (installer, MSI)
     runs-on: windows-latest
     timeout-minutes: 90
@@ -202,16 +209,14 @@ jobs:
             target/release/bundle/msi/*.msi
           if-no-files-found: error
 
-  # The Mac app, for Apple silicon and Intel in one. Signed with the project's
-  # Developer ID and notarised by Apple when the repository has the secrets
-  # for it (docs/PLATFORMS.md, "Signing the Mac app"); without them the build
-  # is unsigned, and the release notes and the website say how to open it.
-  # Runs on the project's own Mac when the repository variable MACOS_RUNNER is
-  # `self-hosted` (every trigger of this workflow is a maintainer's), else on
-  # GitHub's.
+  # Signing is opt-in on main and required on a release tag push.
+  # Public releases and manual rehearsals use a fresh GitHub-hosted Mac.
+  # MACOS_RUNNER may select the project's own Mac for branch-push builds.
   macos:
-    name: macOS app (universal dmg)
-    runs-on: ${{ vars.MACOS_RUNNER == 'self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'macos-latest' }}
+    name: macOS app (universal)
+    env:
+      SIGN_MAC: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'workflow_dispatch' && inputs.platform == 'macos' && github.ref == 'refs/heads/main') }}
+    runs-on: ${{ github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/') && vars.MACOS_RUNNER == 'self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'macos-latest' }}
     timeout-minutes: 120
     permissions:
       contents: read
@@ -225,44 +230,72 @@ jobs:
           node-version: 22
           package-manager-cache: false
       - run: npm ci
-      # The certificate goes into a keychain of its own, which only this job
-      # uses and which is deleted at the end: the runner's own keychains and
-      # their search list are left alone.
+      - name: Mac publication gate tests
+        run: python3 -m unittest discover -s scripts/tests -p test_mac_release.py -v
+      - name: Check the signing rehearsal ref
+        if: github.event_name == 'workflow_dispatch' && inputs.platform == 'macos' && env.SIGN_MAC != 'true'
+        run: |
+          echo "::error::Select main for a signed Mac rehearsal."
+          exit 1
+      # Finish the Tauri build and its dependency scripts before importing
+      # the signing key. This intermediate bundle is never uploaded.
+      - name: Build universal app
+        working-directory: apps/host
+        run: |
+          source ../../scripts/remap-paths.sh
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          npx --yes "$TAURI_CLI" build --bundles app --target universal-apple-darwin -- --locked
+      - name: No build-machine paths in the binary
+        run: scripts/ci/check-build-paths.sh target/universal-apple-darwin/release/mycel-host
       - name: Signing certificate
+        if: env.SIGN_MAC == 'true'
         id: certificate
         env:
           CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
         run: |
-          if [ -z "$CERTIFICATE" ]; then
-            echo "::notice::No APPLE_CERTIFICATE secret: this build is unsigned."
-            exit 0
-          fi
+          set -euo pipefail
+          umask 077
+          : "${CERTIFICATE:?Missing APPLE_CERTIFICATE}" "${CERTIFICATE_PASSWORD:?Missing APPLE_CERTIFICATE_PASSWORD}"
           keychain="$RUNNER_TEMP/mycel-signing.keychain-db"
           password="$(openssl rand -hex 24)"
           # Publish the cleanup path before any keychain setup can fail.
           echo "keychain=$keychain" >> "$GITHUB_OUTPUT"
+          echo "::add-mask::$password"
+          security list-keychains -d user > "$RUNNER_TEMP/mycel-signing-keychains.txt.tmp"
+          mv "$RUNNER_TEMP/mycel-signing-keychains.txt.tmp" "$RUNNER_TEMP/mycel-signing-keychains.txt"
           security create-keychain -p "$password" "$keychain"
           security set-keychain-settings -lut 7200 "$keychain"
           security unlock-keychain -p "$password" "$keychain"
+          python3 - "$keychain" "$RUNNER_TEMP/mycel-signing-keychains.txt" <<'PYTHON'
+          import shlex, subprocess, sys
+          with open(sys.argv[2]) as saved:
+              original = shlex.split(saved.read())
+          subprocess.run(["security", "list-keychains", "-d", "user", "-s", sys.argv[1], *original], check=True)
+          PYTHON
           printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
           security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
           rm -f "$RUNNER_TEMP/certificate.p12"
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
-          identity="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)"
-          if [ -z "$identity" ]; then
-            echo "::error::APPLE_CERTIFICATE holds no Developer ID Application certificate with its private key"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          identity="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: [^"]* (G2RU5ZQR8P)\)".*/\1/p')"
+          if [[ -z "$identity" || "$identity" == *$'\n'* ]]; then
+            echo "::error::Expected one Mycel Developer ID Application identity with a private key"
             exit 1
           fi
+          # Check actual key access before submitting anything to Apple.
+          cp /usr/bin/true "$RUNNER_TEMP/mycel-signing-probe"
+          codesign --force --timestamp --options runtime --sign "$identity" --keychain "$keychain" "$RUNNER_TEMP/mycel-signing-probe"
+          codesign --verify --strict '-R=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$RUNNER_TEMP/mycel-signing-probe"
+          rm -f "$RUNNER_TEMP/mycel-signing-probe"
           {
             echo "MYCEL_SIGN_IDENTITY=$identity"
             echo "MYCEL_SIGN_KEYCHAIN=$keychain"
           } >> "$GITHUB_ENV"
       # Either an App Store Connect API key (APPLE_API_KEY_P8, APPLE_API_KEY_ID,
       # APPLE_API_ISSUER) or an Apple ID (APPLE_ID, APPLE_APP_PASSWORD,
-      # APPLE_TEAM_ID). Neither: signed but not notarised.
-      - name: Notarisation credentials
-        if: steps.certificate.outputs.keychain != ''
+      # APPLE_TEAM_ID). Missing credentials block publication.
+      - name: Sign and notarize the verified build
+        if: env.SIGN_MAC == 'true'
         env:
           API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
           API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
@@ -271,39 +304,48 @@ jobs:
           APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
+          set -euo pipefail
+          umask 077
           if [ -n "$API_KEY_P8" ]; then
-            printf '%s' "$API_KEY_P8" > "$RUNNER_TEMP/notary.p8"
-            {
-              echo "MYCEL_NOTARY_KEY=$RUNNER_TEMP/notary.p8"
-              echo "MYCEL_NOTARY_KEY_ID=$API_KEY_ID"
-              echo "MYCEL_NOTARY_ISSUER=$API_ISSUER"
-            } >> "$GITHUB_ENV"
-          elif [ -n "$APPLE_ID" ]; then
-            {
-              echo "MYCEL_NOTARY_APPLE_ID=$APPLE_ID"
-              echo "MYCEL_NOTARY_PASSWORD=$APP_PASSWORD"
-              echo "MYCEL_NOTARY_TEAM_ID=$TEAM_ID"
-            } >> "$GITHUB_ENV"
+            export MYCEL_NOTARY_KEY="$RUNNER_TEMP/notary.p8"
+            export MYCEL_NOTARY_KEY_ID="${API_KEY_ID:?Missing APPLE_API_KEY_ID}"
+            export MYCEL_NOTARY_ISSUER="${API_ISSUER:?Missing APPLE_API_ISSUER}"
+            printf '%s' "$API_KEY_P8" > "$MYCEL_NOTARY_KEY"
           else
-            echo "::warning::No notarisation credentials: the app is signed but macOS will still warn about it."
+            export MYCEL_NOTARY_APPLE_ID="${APPLE_ID:?Missing APPLE_ID}"
+            export MYCEL_NOTARY_PASSWORD="${APP_PASSWORD:?Missing APPLE_APP_PASSWORD}"
+            export MYCEL_NOTARY_TEAM_ID="${TEAM_ID:?Missing APPLE_TEAM_ID}"
           fi
-      - name: Build
-        run: scripts/package-mac.sh --universal
-      - name: No build-machine paths in the binary
-        run: scripts/ci/check-build-paths.sh target/universal-apple-darwin/release/mycel-host
+          unset API_KEY_P8 API_KEY_ID API_ISSUER APPLE_ID APP_PASSWORD TEAM_ID
+          scripts/package-mac.sh --package-universal
       - name: Remove the signing keychain and key
-        if: always()
+        if: always() && env.SIGN_MAC == 'true'
         env:
           KEYCHAIN: ${{ steps.certificate.outputs.keychain }}
         run: |
-          [ -z "$KEYCHAIN" ] || security delete-keychain "$KEYCHAIN" || true
-          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/certificate.p12"
+          set -euo pipefail
+          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/mycel-signing-probe"
+          status=0
+          if [ -f "$RUNNER_TEMP/mycel-signing-keychains.txt" ]; then
+            python3 - "$RUNNER_TEMP/mycel-signing-keychains.txt" <<'PYTHON' || status=1
+          import shlex, subprocess, sys
+          with open(sys.argv[1]) as saved:
+              original = shlex.split(saved.read())
+          subprocess.run(["security", "list-keychains", "-d", "user", "-s", *original], check=True)
+          PYTHON
+          fi
+          if [ -n "$KEYCHAIN" ] && [ -f "$KEYCHAIN" ]; then
+            security delete-keychain "$KEYCHAIN" || status=1
+          fi
+          rm -f "$RUNNER_TEMP/mycel-signing-keychains.txt" "$RUNNER_TEMP/mycel-signing-keychains.txt.tmp"
+          exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.SIGN_MAC == 'true'
         with:
           name: mycel-macos
           path: |
-            dist-release/Mycel_*_universal.dmg
-            dist-release/Mycel_*_universal.app.zip
+            dist-release/Mycel_*_universal_notarized.dmg
+            dist-release/Mycel_*_universal_notarized.app.zip
           if-no-files-found: error
 
   # Tags only. Runs no project code: it takes the installers the jobs above
@@ -311,7 +353,7 @@ jobs:
   # only job with write access.
   release:
     name: Publish the release
-    if: startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: [linux, windows, macos]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -327,7 +369,30 @@ jobs:
       - name: Collect the installers and checksum them
         run: |
           mkdir dist
-          find "$RUNNER_TEMP/artifacts" -type f -exec mv -t dist -- {} +
+          # Accept the Mac pair only from the signing job. An old DMG,
+          # an unexpected file, or an incomplete installer set fails closed.
+          python3 - "$RUNNER_TEMP/artifacts" <<'PYTHON'
+          from pathlib import Path
+          import shutil, sys
+          root = Path(sys.argv[1])
+          expected = {
+              "mycel-macos": ["Mycel_*_universal_notarized.dmg", "Mycel_*_universal_notarized.app.zip"],
+              "mycel-linux": ["*.deb", "*.rpm", "*.AppImage"],
+              "mycel-windows": ["*.exe", "*.msi"],
+          }
+          for job, patterns in expected.items():
+              files = [p for p in (root / job).rglob("*") if p.is_file()]
+              if len(files) != len(patterns):
+                  raise SystemExit(f"Unexpected installer count for {job}")
+              for pattern in patterns:
+                  matches = [f for f in files if f.match(pattern)]
+                  if len(matches) != 1 or not matches[0].stat().st_size or matches[0].is_symlink():
+                      raise SystemExit(f"Expected one nonempty {job}/{pattern}")
+                  shutil.move(matches[0], "dist")
+          dmg = next(Path("dist").glob("*.dmg"))
+          if not dmg.with_suffix(".app.zip").is_file():
+              raise SystemExit("Mac archive and disk image versions differ")
+          PYTHON
           cd dist
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
@@ -340,7 +405,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          notes="Builds of $TAG. Check a download against SHA256SUMS, and its provenance with: gh attestation verify <file> --repo $GH_REPO"
+          notes="Builds of $TAG. The universal Mac app and DMG are Developer ID signed and notarized by Apple. Check a download against SHA256SUMS, and its provenance with: gh attestation verify <file> --repo $GH_REPO"
           if gh release view "$TAG" >/dev/null 2>&1; then
             # A release made by hand before this run: add the files to it.
             gh release upload "$TAG" --clobber dist/*

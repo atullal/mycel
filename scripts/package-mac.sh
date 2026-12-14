@@ -4,14 +4,14 @@
 #   scripts/package-mac.sh              # this Mac's architecture (arm64 or x86_64)
 #   scripts/package-mac.sh --universal  # one app that runs on Apple silicon AND Intel Macs
 #
-# By default the app is unsigned (docs/USER_GUIDE.md says how to open it on
-# another Mac). To sign it with a Developer ID and have Apple notarise it, so
-# that it opens anywhere without a warning, set:
+# Public packages require a Developer ID signature and Apple notarization.
+# Missing credentials stop the build. For local development use cargo tauri dev.
+# Set:
 #
 #   MYCEL_SIGN_IDENTITY    "Developer ID Application: Name (TEAMID)"
 #   MYCEL_SIGN_KEYCHAIN    the keychain file that holds it (default: your own)
 #
-# and, to notarise as well, one of:
+# and one of:
 #
 #   MYCEL_NOTARY_PROFILE   a profile saved with `xcrun notarytool store-credentials`
 #   MYCEL_NOTARY_KEY       an App Store Connect API key (path to the .p8), with
@@ -19,26 +19,19 @@
 #   MYCEL_NOTARY_APPLE_ID  an Apple ID, with MYCEL_NOTARY_PASSWORD (an
 #                          app-specific password) and MYCEL_NOTARY_TEAM_ID
 #
-# TAURI_CLI, if set, is the npm package to run with npx instead of `cargo tauri`
-# (the Apps workflow pins one).
+# TAURI_CLI selects an npm package to run with npx instead of `cargo tauri`.
+# CI uses --package-universal to sign the app built earlier in that job.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+[ "$#" -le 1 ] || { echo "Expected at most one option" >&2; exit 2; }
 TARGET=""
 case "${1:-}" in
   "") ;;
-  --universal) TARGET="universal-apple-darwin" ;;
-  -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+  --universal|--package-universal) TARGET="universal-apple-darwin" ;;
+  -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
   *) echo "unknown option: $1 (use --universal or nothing)" >&2; exit 2 ;;
 esac
-
-command -v cargo >/dev/null || { echo "cargo not found: install Rust from https://rustup.rs" >&2; exit 1; }
-if [ -n "${TAURI_CLI:-}" ]; then
-  tauri() { npx --yes "$TAURI_CLI" "$@"; }
-else
-  cargo tauri --version >/dev/null 2>&1 || { echo "cargo-tauri not found: cargo install tauri-cli --version '^2' --locked" >&2; exit 1; }
-  tauri() { cargo tauri "$@"; }
-fi
 
 # Signing and notarisation (see the top of this file).
 IDENTITY="${MYCEL_SIGN_IDENTITY:-}"
@@ -52,9 +45,22 @@ elif [ -n "${MYCEL_NOTARY_KEY:-}" ]; then
 elif [ -n "${MYCEL_NOTARY_APPLE_ID:-}" ]; then
   notary=(--apple-id "$MYCEL_NOTARY_APPLE_ID" --password "${MYCEL_NOTARY_PASSWORD:?set MYCEL_NOTARY_PASSWORD}" --team-id "${MYCEL_NOTARY_TEAM_ID:?set MYCEL_NOTARY_TEAM_ID}")
 fi
-if [ ${#notary[@]} -gt 0 ] && [ -z "$IDENTITY" ]; then
-  echo "notarisation needs a signed app: set MYCEL_SIGN_IDENTITY" >&2; exit 2
+case "$IDENTITY" in
+  "Developer ID Application: "*) ;;
+  *) echo "Public Mac packages require MYCEL_SIGN_IDENTITY (Developer ID Application). See docs/PLATFORMS.md." >&2; exit 2 ;;
+esac
+if [ ${#notary[@]} -eq 0 ]; then
+  echo "Public Mac packages require notarization credentials. See docs/PLATFORMS.md." >&2; exit 2
 fi
+export MYCEL_SIGN_IDENTITY
+# Keep Apple credentials out of npm, Cargo and their child processes.
+unset MYCEL_NOTARY_PROFILE MYCEL_NOTARY_KEY MYCEL_NOTARY_KEY_ID MYCEL_NOTARY_ISSUER
+unset MYCEL_NOTARY_APPLE_ID MYCEL_NOTARY_PASSWORD MYCEL_NOTARY_TEAM_ID
+# Fail before compiling or touching distribution files if credentials are absent.
+identities=(security find-identity -v -p codesigning)
+[ -z "${MYCEL_SIGN_KEYCHAIN:-}" ] || identities+=("$MYCEL_SIGN_KEYCHAIN")
+"${identities[@]}" | grep -F -- "\"$IDENTITY\"" >/dev/null
+xcrun notarytool history "${notary[@]}" >/dev/null
 
 # Have Apple notarise a .zip or .dmg; fails unless it is accepted.
 notarise() {
@@ -70,74 +76,86 @@ notarise() {
 }
 
 cd "$ROOT"
-# Frontend deps (the frontend itself is built by tauri.conf.json's beforeBuildCommand).
-[ -d node_modules ] || npm ci  # exactly package-lock.json
-# Keep this machine's paths (home directory, Cargo registry, toolchain) out of
-# the binaries.
-source "$ROOT/scripts/remap-paths.sh"
-
-cd "$ROOT/apps/host"
+# Use the same Cargo output directory for the build and for packaging.
+export CARGO_TARGET_DIR="$ROOT/target"
 if [ -n "$TARGET" ]; then
-  rustup target add aarch64-apple-darwin x86_64-apple-darwin
-  tauri build --bundles app --target "$TARGET"
-  BUNDLE="$ROOT/target/$TARGET/release/bundle"
+  BUNDLE="$CARGO_TARGET_DIR/$TARGET/release/bundle"
   LABEL="universal"
 else
-  tauri build --bundles app
-  BUNDLE="$ROOT/target/release/bundle"
-  case "$(uname -m)" in arm64) LABEL="aarch64" ;; x86_64) LABEL="x64" ;; *) LABEL="$(uname -m)" ;; esac
+  BUNDLE="$CARGO_TARGET_DIR/release/bundle"
+  case "$(uname -m)" in arm64) LABEL="aarch64" ;; x86_64) LABEL="x64" ;; *) echo "Unknown Mac architecture" >&2; exit 2 ;; esac
 fi
-
-VERSION="$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$ROOT/apps/host/src-tauri/tauri.conf.json" | head -1)"
-
-# The build signs the app ad hoc. With an identity: sign it again with the
-# hardened runtime and the entitlements the microphone and camera need, have
-# Apple notarise it, and staple the ticket to it so that it also opens on a
-# Mac that is offline.
-if [ -n "$IDENTITY" ]; then
-  "${sign[@]}" --options runtime --entitlements "$ROOT/apps/host/src-tauri/Entitlements.plist" "$BUNDLE/macos/Mycel.app"
-  codesign --verify --strict --verbose=2 "$BUNDLE/macos/Mycel.app"
-  if [ ${#notary[@]} -gt 0 ]; then
-    SUBMIT="$(mktemp -d)"
-    ditto -c -k --keepParent "$BUNDLE/macos/Mycel.app" "$SUBMIT/Mycel.zip"
-    notarise "$SUBMIT/Mycel.zip"
-    rm -rf "$SUBMIT"
-    xcrun stapler staple "$BUNDLE/macos/Mycel.app"
+if [ "${1:-}" != --package-universal ]; then
+  command -v cargo >/dev/null || { echo "cargo not found: install Rust from https://rustup.rs" >&2; exit 1; }
+  if [ -n "${TAURI_CLI:-}" ]; then
+    tauri() { npx --yes "$TAURI_CLI" "$@"; }
+  else
+    cargo tauri --version >/dev/null 2>&1 || { echo "cargo-tauri not found: cargo install tauri-cli --version '^2' --locked" >&2; exit 1; }
+    tauri() { cargo tauri "$@"; }
+  fi
+  [ -d node_modules ] || npm ci
+  # shellcheck source=scripts/remap-paths.sh
+  source "$ROOT/scripts/remap-paths.sh"
+  cd "$ROOT/apps/host"
+  if [ -n "$TARGET" ]; then
+    rustup target add aarch64-apple-darwin x86_64-apple-darwin
+    tauri build --bundles app --target "$TARGET" -- --locked
+  else
+    tauri build --bundles app -- --locked
   fi
 fi
 
+CONFIG="$ROOT/apps/host/src-tauri/tauri.conf.json"
+VERSION="$(/usr/bin/plutil -extract version raw -o - "$CONFIG")"
+[[ "$VERSION" =~ ^[0-9][0-9A-Za-z._+-]*$ ]] || { echo "Invalid release version" >&2; exit 1; }
+INFO="$BUNDLE/macos/Mycel.app/Contents/Info.plist"
+[[ "$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$INFO")" == dev.mycel.host ]] || exit 1
+[[ "$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "$INFO")" == "$VERSION" ]] || exit 1
+if [ "$LABEL" = universal ]; then
+  executable="$(/usr/bin/plutil -extract CFBundleExecutable raw -o - "$INFO")"
+  [[ -n "$executable" && "$executable" != */* ]] || exit 1
+  archs="$(lipo -archs "$BUNDLE/macos/Mycel.app/Contents/MacOS/$executable")"
+  if [[ " $archs " != *" arm64 "* || " $archs " != *" x86_64 "* ]]; then
+    echo "Expected both arm64 and x86_64 in the universal app" >&2
+    exit 1
+  fi
+fi
+
+# Work privately until every final container has passed verification. A failed
+# submission must never leave a new file under a public release filename.
 OUT="$ROOT/dist-release"
+mkdir -p "$OUT"
+STAGE="$(mktemp -d "$OUT/.mac-release.XXXXXX")"
+trap 'rm -rf "$STAGE"' EXIT
+mkdir "$STAGE/image" "$STAGE/packages"
+APP="$STAGE/image/Mycel.app"
+ditto "$BUNDLE/macos/Mycel.app" "$APP"
+ln -s /Applications "$STAGE/image/Applications"
+"${sign[@]}" --options runtime --entitlements "$ROOT/apps/host/src-tauri/Entitlements.plist" "$APP"
+ditto -c -k --keepParent "$APP" "$STAGE/Mycel.zip"
+notarise "$STAGE/Mycel.zip"
+xcrun stapler staple "$APP"
+"$ROOT/scripts/verify-mac.sh" "$APP"
+
+# ZIPs cannot carry a stapled ticket; recreate the archive after stapling the
+# app, then check the extracted copy, exactly as a recipient will see it.
+ZIP="$STAGE/packages/Mycel_${VERSION}_${LABEL}_notarized.app.zip"
+ditto -c -k --keepParent "$APP" "$ZIP"
+mkdir "$STAGE/extracted"
+ditto -x -k "$ZIP" "$STAGE/extracted"
+"$ROOT/scripts/verify-mac.sh" "$STAGE/extracted/Mycel.app"
+
+# Headless drag-to-Applications image, signed and notarized as a container too.
+DMG="$STAGE/packages/Mycel_${VERSION}_${LABEL}_notarized.dmg"
+hdiutil create -quiet -volname "Mycel" -srcfolder "$STAGE/image" -fs HFS+ -format UDZO -ov "$DMG"
+"${sign[@]}" "$DMG"
+notarise "$DMG"
+xcrun stapler staple "$DMG"
+"$ROOT/scripts/verify-mac.sh" "$DMG"
+
+# Expose the verified pair only after checking the mounted copy.
 mkdir -p "$OUT/$LABEL"
 rm -rf "$OUT/$LABEL/Mycel.app"
-ditto "$BUNDLE/macos/Mycel.app" "$OUT/$LABEL/Mycel.app"
-# A zip of the .app is the easiest thing to AirDrop / copy on a USB stick.
-rm -f "$OUT/Mycel_${VERSION}_${LABEL}.app.zip"
-ditto -c -k --keepParent "$BUNDLE/macos/Mycel.app" "$OUT/Mycel_${VERSION}_${LABEL}.app.zip"
-# Plain drag-to-Applications disk image. (Tauri's own dmg bundler drives Finder
-# with AppleScript, which fails without Automation permission / in headless shells.)
-STAGE="$(mktemp -d)"
-trap 'rm -rf "$STAGE"' EXIT
-ditto "$BUNDLE/macos/Mycel.app" "$STAGE/Mycel.app"
-ln -s /Applications "$STAGE/Applications"
-DMG="$OUT/Mycel_${VERSION}_${LABEL}.dmg"
-rm -f "$DMG"
-hdiutil create -quiet -volname "Mycel" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG"
-# The disk image is what people download: sign and notarise it too.
-if [ -n "$IDENTITY" ]; then
-  "${sign[@]}" "$DMG"
-  if [ ${#notary[@]} -gt 0 ]; then
-    notarise "$DMG"
-    xcrun stapler staple "$DMG"
-    # What Gatekeeper will say on someone else's Mac.
-    spctl --assess --type execute --verbose=2 "$OUT/$LABEL/Mycel.app"
-    spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
-  fi
-fi
-
-echo
-if [ -z "$IDENTITY" ]; then SIGNED="unsigned"
-elif [ ${#notary[@]} -gt 0 ]; then SIGNED="signed and notarised"
-else SIGNED="signed, not notarised"; fi
-echo "Built Mycel $VERSION ($LABEL, $SIGNED):"
-ls -lh "$OUT" "$OUT/$LABEL"
-lipo -archs "$OUT/$LABEL/Mycel.app/Contents/MacOS/"* 2>/dev/null || true
+ditto "$APP" "$OUT/$LABEL/Mycel.app"
+mv -f "$ZIP" "$DMG" "$OUT/"
+echo "Built signed and notarized Mycel $VERSION ($LABEL) in $OUT"
