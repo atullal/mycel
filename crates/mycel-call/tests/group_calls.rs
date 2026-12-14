@@ -248,6 +248,50 @@ async fn group_call_rings_everyone_late_join_and_leaves() {
     }
 }
 
+// A missing audio frame spreads energy across frequencies. Comparing just
+// 990 Hz to a distant bin can report Carol even when her source is silent.
+// Look for a narrow peak relative to the two sides of the same band. Check
+// overlapping 100 ms windows so a brief leak cannot hide in a long average.
+fn has_carol_tone(samples: &[f32]) -> bool {
+    const WINDOW: usize = 4_800;
+    samples.windows(WINDOW).step_by(WINDOW / 4).any(|w| {
+        let power = |hz| goertzel(w, hz, 48_000);
+        let tone = power(CAROL);
+        if tone <= 30.0 * 1e-9 {
+            return false;
+        }
+        // Each 100 ms window has 10 Hz bins. Average the eight adjacent
+        // bins on each side so one unusually quiet bin cannot skew the ratio.
+        let floor = (1..=8)
+            .map(|k| {
+                let d = k as f32 * 10.0;
+                power(CAROL - d) + power(CAROL + d)
+            })
+            .sum::<f32>()
+            / 16.0;
+        tone > 30.0 * floor
+    })
+}
+
+#[test]
+fn distinguish_a_short_quiet_tone_from_a_playout_gap() {
+    let wave = |i: usize, hz: f32| (std::f32::consts::TAU * hz * i as f32 / 48_000.0).sin();
+    for voice in [440.0, 660.0] {
+        let mut samples: Vec<_> = (0..72_000).map(|i| 0.5 * wave(i, voice)).collect();
+        samples[30_001..34_567].fill(0.0);
+        assert!(!has_carol_tone(&samples));
+        // A voice at 1% of the other speaker's amplitude for just 100 ms,
+        // aligned to a window or starting between two windows.
+        for start in [40_800, 41_400, 42_000] {
+            let mut mixed = samples.clone();
+            for (i, x) in mixed[start..start + 4_800].iter_mut().enumerate() {
+                *x += 0.005 * wave(i, CAROL);
+            }
+            assert!(has_carol_tone(&mixed));
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn outsiders_and_removed_members_are_refused() {
     let _cpu = cpu_shared().await;
@@ -310,12 +354,21 @@ async fn outsiders_and_removed_members_are_refused() {
     }
     let a = talking_to(&alice, &id, 1).expect("alice still talking to bob only");
     assert!(a.participants.iter().all(|p| p.id != carol.hex() || p.state != ParticipantState::Joined));
-    // Both bounds: no louder than the noise floor allows (`hears`), and far
-    // below the other voice.
+    // Check the full mix and the short windows independently.
     assert_hears(&alice, "alice", &[660.0], &[CAROL]);
     assert_hears(&bob, "bob", &[440.0], &[CAROL]);
     for (d, name) in [(&alice, "alice"), (&bob, "bob")] {
-        assert!(!hears(d, CAROL), "{name} hears carol (snr {:.1})", snr(d, 1.5, CAROL));
+        for event in d.events.lock().iter() {
+            let (mycel_call::CallEvent::Incoming(info) | mycel_call::CallEvent::Updated(info)) = event;
+            for p in info.participants.iter().filter(|p| p.id == carol.hex()) {
+                assert_ne!(p.state, ParticipantState::Joined, "{name} reported Carol joined");
+                assert_eq!(p.level, 0.0, "{name} reported audio from Carol");
+            }
+        }
+        let recording = d.audio.recording();
+        let recording = recording.lock();
+        assert!(recording.samples.len() >= 72_000, "{name} has less than 1.5 s of audio");
+        assert!(!has_carol_tone(&recording.samples), "{name} hears Carol");
     }
     alice.calls.end(&id).unwrap();
 }
