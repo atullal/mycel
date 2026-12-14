@@ -1,0 +1,17 @@
+name: Request a private contact
+description: Ask a maintainer how to get in touch privately. This request is public.
+title: "Private contact requested"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is a public request for contact instructions. Do not add names, addresses,
+        incident details, screenshots, contact codes or other private information.
+        For a software vulnerability, use [private vulnerability reporting](https://github.com/atullal/mycel/security/advisories/new) instead.
+  - type: checkboxes
+    id: contact
+    attributes:
+      label: Contact request
+      options:
+        - label: Please tell me how to contact a maintainer privately.
+          required: true

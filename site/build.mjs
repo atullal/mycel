@@ -70,6 +70,16 @@ if (analyticsToken && !/^[0-9a-f]{32}$/.test(analyticsToken)) throw new Error('I
 const analyticsScript = 'https://static.cloudflareinsights.com/beacon.min.js';
 const analyticsEndpoint = 'https://cloudflareinsights.com/cdn-cgi/rum';
 const socialImagePath = 'assets/screens/mac-group-light.png';
+const appleInstall = process.env.MYCEL_IOS_INSTALL_URL || '';
+if (appleInstall) {
+  const url = new URL(appleInstall);
+  const testFlight = url.hostname === 'testflight.apple.com' && /^\/join\/[A-Za-z0-9]+\/?$/.test(url.pathname);
+  const appStore = url.hostname === 'apps.apple.com' && /\/app\/(?:[^/]+\/)?id[0-9]+\/?$/.test(url.pathname);
+  if (url.protocol !== 'https:' || url.port || url.username || url.password || !(testFlight || appStore)) {
+    throw new Error('Invalid iOS install URL');
+  }
+}
+const iosAction = appleInstall.startsWith('https://testflight.apple.com/') ? 'Join the iOS beta' : 'View on the App Store';
 const socialImage = new URL(socialImagePath, siteUrl).href;
 const siteDescription = 'Mycel is an open-source, end-to-end encrypted messenger. Chat over local Wi-Fi, Bluetooth on supported Apple devices, or the internet without a phone number.';
 const siteIdentity = { '@type': 'WebSite', '@id': siteUrl + '#website', name: 'Mycel', url: siteUrl };
@@ -171,7 +181,7 @@ const dateOf = (release) =>
 
 // The platform list works before detection and when the browser's OS is unknown.
 function heroDownload(builds, version) {
-  if (!builds.length) {
+  if (!builds.length && !appleInstall) {
     return `<div class="actions">
       <a class="button" href="#download">Check app availability</a>
       <a class="all-platforms" href="${sourceFile}/apps/README.md">Build from source</a>
@@ -186,7 +196,7 @@ function heroDownload(builds, version) {
     .join('\n      ');
   return `<div class="actions">
       <a class="button" data-system="choose" href="#download">Choose a download</a>
-      <a class="button" data-system="ios" href="${sourceFile}/apps/README.md" hidden>iPhone and iPad setup</a>
+      <a class="button" data-system="ios" href="${appleInstall ? esc(appleInstall) : sourceFile + '/apps/README.md'}" hidden>${appleInstall ? iosAction : 'iPhone and iPad setup'}</a>
       ${buttons}
       <a class="all-platforms" href="#download">All platforms</a>
     </div>
@@ -194,15 +204,15 @@ function heroDownload(builds, version) {
 }
 
 const iosRow = () => `<li class="build" data-system="ios">
-      <div class="build-os"><h3>iPhone and iPad</h3><p>Build it with your own Apple developer account</p></div>
-      <a class="text-link" href="${sourceFile}/apps/README.md">Platform notes</a>
+      <div class="build-os"><h3>iPhone and iPad</h3><p>${appleInstall ? 'iOS or iPadOS 17 or later' : 'Build it with your own Apple developer account'}</p></div>
+      <a class="text-link" href="${appleInstall ? esc(appleInstall) : sourceFile + '/apps/README.md'}">${appleInstall ? iosAction : 'Platform notes'}</a>
     </li>`;
 
 function downloads(release, builds, version, isNative) {
   if (!builds.length) {
     return `<div class="split-intro">
     <h2 id="download-title" class="h-display">App availability</h2>
-    <p>The native apps shown here can be built from source. Earlier experimental builds are listed on GitHub.</p>
+    <p>${appleInstall ? 'Install on iPhone or iPad below. ' : ''}The native apps shown here can be built from source. Earlier experimental builds are listed on GitHub.</p>
     <p class="intro-links"><a class="text-link" href="${repoUrl}/releases">Releases</a><a class="text-link" href="${sourceFile}/apps/README.md">Build from source</a></p>
   </div>
   <div class="builds"><ul class="build-list">
@@ -337,6 +347,9 @@ function footer({ root, scripts = [] }) {
     featuresSource ? [`${root}features/`, 'Features'] : [`${root}#features`, 'Features'],
     [`${root}#download`, downloadLabel],
     [`${root}#status`, 'Status'],
+    [`${root}support/`, 'Support'],
+    [`${root}app-privacy/`, 'App privacy'],
+    [`${root}terms/`, 'Terms of use'],
   ].filter(Boolean);
   const column = (title, items) =>
     `<div><h2>${title}</h2><ul>${items.map(([href, label]) => `<li><a href="${href}">${label}</a></li>`).join('')}</ul></div>`;
@@ -700,6 +713,34 @@ await writePage('privacy/index.html', fillPage(await readFile(join(here, 'privac
     : '',
 }));
 
+// The public tracker is for reproducible bugs only. Only enable addresses
+// after the project has verified routing and arranged private triage.
+function contactLink(address, subject) {
+  if (!address) return `<a href="${repoUrl}/issues/new?template=private_contact.yml">Request a private contact on GitHub</a> using the public contact request form. Leave out all personal information and incident details`;
+  if (!/^[a-z0-9][a-z0-9._+-]*@mycel-chat\.com$/i.test(address)) throw new Error('Invalid Mycel contact address');
+  return `<a href="mailto:${address}?subject=${encodeURIComponent(subject)}">${address}</a>`;
+}
+for (const [slug, title, description] of [
+  ['app-privacy', 'App privacy', 'What stays on your device, what peers and services can see, and how to control your data.'],
+  ['terms', 'Terms of use', 'Rules for using the Mycel beta and disclosing abuse.'],
+  ['support', 'Help and safety', 'Get help with an invitation, delivery or recovery. Find out how to block a sender or report a concern.'],
+]) {
+  const content = await readFile(join(here, slug, 'index.html'), 'utf8');
+  await writePage(`${slug}/index.html`, fillPage(`${head({root: '../', path: `/${slug}/`, title: `${title} · Mycel`, description})}
+<div class="opening on-black">
+  ${nav({root: '../', current: slug})}
+  <div class="paper-head index wrap"><h1>${title}</h1><p class="paper-lede">${description}</p></div>
+</div>
+<main id="main" class="papers-index section wrap"><article class="prose">
+${content}
+</article></main>
+${footer({root: '../'})}`, {
+    REPO_URL: repoUrl,
+    PRIVACY_CONTACT: contactLink(process.env.MYCEL_PRIVACY_EMAIL, 'Mycel privacy request'),
+    SAFETY_CONTACT: contactLink(process.env.MYCEL_SAFETY_EMAIL, 'Mycel safety report'),
+  }));
+}
+
 const sitemap = indexablePages.map(({ url, updated }) =>
   `  <url><loc>${esc(url)}</loc>${updated ? `<lastmod>${esc(updated)}</lastmod>` : ''}</url>`);
 await writeFile(join(out, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${sitemap.join('\n')}\n</urlset>\n`);
@@ -715,13 +756,7 @@ const inviteDir = join(out, 'invite');
 await mkdir(inviteDir, {recursive: true});
 const verifiedDownloads = nativeRelease ? builds.map(build =>
   `<p><a href="${esc(build.files[0].url)}">Install for ${esc(build.name)}</a></p>`) : [];
-const appleInstall = process.env.MYCEL_IOS_INSTALL_URL;
-if (appleInstall) {
-  const url = new URL(appleInstall);
-  if (url.protocol !== 'https:' || !['testflight.apple.com','apps.apple.com'].includes(url.hostname) ||
-      url.username || url.password) throw new Error('Invalid iOS install URL');
-  verifiedDownloads.unshift(`<p><a href="${esc(url.href)}">Install on iPhone or iPad</a></p>`);
-}
+if (appleInstall) verifiedDownloads.unshift(`<p><a href="${esc(appleInstall)}">Install on iPhone or iPad</a></p>`);
 const invitePage = await readFile(join(here,'invite','index.html'), 'utf8');
 const fallback = verifiedDownloads.length ? verifiedDownloads.join('\n') :
   `<p>This release has no native installer. Keep this invitation and ask the person who sent it how to join the Mycel test.</p>`;
@@ -737,20 +772,23 @@ await writeFile(join(out, '_headers'), fillPage(headers, {
 // Android and Apple validate at the origin root, which is the site's own domain (mycel-chat.com).
 const associations = join(out, '.well-known');
 await mkdir(associations, {recursive: true});
-const fingerprint = process.env.MYCEL_ANDROID_CERT_SHA256 || '';
-if (fingerprint) {
+// Direct APK signer from native-beta-2026-12-12.2. Keep it when adding
+// Play's app signing certificate. A Play upload key must never be listed.
+const directSigner = 'F9:0F:CD:0E:68:D0:57:11:ED:70:F7:0F:AD:37:BD:B0:27:F3:78:E9:2C:60:8B:5D:F8:D6:39:70:CF:63:1C:48';
+const additional = process.env.MYCEL_ANDROID_CERT_SHA256 || '';
+const signers = new Set([directSigner]);
+for (const fingerprint of additional ? additional.split(',').map(value => value.trim()) : []) {
   if (!/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/i.test(fingerprint)) throw new Error('Invalid Android release signing fingerprint');
-  await writeFile(join(associations, 'assetlinks.json'), JSON.stringify([{
+  signers.add(fingerprint.toUpperCase());
+}
+await writeFile(join(associations, 'assetlinks.json'), JSON.stringify([{
     relation:['delegate_permission/common.handle_all_urls'],target:{namespace:'android_app',
-    package_name:'com.atullal.mycel.nativeapp',sha256_cert_fingerprints:[fingerprint.toUpperCase()]}
+    package_name:'com.atullal.mycel.nativeapp',sha256_cert_fingerprints:[...signers]}
   }]));
-}
-const appleApp = process.env.MYCEL_APPLE_APP_ID || '';
-if (appleApp) {
-  if (!/^[A-Z0-9]{10}\.com\.atullal\.mycel\.native$/.test(appleApp)) throw new Error('Invalid Apple application identifier');
-  await writeFile(join(associations, 'apple-app-site-association'), JSON.stringify({applinks:{
+const appleApp = process.env.MYCEL_APPLE_APP_ID || 'G2RU5ZQR8P.com.atullal.mycel.native';
+if (!/^[A-Z0-9]{10}\.com\.atullal\.mycel\.native$/.test(appleApp)) throw new Error('Invalid Apple application identifier');
+await writeFile(join(associations, 'apple-app-site-association'), JSON.stringify({applinks:{
     details:[{appIDs:[appleApp],components:[{'/':'/invite/'},{'/':'/invite'}]}]}}));
-}
 await cp(join(here, 'security.txt'), join(associations, 'security.txt'));
 await cp(join(here, 'assets'), join(out, 'assets'), { recursive: true });
 // The 3D mark (design/brand/mark-3d): the opening's hero loop and its poster,

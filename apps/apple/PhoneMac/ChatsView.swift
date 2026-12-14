@@ -264,7 +264,7 @@ private struct ChooseNameView: View {
             VStack(spacing: Theme.Space.m) {
                 Text("Messages that go from device to device")
                     .mycelType(Theme.Typo.display).foregroundStyle(Color.white)
-                Text("No accounts and no servers. Your chats live on your devices and travel nearby or over the internet.")
+                Text("Your chats live on your devices. Connect nearby or over the internet without an account.")
                     .mycelType(Theme.Typo.body).foregroundStyle(Theme.onBlack2)
             }
             .multilineTextAlignment(.center).frame(maxWidth: 400)

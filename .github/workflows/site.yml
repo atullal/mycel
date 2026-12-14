@@ -54,12 +54,14 @@ jobs:
             printf '[]\n' > "$RUNNER_TEMP/mycel-releases.json"
         env:
           GH_TOKEN: ${{ github.token }}
-      - run: node site/build.mjs
+      - run: node site/build.mjs && node site/check-release.mjs
         env:
           SITE_RELEASE_JSON: ${{ runner.temp }}/mycel-releases.json
           MYCEL_NATIVE_BETA_TAG: ${{ vars.MYCEL_NATIVE_BETA_TAG }}
           MYCEL_ANDROID_CERT_SHA256: ${{ vars.MYCEL_ANDROID_CERT_SHA256 }}
           MYCEL_APPLE_APP_ID: ${{ vars.MYCEL_APPLE_APP_ID }}
+          MYCEL_PRIVACY_EMAIL: ${{ vars.MYCEL_PRIVACY_EMAIL }}
+          MYCEL_SAFETY_EMAIL: ${{ vars.MYCEL_SAFETY_EMAIL }}
           MYCEL_IOS_INSTALL_URL: ${{ vars.MYCEL_IOS_INSTALL_URL }}
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         if: github.event_name != 'pull_request'

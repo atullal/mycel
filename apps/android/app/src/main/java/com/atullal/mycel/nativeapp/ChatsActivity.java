@@ -2410,6 +2410,14 @@ public final class ChatsActivity extends Activity {
         row.setContentDescription(label.getText() + ", " + value);
     }
 
+    private void openProjectPage(String path) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://" + InviteLinks.HOST + path)));
+        } catch (android.content.ActivityNotFoundException e) {
+            Toast.makeText(this, "Open mycel-chat.com" + path + " in a browser", Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void profile() {
         askText("Your name", profile.optString("name"), "Save", value ->
                 submit(() -> Core.run("set_name", Core.args("name", value)), saved -> {
@@ -2556,6 +2564,9 @@ public final class ChatsActivity extends Activity {
         // 9. About.
         LinearLayout about = MycelUi.section(this, body, "About");
         List<View> aboutRows = new ArrayList<>();
+        aboutRows.add(MycelUi.listRow(this, R.drawable.ic_shield, "App privacy", null, null, () -> openProjectPage("/app-privacy/")));
+        aboutRows.add(MycelUi.listRow(this, R.drawable.ic_file, "Terms of use", null, null, () -> openProjectPage("/terms/")));
+        aboutRows.add(MycelUi.listRow(this, R.drawable.ic_message_circle_more, "Help and report abuse", null, null, () -> openProjectPage("/support/")));
         aboutRows.add(MycelUi.listRow(this, R.drawable.ic_stethoscope, "Diagnostics", null, null, () -> SupportDiagnostics.open(this)));
         MycelUi.divide(this, about, aboutRows);
         LinearLayout footer = column();
@@ -2867,7 +2878,7 @@ public final class ChatsActivity extends Activity {
         LinearLayout.LayoutParams headAt = new LinearLayout.LayoutParams(-2, -2);
         headAt.topMargin = dp(32);
         center.addView(headline, headAt);
-        TextView line = tone("No accounts and no servers. Your chats live on your devices and travel nearby or over the internet.",
+        TextView line = tone("Your chats live on your devices. Connect nearby or over the internet without an account.",
                 MycelUi.Type.BODY, onBlack2);
         line.setGravity(Gravity.CENTER);
         line.setMaxWidth(dp(320));

@@ -35,10 +35,27 @@ Set `MYCEL_NATIVE_BETA_TAG` to the exact native prerelease to offer it.
 | `security.txt` | vulnerability reporting location and policy, served from `/.well-known/` |
 | `wrangler.jsonc` | production static assets and domain for Cloudflare Workers |
 
+## Store links and support
+
+The site emits the direct Android beta certificate and Apple project ID by default.
+For Play, add the app signing certificate in `MYCEL_ANDROID_CERT_SHA256` (colon-separated
+SHA-256, commas between certificates). Verify the identifier in the signed app before
+setting `MYCEL_APPLE_APP_ID`. Set `MYCEL_IOS_INSTALL_URL` to the official TestFlight join
+or App Store product URL. The invitation page and homepage share this destination.
+
+Set `MYCEL_SAFETY_EMAIL` and `MYCEL_PRIVACY_EMAIL` only after testing receipt and
+replies on monitored mycel-chat.com aliases. Without them the site offers a request for
+a private contact. Never post abuse reports or private data to GitHub issues.
+The app policy lives at /app-privacy/, separate from website privacy at /privacy/.
+Before promoting a store build, review all policies against that build and verify
+the private reporting and moderation workflow end to end.
+
 ## Production deployment
 
 Build from the commit being shipped and deploy the generated files with
-Wrangler. The project uses static assets and needs no Worker runtime secrets.
+Wrangler. Export the optional store and contact variables listed above in the
+build shell first. GitHub repository variables do not automatically reach a local
+Cloudflare build. The project uses static assets and needs no Worker runtime secrets.
 
 ```sh
 mycel_releases="$(mktemp)"
@@ -47,6 +64,8 @@ SITE_RELEASE_JSON="$mycel_releases" SITE_SOURCE_REF="$(git rev-parse HEAD)" \
   MYCEL_NATIVE_BETA_TAG="$(gh variable get MYCEL_NATIVE_BETA_TAG --repo atullal/mycel)" \
   MYCEL_WEB_ANALYTICS_TOKEN="$(gh variable get MYCEL_WEB_ANALYTICS_TOKEN --repo atullal/mycel)" \
   node site/build.mjs
+node site/check-release.mjs
+wrangler deploy --dry-run --config site/wrangler.jsonc
 wrangler deploy --config site/wrangler.jsonc
 ```
 

@@ -154,8 +154,13 @@ jobs:
         working-directory: apps/host
         shell: bash
         run: |
-          # Keep the runner's paths out of the binaries.
+          # Rust's remap flags do not affect __FILE__ in AWS-LC's C sources.
+          # Scope clang-cl and its macro remapping to this dependency.
           source ../../scripts/remap-paths.sh
+          command -v clang-cl
+          export AWS_LC_SYS_CC=clang-cl
+          AWS_LC_SYS_CFLAGS="/clang:-ffile-prefix-map=$(cygpath -w "${CARGO_HOME:-$HOME/.cargo}")=/cargo"
+          export AWS_LC_SYS_CFLAGS
           npx --yes "$TAURI_CLI" build --bundles nsis,msi
       - name: No build-machine paths in the binary
         shell: bash

@@ -9,14 +9,14 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: 2
+    CURRENT_PROJECT_VERSION: 3
     DEVELOPMENT_TEAM: G2RU5ZQR8P
     CODE_SIGN_STYLE: Automatic
     ENABLE_USER_SCRIPT_SANDBOXING: NO
 targetTemplates:
   Messenger:
     type: application
-    sources: [Shared, PhoneMac, Assets.xcassets, Loader.xcassets, ../artwork/drawable-nodpi]
+    sources: [Shared, PhoneMac, Info/PrivacyInfo.xcprivacy, Assets.xcassets, Loader.xcassets, ../artwork/drawable-nodpi]
     info:
       path: Info/${target_name}.plist
       properties:
@@ -27,10 +27,10 @@ targetTemplates:
         CFBundleURLTypes:
           - CFBundleURLName: com.atullal.mycel.native.invite
             CFBundleURLSchemes: [mycel, mycel-native]
-        NSCameraUsageDescription: Mycel uses the camera for video calls, photos and scanning a friend’s QR code.
-        NSMicrophoneUsageDescription: Mycel uses the microphone for voice calls and voice notes.
-        NSLocalNetworkUsageDescription: Mycel uses local Wi-Fi to deliver messages to your friends.
-        NSBluetoothAlwaysUsageDescription: Mycel uses Bluetooth to deliver messages when friends are nearby.
+        NSCameraUsageDescription: Mycel uses the camera for video calls, photos you send and scanning a contact’s QR code.
+        NSMicrophoneUsageDescription: Mycel uses the microphone for voice and video calls and for voice messages.
+        NSLocalNetworkUsageDescription: Mycel finds your contacts on this network and sends them messages, calls and files directly, without a server.
+        NSBluetoothAlwaysUsageDescription: Mycel uses Bluetooth to reach contacts close by when there’s no network. People nearby see your name only if you turn on name sharing.
         NSBonjourServices: [_mycel._udp, _mycel-p2p._udp]
     settings:
       base:
@@ -81,7 +81,8 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
     info:
       properties:
-        UILaunchScreen: { UIColorName: LaunchBackground, UIImageName: LaunchMark, UIImageRespectsSafeAreaInsets: true }
+        NSPhotoLibraryAddUsageDescription: Mycel saves the photos and videos you choose to your library.
+        UILaunchScreen: { UIColorName: LaunchBackground }
         UIBackgroundModes: [audio, remote-notification]
         MycelAPNSEnvironment: "$(MYCEL_APNS_ENVIRONMENT)"
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
@@ -94,7 +95,9 @@ targets:
     platform: macOS
     settings:
       base:
-        CURRENT_PROJECT_VERSION: 3
+        CURRENT_PROJECT_VERSION: 4
+        ENABLE_HARDENED_RUNTIME: YES
+        MYCEL_MAC_ENTITLEMENTS: Info/MycelMac.entitlements
         CODE_SIGN_ENTITLEMENTS: "$(MYCEL_MAC_ENTITLEMENTS)"
     info:
       properties:
@@ -104,7 +107,7 @@ targets:
   MycelWatch:
     type: application
     platform: watchOS
-    sources: [Shared, Watch, Assets.xcassets, ../artwork/drawable-nodpi]
+    sources: [Shared, Watch, Info/Watch/PrivacyInfo.xcprivacy, Assets.xcassets, ../artwork/drawable-nodpi]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.atullal.mycel.native.watchkitapp

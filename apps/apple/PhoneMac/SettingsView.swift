@@ -134,6 +134,15 @@ struct SettingsPage: View {
                 }.buttonStyle(GroupRowButtonStyle())
             }
             Card(title: "About") {
+                Link(destination: URL(string: "https://mycel-chat.com/app-privacy/")!) {
+                    LinkRow(icon: "hand.raised", title: "App privacy")
+                }.buttonStyle(GroupRowButtonStyle())
+                Link(destination: URL(string: "https://mycel-chat.com/terms/")!) {
+                    LinkRow(icon: "doc.text", title: "Terms of use")
+                }.buttonStyle(GroupRowButtonStyle())
+                Link(destination: URL(string: "https://mycel-chat.com/support/")!) {
+                    LinkRow(icon: "questionmark.circle", title: "Help and report abuse")
+                }.buttonStyle(GroupRowButtonStyle())
                 NavigationLink(value: SettingsPane.diagnostics) {
                     LinkRow(icon: "stethoscope", title: "Diagnostics", showsDivider: false)
                 }.buttonStyle(GroupRowButtonStyle())

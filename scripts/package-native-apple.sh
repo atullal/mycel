@@ -14,15 +14,31 @@ esac
 archive="$out/Mycel-$kind.xcarchive"
 if [[ -z "${MYCEL_EXPORT_OPTIONS:-}" ]]; then
     xcodebuild "${args[@]}" -scheme "$scheme" -destination "$dest" -archivePath "$archive" CODE_SIGNING_ALLOWED=NO archive
+    python3 "$root/apps/apple/Bridge/check-archive.py" "$kind" "$archive" unsigned
     exit
 fi
 test -f "$MYCEL_EXPORT_OPTIONS"
+if [[ "$kind" == ios ]]; then
+    if [[ -n "${MYCEL_WAKE_ENDPOINT:-}" ]]; then
+        case "${MYCEL_APNS_ENVIRONMENT:-}" in
+            development|production) ;;
+            *) echo "A wake-enabled iOS export needs an APNs environment." >&2; exit 1 ;;
+        esac
+        args+=("MYCEL_APPLE_PUSH_ENTITLEMENTS=${MYCEL_APPLE_PUSH_ENTITLEMENTS:-Info/MycelPush.entitlements}")
+    else
+        args+=("MYCEL_APPLE_PUSH_ENTITLEMENTS=${MYCEL_APPLE_PUSH_ENTITLEMENTS:-Info/MycelLinks.entitlements}")
+    fi
+fi
+if [[ "$kind" == mac && "${MYCEL_MAC_KEYCHAIN:-}" == YES && -z "${MYCEL_MAC_ENTITLEMENTS:-}" ]]; then
+    args+=("MYCEL_MAC_ENTITLEMENTS=Info/MycelMacKeychain.entitlements")
+fi
 if [[ -n "${MYCEL_WAKE_ENDPOINT:-}" ]]; then args+=("MYCEL_WAKE_ENDPOINT=$MYCEL_WAKE_ENDPOINT"); fi
-for name in MYCEL_MOBILE_PLIST MYCEL_APPLE_PUSH_ENTITLEMENTS MYCEL_APNS_ENVIRONMENT MYCEL_MAC_KEYCHAIN MYCEL_MAC_ENTITLEMENTS; do
+for name in MYCEL_MOBILE_PLIST MYCEL_APNS_ENVIRONMENT MYCEL_MAC_KEYCHAIN MYCEL_MAC_ENTITLEMENTS; do
     value=$(printenv "$name" || true)
     if [[ -n "$value" ]]; then args+=("$name=$value"); fi
 done
 xcodebuild "${args[@]}" -scheme "$scheme" -destination "$dest" -archivePath "$archive" archive
+python3 "$root/apps/apple/Bridge/check-archive.py" "$kind" "$archive" signed
 xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$MYCEL_EXPORT_OPTIONS" -exportPath "$out/export-$kind"
 if [[ "$kind" == mac && -n "${MYCEL_NOTARY_PROFILE:-}" ]]; then
     app="$out/export-mac/Mycel.app"

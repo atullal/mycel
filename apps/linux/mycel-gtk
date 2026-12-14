@@ -1960,7 +1960,7 @@ class Messenger(Gtk.Application):
         title.set_margin_top(40)
         center.append(title)
         note = label(
-            "No accounts and no servers. Your chats live on your devices and travel nearby or over the internet.",
+            "Your chats live on your devices. Connect nearby or over the internet without an account.",
             "on-black-2 t-preview",
             0.5,
         )
@@ -3938,6 +3938,17 @@ class Messenger(Gtk.Application):
 
             # 9. About.
             about = section("About")
+
+            def open_project_page(path):
+                try:
+                    Gio.AppInfo.launch_default_for_uri("https://mycel-chat.com" + path, None)
+                except GLib.Error as error:
+                    self.dialog("Couldn’t open website", str(error))
+
+            for title, icon, path in (("App privacy", "lock", "/app-privacy/"),
+                                      ("Terms of use", "file", "/terms/"),
+                                      ("Help and report abuse", "message-circle-more", "/support/")):
+                about.group.append(list_row(title, icon, action=lambda path=path: open_project_page(path)))
             about.group.append(list_row("Diagnostics", "stethoscope", action=lambda: self.diagnostics(network)))
             about.set_margin_bottom(16)
             sheet.add(about)

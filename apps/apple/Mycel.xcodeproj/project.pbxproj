@@ -25,6 +25,7 @@
 		1A15A44337680D9772759E4E /* ConversationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9256F9E92A5B8F6D8BA63416 /* ConversationView.swift */; };
 		1AFF0C8943432F44A3C22C50 /* DesignSystem+Calls.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2E1B34EFAB66A6E229458F3 /* DesignSystem+Calls.swift */; };
 		1E5776AD2803317B711E2B31 /* portrait3.png in Resources */ = {isa = PBXBuildFile; fileRef = 3695039D87FF65BC2A55AC4B /* portrait3.png */; };
+		22D13748B8AF5C2512526A5A /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 184891B2610CEE2751EB9792 /* PrivacyInfo.xcprivacy */; };
 		24D6BF372964845FAC0F4F1E /* portrait5.png in Resources */ = {isa = PBXBuildFile; fileRef = DACE084DEDE20EF69AA0ADA5 /* portrait5.png */; };
 		2527D42912A64A5B22D7FFDA /* portrait4.png in Resources */ = {isa = PBXBuildFile; fileRef = A890DB53F18267F47EE4C67C /* portrait4.png */; };
 		2B29FAEB980C245AF16153E2 /* VoIPDelivery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A808A7F1809E50A115A51A0 /* VoIPDelivery.swift */; };
@@ -61,6 +62,7 @@
 		691ECE141240E8D92474FB2B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = EE9B30838B0447D9925DF512 /* Assets.xcassets */; };
 		693544CFAA7B9E6636FCCA40 /* SystemCalls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FAE333013E20B6EFA988906 /* SystemCalls.swift */; };
 		69C70C5314CD1501256E0B70 /* LocalDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F1D9EB6BBE7826534E83879 /* LocalDiagnostics.swift */; };
+		6C914A85A6231FB78E9A67AF /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 184891B2610CEE2751EB9792 /* PrivacyInfo.xcprivacy */; };
 		6CDF184AC3487DEE9CF556C8 /* ConversationComposer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48BEE14A1C0C287F81323CC8 /* ConversationComposer.swift */; };
 		6CE02550CF71C3BA9DC754FF /* MycelWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 926936C883F0C9E4401AF189 /* MycelWatch.swift */; };
 		712E2D6E72B3D23CAA59B6D8 /* MycelApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A59809FDA1B451B48C9DF725 /* MycelApp.swift */; };
@@ -134,6 +136,7 @@
 		EDD9C100AAA5D84153B84088 /* ComposerMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EB997759288A23DB576EB0A /* ComposerMedia.swift */; };
 		F2120CA517BC85BF5BBA46A9 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8015AD6539CAD8B5F302596 /* SettingsView.swift */; };
 		F4744C87E0A58CE20782D05F /* MycelApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A59809FDA1B451B48C9DF725 /* MycelApp.swift */; };
+		F51B49145EAB8AB1B1A23882 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = D99171F387B604B9CAEC3BD0 /* PrivacyInfo.xcprivacy */; };
 		F5F866176CBC4E5CA6266FBC /* DesignSystem+Privacy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900F290FEFF8CF9EEF07B2D4 /* DesignSystem+Privacy.swift */; };
 		FA519C7BB8086B6E449353BA /* MycelWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 686F81DDEA86B79AEACC2DEC /* MycelWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		FD3C97C1B03A1E44783B3ABB /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A3C8D1B48C67596733F5621 /* Models.swift */; };
@@ -185,6 +188,7 @@
 		0BCF4F3C3D96FB46D22DDC56 /* SharedPrivateChat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedPrivateChat.swift; sourceTree = "<group>"; };
 		0CCE95C23A6E2276534530B5 /* DebugHooks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugHooks.swift; sourceTree = "<group>"; };
 		128EE962F409C69C00B39C42 /* InviteCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InviteCamera.swift; sourceTree = "<group>"; };
+		184891B2610CEE2751EB9792 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		1AFA4691DF0F831F28E48A46 /* CallControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallControls.swift; sourceTree = "<group>"; };
 		218A5435AB5A4A5BD9407389 /* MycelMobile.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = MycelMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		2C1179E26C4065068D10A5B8 /* portrait6.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = portrait6.png; sourceTree = "<group>"; };
@@ -230,6 +234,7 @@
 		C70D37941A1DFE553BEF641B /* PhoneCompanion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneCompanion.swift; sourceTree = "<group>"; };
 		CC3FBB8DFF94A2723168C5DB /* ConversationDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationDetails.swift; sourceTree = "<group>"; };
 		D151C1B85301DBEBC30532F4 /* DesignSystem+Conversation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DesignSystem+Conversation.swift"; sourceTree = "<group>"; };
+		D99171F387B604B9CAEC3BD0 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		DACE084DEDE20EF69AA0ADA5 /* portrait5.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = portrait5.png; sourceTree = "<group>"; };
 		DD4D927D6732E8A3B13FDE4B /* Inbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Inbox.swift; sourceTree = "<group>"; };
 		E1A8DC1439A8374F46986054 /* DesignSystem+Details.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DesignSystem+Details.swift"; sourceTree = "<group>"; };
@@ -269,6 +274,14 @@
 			path = Tests;
 			sourceTree = "<group>";
 		};
+		9AF038216E6B206C39074B69 /* Info */ = {
+			isa = PBXGroup;
+			children = (
+				184891B2610CEE2751EB9792 /* PrivacyInfo.xcprivacy */,
+			);
+			path = Info;
+			sourceTree = "<group>";
+		};
 		AB41BAD9FA01D94D754B0323 /* Shared */ = {
 			isa = PBXGroup;
 			children = (
@@ -286,10 +299,12 @@
 				EE9B30838B0447D9925DF512 /* Assets.xcassets */,
 				05C68EEA336577FEA759BC45 /* Loader.xcassets */,
 				731528638830C84B13D1F9A8 /* drawable-nodpi */,
+				9AF038216E6B206C39074B69 /* Info */,
 				C8114569DB11E1533635B6D4 /* PhoneMac */,
 				AB41BAD9FA01D94D754B0323 /* Shared */,
 				9620DBEDEE30618BFDE10212 /* Tests */,
 				CE78C7E19AF7E71A56D47B84 /* Watch */,
+				FAAE807473E8BCF731390BC2 /* Watch */,
 				DA10DEC11BBF2031FF4F7360 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -362,6 +377,15 @@
 				686F81DDEA86B79AEACC2DEC /* MycelWatch.app */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		FAAE807473E8BCF731390BC2 /* Watch */ = {
+			isa = PBXGroup;
+			children = (
+				D99171F387B604B9CAEC3BD0 /* PrivacyInfo.xcprivacy */,
+			);
+			name = Watch;
+			path = Info/Watch;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -534,6 +558,7 @@
 			files = (
 				691ECE141240E8D92474FB2B /* Assets.xcassets in Resources */,
 				D4A879046F2070A343C37E44 /* Loader.xcassets in Resources */,
+				22D13748B8AF5C2512526A5A /* PrivacyInfo.xcprivacy in Resources */,
 				E87C0D1D869B612410FDCA6A /* portrait0.png in Resources */,
 				BD8C3E91B0EA9E351FCBCA43 /* portrait1.png in Resources */,
 				3AC335024A21848A9118CF58 /* portrait2.png in Resources */,
@@ -549,6 +574,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B275B5014FE47844C9822D94 /* Assets.xcassets in Resources */,
+				F51B49145EAB8AB1B1A23882 /* PrivacyInfo.xcprivacy in Resources */,
 				C12C915DD6EAFE2A9ACFB710 /* portrait0.png in Resources */,
 				972161BBC95E5851460D396E /* portrait1.png in Resources */,
 				B437D756A11F60FCC7091FA5 /* portrait2.png in Resources */,
@@ -565,6 +591,7 @@
 			files = (
 				AF254D1294E8373FCC1B78ED /* Assets.xcassets in Resources */,
 				79A74FEEE1430D06D286B862 /* Loader.xcassets in Resources */,
+				6C914A85A6231FB78E9A67AF /* PrivacyInfo.xcprivacy in Resources */,
 				098B12938FDD084A87002A4A /* portrait0.png in Resources */,
 				99D9C069AA723C655643790B /* portrait1.png in Resources */,
 				7DD928DB9870084A81D1A711 /* portrait2.png in Resources */,
@@ -838,7 +865,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = G2RU5ZQR8P;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -903,13 +930,15 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = "$(MYCEL_MAC_ENTITLEMENTS)";
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
+				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = Info/MycelMac.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
 				LIBRARY_SEARCH_PATHS = "$(inherited) $(DERIVED_FILE_DIR)";
+				MYCEL_MAC_ENTITLEMENTS = Info/MycelMac.entitlements;
 				OTHER_LDFLAGS = "$(inherited) -lmycel_native -lc++ -lz -framework Security -framework Network -framework SystemConfiguration -framework CoreBluetooth -framework AVFoundation -framework AudioToolbox -framework CoreAudio -framework VideoToolbox -framework CoreMedia -framework CoreVideo";
 				PRODUCT_BUNDLE_IDENTIFIER = com.atullal.mycel.native;
 				PRODUCT_NAME = Mycel;
@@ -967,7 +996,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = G2RU5ZQR8P;
 				ENABLE_NS_ASSERTIONS = NO;
@@ -1059,13 +1088,15 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = "$(MYCEL_MAC_ENTITLEMENTS)";
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
+				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = Info/MycelMac.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
 				LIBRARY_SEARCH_PATHS = "$(inherited) $(DERIVED_FILE_DIR)";
+				MYCEL_MAC_ENTITLEMENTS = Info/MycelMac.entitlements;
 				OTHER_LDFLAGS = "$(inherited) -lmycel_native -lc++ -lz -framework Security -framework Network -framework SystemConfiguration -framework CoreBluetooth -framework AVFoundation -framework AudioToolbox -framework CoreAudio -framework VideoToolbox -framework CoreMedia -framework CoreVideo";
 				PRODUCT_BUNDLE_IDENTIFIER = com.atullal.mycel.native;
 				PRODUCT_NAME = Mycel;

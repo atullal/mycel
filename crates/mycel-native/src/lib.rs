@@ -86,7 +86,9 @@ impl NativeNode {
             data_dir: path,
             mode,
             name: None,
-            default_name: None,
+            // Discovery starts before onboarding. Never derive a public name
+            // from a fresh device's hostname. Stored names take precedence.
+            default_name: Some(String::new()),
             keeper: false,
             port: 0,
         }))?;
@@ -361,6 +363,20 @@ mod android;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn onboarding_never_defaults_to_the_host_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let open = || NativeNode::open(dir.path().to_owned(), NetworkMode::Local).unwrap();
+        let first = open();
+        assert!(first.node.profile().name.is_empty());
+        first.invoke("set_name", json!({"name":"Chosen name"})).unwrap();
+        first.executor.block_on(first.node.shutdown()).unwrap();
+        drop(first);
+        let reopened = open();
+        assert_eq!(reopened.node.profile().name, "Chosen name");
+        reopened.executor.block_on(reopened.node.shutdown()).unwrap();
+    }
 
     #[test]
     fn event_cursors_are_independent_and_report_lost_history() {

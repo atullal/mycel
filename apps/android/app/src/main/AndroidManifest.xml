@@ -30,6 +30,7 @@
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="https" android:host="mycel-chat.com" android:path="/invite/"/>
+                <data android:path="/invite"/>
             </intent-filter>
         </activity>
     </application>
