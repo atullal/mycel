@@ -48,6 +48,11 @@ for (const [page, address] of [['support', process.env.MYCEL_SAFETY_EMAIL], ['ap
   if (address) assert.ok(html.includes(`mailto:${address}?`));
   else assert.doesNotMatch(html, /mailto:/);
 }
+// Keep app screenshots in the platform gallery, below the opening section.
+const hero = home.match(/<section class="hero[^>]*>.*?<\/section>/s)?.[0];
+assert.ok(hero?.includes('hero-mark'));
+assert.doesNotMatch(hero, /assets\/screens\//);
+assert.match(home, /<section id="platforms".*?<img src="assets\/screens\//s);
 // Check the actual PNGs, including the dark-mode variants the browser may swap in.
 async function screenshotSize(path) {
   const file = await readFile(new URL(`./dist/${path}`, import.meta.url));

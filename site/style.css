@@ -20,7 +20,7 @@
   --band-link: oklch(78% 0.1 278);           /* dark --accent */
   --band-decline: #a23b2b;                   /* light --danger */
   --band-accept: oklch(54% 0.085 172);       /* light --call-accept */
-  --bezel: oklch(22% 0.018 278);             /* dark --surface-2 */
+
 
   /* Cards inside the art panels sit one step above the panel. */
   --card: var(--raised);
@@ -144,46 +144,42 @@ a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; 
 }
 
 /* Opening */
-.showcase {
-  display: grid;
-  grid-template-columns: minmax(0, 41fr) minmax(0, 59fr);
-  align-items: center;
-  gap: clamp(32px, 4vw, 72px);
-  padding-block: clamp(56px, 7vw, 108px) clamp(88px, 9vw, 136px);
-}
 .hero {
-  --mark-size: 86px;
+  --mark-size: clamp(136px, 13vw, 184px);
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
+  padding-block: clamp(40px, 6dvh, 84px) clamp(88px, 13dvh, 160px);
+  text-align: center;
 }
 .pearl { width: var(--mark-size); height: var(--mark-size); }
 .hero-mark { background: url("assets/mark/mycel-grow-end.webp") center / contain no-repeat; }
 .hero-mark video { display: none; width: 100%; height: 100%; }
 .hero h1 {
-  margin-top: 24px;
-  font-size: clamp(40px, 3.95vw, 58px);
+  margin-top: 32px;
+  font-size: clamp(48px, 5.35vw, 76px);
+  text-wrap: balance;
   line-height: 1.06;
   font-weight: var(--w-display);
   letter-spacing: -0.04em;
 }
 .lede {
-  max-width: 440px;
+  max-width: 600px;
   margin-top: 22px;
   color: var(--on-black-3);
-  font-size: clamp(17px, 1.4vw, 19px);
-  line-height: 1.55;
-  text-wrap: pretty;
+  font-size: clamp(18px, 1.5vw, 20px);
+  line-height: 1.5;
+  text-wrap: balance;
 }
 @media (prefers-reduced-motion: no-preference) {
   .js .hero-mark:not(.is-still) video { display: block; }
-  .hero h1, .hero .lede, .hero .actions, .hero .fine, .hero-art-frame {
+  .hero h1, .hero .lede, .hero .actions, .hero .fine {
     animation: hero-text-enter var(--dur-enter) var(--ease-enter) backwards;
   }
   .hero h1 { --intro-rise: 16px; }
   .hero .lede { --intro-rise: 12px; animation-delay: var(--stagger); }
   .hero .actions, .hero .fine { --intro-rise: 8px; animation-delay: calc(var(--stagger) * 1.75); }
-  .hero-art-frame { --intro-rise: 10px; animation-delay: calc(var(--stagger) * 2.25); }
+
 
   :is(.button, .pill-download, .file-button, .route-controls button) {
     transition: background-color var(--dur-swap) var(--ease-move), scale var(--dur-swap) var(--ease-enter);
@@ -251,35 +247,6 @@ a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; 
 }
 .fine a { color: inherit; text-decoration-color: color-mix(in srgb, currentColor 50%, transparent); }
 .fine a:hover { color: #fff; }
-
-/* Keep both composers visible. The glow stays behind the device frames. */
-.hero-art { position: relative; isolation: isolate; }
-.hero-art::before {
-  content: "";
-  position: absolute;
-  inset: -30% -14%;
-  z-index: -1;
-  background: radial-gradient(ellipse in oklch, oklch(60% 0.13 270 / 38%), transparent 70%);
-}
-.hero-art-frame {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-inline: auto;
-}
-/* The taller Mac window and the phone each need an unobstructed composer. */
-.art-mac, .art-phone { height: auto; }
-.art-mac {
-  width: 73.5%;
-  border-radius: 12px;
-  box-shadow: 0 24px 64px color-mix(in srgb, var(--brand-black) 18%, transparent), 0 0 0 1px var(--line);
-}
-.art-phone {
-  width: 23.6%;
-  border-radius: 16.4% / 7.55%;
-  box-shadow: 0 24px 64px color-mix(in srgb, var(--brand-black) 32%, transparent),
-    0 0 0 6px var(--bezel), 0 0 0 7px var(--on-black-fill);
-}
 
 /* Sections */
 .section { padding-block: 96px; }
@@ -704,23 +671,6 @@ a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; 
 }
 
 /* Narrower screens */
-@media (min-width: 1041px) and (max-width: 1160px) {
-  .actions { gap: 14px; }
-  .actions .button { font-size: 16px; padding-inline: 18px; }
-  .all-platforms { font-size: 15px; }
-}
-@media (max-width: 1040px) {
-  .showcase {
-    grid-template-columns: minmax(0, 1fr);
-    justify-items: center;
-    padding-block: 44px 76px;
-    gap: 56px;
-  }
-  .hero { align-items: center; text-align: center; }
-  .hero h1 { font-size: clamp(46px, 7vw, 62px); }
-  .lede { max-width: 520px; text-wrap: balance; }
-  .hero-art { width: min(780px, 100%); }
-}
 @media (max-width: 1100px) {
   .feature-nearby { grid-template-columns: minmax(0, 1fr); }
   .feature-nearby .art { order: -1; }
@@ -770,27 +720,17 @@ a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; 
   .h-section { font-size: 30px; line-height: 36px; }
   .h-feature { font-size: 22px; line-height: 28px; letter-spacing: -0.015em; }
 
-  .showcase { padding-block: 28px 64px; gap: 42px; }
-  .hero { --mark-size: 74px; }
-  .hero h1 { margin-top: 18px; font-size: clamp(30px, 9.7vw, 50px); letter-spacing: -0.035em; }
+  .hero { --mark-size: clamp(108px, 30vw, 136px); padding-block: 40px 72px; }
+  .hero h1 { margin-top: 24px; font-size: clamp(30px, 9.7vw, 50px); letter-spacing: -0.035em; }
   .lede { margin-top: 18px; font-size: 17px; line-height: 25px; }
   .actions { flex-direction: column; gap: 4px; width: 100%; margin-top: 24px; }
   .button { width: 100%; max-width: 312px; padding-inline: 14px; }
   .all-platforms { font-size: 16px; }
   .fine { margin-top: 12px; font-size: 14px; line-height: 20px; }
-  .hero-art { max-width: 300px; }
   .build { gap: 10px 14px; }
   .build[data-system="ios"] .build-os { flex-basis: 100%; }
   .build-os p { max-width: 30ch; }
   .build-files .file-button { min-width: 116px; justify-content: center; }
-  .hero-art-frame { justify-content: center; }
-  .art-mac { display: none; }
-  .art-phone {
-    width: 230px;
-    border-radius: 36px;
-    box-shadow: 0 24px 56px color-mix(in srgb, var(--brand-black) 30%, transparent),
-      0 0 0 5px var(--bezel), 0 0 0 6px var(--on-black-fill);
-  }
 
   .section { padding-block: 72px; }
   .features { padding-bottom: 48px; }
