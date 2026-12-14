@@ -200,38 +200,11 @@
 <section id="platforms" class="platforms section" aria-labelledby="platforms-title">
   <div class="platforms-head">
     <h2 id="platforms-title" class="h-display">Mycel on your devices</h2>
-    <p>Download the beta for Mac, Linux or Android. The screens below also preview features still in development. <a href="features/">Explore features</a></p>
+    <p>Choose your platform to get Mycel. <a href="features/">Explore features</a></p>
   </div>
-  <div class="screens">
-    <figure class="screen screen-mac">
-      <picture>
-        <source srcset="assets/screens/mac-group-dark.png" media="(prefers-color-scheme: dark)">
-        <img src="assets/screens/mac-group-light.png" width="1826" height="1280" loading="lazy" alt="The Allotment group on Mac, with replies and reactions alongside the chat list.">
-      </picture>
-      <figcaption>Mac</figcaption>
-    </figure>
-    <figure class="screen screen-linux">
-      <picture>
-        <source srcset="assets/screens/linux-group-dark.png" media="(prefers-color-scheme: dark)">
-        <img src="assets/screens/linux-group-light.png" width="1120" height="740" loading="lazy" alt="The Allotment group in the GTK app, with a reply about the shed key.">
-      </picture>
-      <figcaption>Linux</figcaption>
-    </figure>
-    <figure class="screen screen-iphone">
-      <picture>
-        <source srcset="assets/screens/ios-chats-dark.png" media="(prefers-color-scheme: dark)">
-        <img src="assets/screens/ios-chats-light.png" width="360" height="782" loading="lazy" alt="Mycel on iPhone with eight conversations and unread messages in Sunday rides and Tobias Wei’s chat.">
-      </picture>
-      <figcaption>iPhone · Preview</figcaption>
-    </figure>
-    <figure class="screen screen-android">
-      <picture>
-        <source srcset="assets/screens/android-chats-dark.png" media="(prefers-color-scheme: dark)">
-        <img src="assets/screens/android-chats-light.png" width="1080" height="2400" loading="lazy" alt="Mycel on Android with Message yourself above eight conversations, two with unread messages.">
-      </picture>
-      <figcaption>Android</figcaption>
-    </figure>
-  </div>
+  <ul class="platform-list">
+    {{PLATFORMS}}
+  </ul>
 </section>
 
 <section id="download" class="download section band split" aria-labelledby="download-title">

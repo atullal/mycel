@@ -37,7 +37,7 @@ features, support and app privacy pages against the new binaries.
 |---|---|
 | `index.html` | the home page, with `{{PLACEHOLDERS}}` that `build.mjs` fills (`{{HEAD}}`, `{{NAV}}` and `{{FOOTER}}` are shared with every page) |
 | `style.css` | the layout; colours and type come from `design/tokens.css` |
-| `assets/` | web copies of the lockups (`design/brand/`, with the 3D mark still trimmed to 160 px), the icons, the globe drawing and the native-app screenshots (`screens/<platform>-<view>-{light,dark}.png`) |
+| `assets/` | web copies of the lockups (`design/brand/`, with the 3D mark still trimmed to 160 px), the platform logos, the globe drawing and the native-app screenshots used outside the landing page (`screens/<platform>-<view>-{light,dark}.png`) |
 | `globe.js`, `coastlines.json` | the turning globe in “How messages travel” |
 | `features/index.md` | the features page, if present: `headline`, `description`, `lede` and `note` front matter; each `##` is a group (append `{#previous-id}` to keep a link stable), each `###` a feature, and a `::art <name>` line puts that group's panel from `art.mjs` above its features |
 | `papers/<slug>.md` | white papers, if present, with `title`, `description`, `lede`, `summary`, `updated`, `based` and `order` front matter; `>` lines are callouts, tables work, a line with only `![alt](src "caption")` is a figure, and `::figure <name> "caption"` draws a diagram from `art.mjs` |
@@ -57,7 +57,7 @@ The site emits the direct Android beta certificate and Apple project ID by defau
 For Play, add the app signing certificate in `MYCEL_ANDROID_CERT_SHA256` (colon-separated
 SHA-256, commas between certificates). Verify the identifier in the signed app before
 setting `MYCEL_APPLE_APP_ID`. Set `MYCEL_IOS_INSTALL_URL` to the official TestFlight join
-or App Store product URL. The invitation page and homepage share this destination.
+or App Store product URL. The invitation page, platform logos and download list share this destination. Without it, iPhone and iPad show a pending release with no install link.
 
 Set `MYCEL_SAFETY_EMAIL` and `MYCEL_PRIVACY_EMAIL` only after testing receipt and
 replies on monitored mycel-chat.com aliases. Without them the site explains that a private inbox

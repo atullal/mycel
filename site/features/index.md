@@ -190,7 +190,7 @@ Each installation has its own identity and chat history. [Check the downloads](.
 
 ### Computers and phones
 
-The native beta is available for Mac, Linux and Android. The iPhone and iPad apps currently require a build from source. Windows users can try the earlier desktop preview.
+The native beta is available for Mac, Linux and Android. {{APPLE_AVAILABILITY}} Windows users can try the earlier desktop preview.
 
 ### Apple Watch
 

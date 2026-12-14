@@ -524,22 +524,36 @@ a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; 
 }
 .platforms-head p { max-width: 580px; color: var(--ink-2); text-wrap: balance; }
 .platforms-head a, .question a { color: var(--accent); }
-.screens {
+.platform-list {
   display: grid;
-  grid-template-columns: 443fr 470fr 143fr 140fr;
-  align-items: end;
-  gap: 22px;
-  width: min(1280px, 100% - 2 * var(--gutter));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 40px 16px;
+  width: min(960px, 100% - 2 * var(--gutter));
 }
-.screen { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.screen img {
-  width: 100%;
-  border-radius: 10px;
-  box-shadow: 0 0 0 1px var(--line), var(--shadow-pop);
+.platform-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  text-decoration: none;
+  gap: 6px;
 }
-.screen-iphone img { border-radius: 22px; }
-.screen-android img { border-radius: 20px; }
-.screen figcaption { font-size: 14px; line-height: 20px; font-weight: var(--w-strong); }
+.platform-option img { width: 64px; height: 64px; margin-bottom: 12px; }
+.platform-option img[src$="/macos.svg"] { width: 104px; object-fit: cover; }
+.platform-option img[src$="/android.svg"] { width: 76px; object-fit: cover; }
+.platform-option strong { font-size: 20px; font-weight: var(--w-strong); }
+.platform-option span { font-size: 16px; line-height: 22px; color: var(--ink-2); }
+a.platform-option span { color: var(--accent); text-decoration: underline; text-underline-offset: 4px; }
+a.platform-option:hover span { text-decoration-thickness: 2px; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .platform-option img { filter: invert(1); }
+}
+:root[data-theme="dark"] .platform-option img { filter: invert(1); }
+@media (max-width: 720px) {
+  .platform-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .platform-option strong { font-size: 17px; line-height: 22px; }
+  .platform-option span { font-size: 14px; }
+}
 
 /* Download, status and questions: an intro column beside the content. */
 .split {
@@ -684,8 +698,6 @@ a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; 
   .feature-pair, .columns-3, .privacy-columns { grid-template-columns: minmax(0, 1fr); }
   .path-art { max-width: 336px; }
   .privacy-col + .privacy-col { margin-left: 0; padding-left: 0; padding-top: 40px; box-shadow: 0 -1px 0 var(--on-black-fill); }
-  .screens { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 20px; }
-  .screen-mac, .screen-linux { grid-column: 1 / -1; }
 }
 @media (max-width: 850px) {
   .top { padding-block: 14px; }

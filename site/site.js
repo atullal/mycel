@@ -99,7 +99,7 @@ function scrollSpy() {
   }
 }
 
-// Start the splash without waiting for the screenshots or analytics to load.
+// Start the splash without waiting for analytics to load.
 function heroMark() {
   const mark = document.querySelector('.hero-mark');
   if (!mark) return;

@@ -192,17 +192,39 @@ function heroDownload(builds) {
     <p class="fine">Free and open source <span aria-hidden="true">·</span> <a href="#status">About the beta</a></p>`;
 }
 
+// Use the same verified URLs in the platform overview and download list.
+function platforms(builds) {
+  const options = [
+    ['mac', 'macos', 'Mac'],
+    ['linux', 'linux', 'Linux'],
+    ['android', 'android', 'Android'],
+    ['ios', 'ios', 'iPhone and iPad'],
+  ];
+  return options.map(([id, icon, label]) => {
+    const file = builds.find(build => build.id === id)?.files[0];
+    const url = id === 'ios' ? appleInstall : file?.url;
+    const action = id === 'ios' ? (url ? iosAction : 'Coming soon') :
+      (file ? `Download ${file.label === 'Disk image' ? 'DMG' : file.label.replace(/^\./, '').toUpperCase()}` : 'No download available');
+    const tag = url ? 'a' : 'div';
+    return `<li><${tag} class="platform-option"${url ? ` href="${esc(url)}"` : ''}>
+      <img src="assets/platforms/${icon}.svg" alt="" width="64" height="64">
+      <strong>${label}</strong>
+      <span>${esc(action)}</span>
+    </${tag}></li>`;
+  }).join('\n    ');
+}
+
 const iosRow = () => `<li class="build" data-system="ios">
-      <div class="build-os"><h3>iPhone and iPad</h3><p>${appleInstall ? 'iOS or iPadOS 17 or later' : 'Build from source with Xcode and an Apple developer account'}</p></div>
-      <a class="text-link" href="${appleInstall ? esc(appleInstall) : sourceFile + '/apps/README.md'}">${appleInstall ? iosAction : 'Build instructions'}</a>
+      <div class="build-os"><h3>iPhone and iPad</h3><p>${appleInstall ? 'iOS or iPadOS 17 or later' : 'We’re preparing the first public release.'}</p></div>
+      ${appleInstall ? `<a class="text-link" href="${esc(appleInstall)}">${iosAction}</a>` : ''}
     </li>`;
 
 function downloads(release, builds, version, isNative) {
   if (!builds.length) {
     return `<div class="split-intro">
     <h2 id="download-title" class="h-display">Download Mycel</h2>
-    <p>${appleInstall ? 'Install on iPhone or iPad below. ' : ''}Find the latest installers and checksums on GitHub, or build Mycel from source.</p>
-    <p class="intro-links"><a class="text-link" href="${repoUrl}/releases">GitHub releases</a><a class="text-link" href="${sourceFile}/apps/README.md">Build from source</a></p>
+    <p>${appleInstall ? 'Install on iPhone or iPad below. ' : ''}Find the latest installers and checksums on GitHub.</p>
+    <p class="intro-links"><a class="text-link" href="${repoUrl}/releases">GitHub releases</a></p>
   </div>
   <div class="builds"><ul class="build-list">
     ${iosRow()}
@@ -223,8 +245,8 @@ function downloads(release, builds, version, isNative) {
   return `<div class="split-intro">
     <h2 id="download-title" class="h-display">Download Mycel</h2>
     <p class="release-meta">${channel} ${esc(version)} · ${esc(dateOf(release))}</p>
-    <p>${isNative ? 'Choose your device. Ask your contacts to install the same version.' : 'These earlier desktop builds differ from the apps shown above.'}</p>
-    <p class="intro-links"><a class="text-link" href="${esc(releaseUrl(release.html_url, 'tag/') || repoUrl + '/releases')}">Release notes</a><a class="text-link" href="${sourceFile}/apps/README.md">Build from source</a></p>
+    <p>${isNative ? 'Choose your device. Ask your contacts to install the same version.' : 'These downloads are for the earlier desktop preview.'}</p>
+    <p class="intro-links"><a class="text-link" href="${esc(releaseUrl(release.html_url, 'tag/') || repoUrl + '/releases')}">Release notes</a></p>
   </div>
   <div class="builds">
     <ul class="build-list">
@@ -268,7 +290,11 @@ await mkdir(out, { recursive: true });
 // the home page, '../' one folder down), so the site works under any prefix.
 
 const papers = await readPapers();
-const featuresSource = await readOptional(join(here, 'features', 'index.md'));
+const featuresSource = (await readOptional(join(here, 'features', 'index.md')))?.replace(
+  '{{APPLE_AVAILABILITY}}',
+  appleInstall ? 'Find the iPhone and iPad install link on the [download page](../#download).' :
+    'We’re preparing the first public release for iPhone and iPad.'
+);
 
 // Give each shared stylesheet and script a stable URL until its contents change.
 // A stale site.js can otherwise hide controls in a newly deployed page.
@@ -423,6 +449,7 @@ await writePage(
     COASTLINES: (await readFile(join(here, 'coastlines.json'), 'utf8')).trim(),
     GLOBE_POSTER: await globePoster(),
     HERO_DOWNLOAD: heroDownload(builds),
+    PLATFORMS: platforms(builds),
     DOWNLOADS: downloads(release, builds, version, Boolean(nativeRelease)),
     SOURCE_FILE: sourceFile,
     SOURCE_TREE: sourceTree,

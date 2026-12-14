@@ -69,12 +69,28 @@ for (const [page, address] of [['support', process.env.MYCEL_SAFETY_EMAIL], ['ap
   if (address) assert.ok(html.includes(`mailto:${address}?`));
   else assert.doesNotMatch(html, /mailto:/);
 }
-// Keep app screenshots in the platform gallery, below the opening section.
-const hero = home.match(/<section class="hero[^>]*>.*?<\/section>/s)?.[0];
-assert.ok(hero?.includes('hero-mark'));
-assert.doesNotMatch(hero, /assets\/screens\//);
-assert.match(home, /<section id="platforms".*?<img src="assets\/screens\//s);
-// Check the actual PNGs, including the dark-mode variants the browser may swap in.
+// The platform section advertises only install destinations from the download list.
+assert.ok(home.includes('hero-mark'));
+assert.doesNotMatch(home, /assets\/screens\/|Build instructions|Build from source|Xcode/);
+const overview = home.match(/<section id="platforms".*?<\/section>/s)?.[0];
+assert.ok(overview);
+for (const name of ['macos', 'linux', 'android', 'ios']) {
+  const path = `assets/platforms/${name}.svg`;
+  assert.ok(overview.includes(`src="${path}" alt=""`));
+  assert.match(await read(path), /^<svg /);
+}
+for (const [, system, url] of offers) {
+  if (system !== 'windows') assert.ok(overview.includes(`href="${url}"`), system);
+}
+const features = await read('features/index.html');
+assert.doesNotMatch(features, /\{\{APPLE_AVAILABILITY\}\}|require a build from source/);
+if (process.env.MYCEL_IOS_INSTALL_URL) {
+  assert.ok(overview.includes(process.env.MYCEL_IOS_INSTALL_URL.replaceAll('&', '&amp;')));
+  assert.doesNotMatch(overview, /Coming soon/);
+} else {
+  assert.match(overview, /<div class="platform-option">[^]*?iPhone and iPad[^]*?Coming soon/);
+  assert.doesNotMatch(home, /testflight\.apple\.com|apps\.apple\.com/);
+}
 async function screenshotSize(path) {
   const file = await readFile(new URL(`./dist/${path}`, import.meta.url));
   assert.equal(file.toString('ascii', 1, 4), 'PNG', path);
@@ -82,15 +98,6 @@ async function screenshotSize(path) {
 }
 assert.ok(home.includes('<meta property="og:image" content="https://mycel-chat.com/assets/mycel-social.png">'));
 assert.deepEqual(await screenshotSize('assets/mycel-social.png'), [1280, 640]);
-for (const [tag, path] of home.matchAll(/<(?:img|source) [^>]*?src(?:set)?="(assets\/screens\/[^"]+\.png)"[^>]*>/g)) {
-  const size = await screenshotSize(path);
-  if (tag.startsWith('<source')) {
-    assert.deepEqual(size, await screenshotSize(path.replace('-dark.png', '-light.png')), path);
-  } else {
-    assert.match(tag, /alt="[^"]+"/, path);
-    assert.ok(tag.includes(`width="${size[0]}"`) && tag.includes(`height="${size[1]}"`), path);
-  }
-}
 assert.ok((await read('support/index.html')).includes('id="link-devices"'));
 if (process.env.MYCEL_IOS_INSTALL_URL) {
   const url = process.env.MYCEL_IOS_INSTALL_URL.replaceAll('&', '&amp;');
@@ -98,4 +105,4 @@ if (process.env.MYCEL_IOS_INSTALL_URL) {
 } else {
   assert.doesNotMatch(invite, /testflight\.apple\.com|apps\.apple\.com/);
 }
-console.log('Invite associations, install destinations, screenshots and support pages passed.');
+console.log('Invite associations, install destinations, platform logos and support pages passed.');
