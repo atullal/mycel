@@ -1201,6 +1201,23 @@ async fn sync_exchange(
     inner.ingest(&space, data)
 }
 
+/// The owner of one running sync. Dropping `sync_all` aborts its JoinSet,
+/// including tasks still waiting for a slot. A cancelled task must release
+/// its pair so a later sync can start without restarting the node.
+struct InflightEntry<'a> {
+    inner: &'a Inner,
+    key: (SignPk, SpaceId),
+    active: bool,
+}
+
+impl Drop for InflightEntry<'_> {
+    fn drop(&mut self) {
+        if self.active {
+            self.inner.inflight.lock().remove(&self.key);
+        }
+    }
+}
+
 async fn sync_once(inner: Arc<Inner>, peer: SignPk, space: SpaceId) {
     {
         let mut inflight = inner.inflight.lock();
@@ -1211,6 +1228,7 @@ async fn sync_once(inner: Arc<Inner>, peer: SignPk, space: SpaceId) {
         }
         inflight.insert((peer, space), false);
     }
+    let mut entry = InflightEntry { inner: &inner, key: (peer, space), active: true };
     let _slot = inner.sync_slots.acquire().await;
     loop {
         // No total deadline (a large sync over Bluetooth takes minutes):
@@ -1235,7 +1253,10 @@ async fn sync_once(inner: Arc<Inner>, peer: SignPk, space: SpaceId) {
         match inflight.get_mut(&(peer, space)) {
             Some(again) if *again && ok => *again = false,
             _ => {
-                inflight.remove(&(peer, space));
+                // Retire under the same lock as the rerun check. A new caller
+                // must not join a finished sync or lose its entry to our Drop.
+                inflight.remove(&entry.key);
+                entry.active = false;
                 return;
             }
         }
@@ -1939,6 +1960,45 @@ impl Node {
             r?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod inflight_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn cancelling_a_queued_sync_releases_the_pair_for_the_next_attempt() {
+        let node =
+            Node::spawn(Arc::new(DeviceKeys::generate()), NodeOptions::new(NetMode::Local, "cancel")).await.unwrap();
+        let peer = DeviceKeys::generate().sign_pk();
+        let (space, _) = node.create_space().unwrap();
+        let key = (peer, space);
+        // Stall before the first network operation without relying on a slow peer.
+        let slots = &node.inner.sync_slots;
+        let all = u32::try_from(slots.available_permits()).unwrap();
+        let permits = slots.acquire_many(all).await.unwrap();
+        for _ in 0..2 {
+            let mut set = tokio::task::JoinSet::new();
+            set.spawn(sync_once(node.inner.clone(), peer, space));
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while !node.inner.inflight.lock().contains_key(&key) {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+
+            // A duplicate requests a rerun, but must not release the owner's entry.
+            sync_once(node.inner.clone(), peer, space).await;
+            assert_eq!(node.inner.inflight.lock().get(&key), Some(&true));
+            // Like a cancelled sync_all, but wait for task destruction before checking.
+            set.shutdown().await;
+            assert!(!node.inner.inflight.lock().contains_key(&key));
+        }
+        drop(permits);
+        assert_eq!(slots.available_permits(), all as usize);
+        node.shutdown().await.unwrap();
     }
 }
 

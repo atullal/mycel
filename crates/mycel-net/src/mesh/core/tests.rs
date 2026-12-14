@@ -1666,3 +1666,24 @@ fn forwarding_switch_only_stops_other_peoples_traffic() {
     assert_eq!(net.delivered.len(), 4);
     assert_eq!(net.frame_loops, 0);
 }
+
+// Keep slow routes expensive even when computing the weighted average.
+#[test]
+fn smoothing_a_very_slow_hop_cost_does_not_overflow() {
+    let mut r = Router::new(key(1), Config::default());
+    let n = key(2);
+    r.set_direct(n, true, 0);
+    r.hop_up(n, 0);
+    let slow = u32::MAX / 2; // the driver's cap (`mesh::hop_cost`)
+    r.set_cost(n, slow);
+    r.set_cost(n, slow);
+    assert_eq!(r.nbs[&n].cost, slow);
+    r.set_cost(n, 100);
+    assert!(r.nbs[&n].cost > slow / 2, "one fast sample doesn't make a slow hop cheap");
+    let before = r.nbs[&n].cost;
+    r.set_cost(n, u32::MAX);
+    assert!(r.nbs[&n].cost > before && r.nbs[&n].cost <= slow, "capped as the driver caps it");
+    assert!(r.nbs[&n].hop_cost() > r.nbs[&n].cost, "the hop penalty still adds");
+    r.nbs.get_mut(&n).unwrap().cost = u32::MAX;
+    assert_eq!(r.nbs[&n].hop_cost(), u32::MAX, "and saturates");
+}

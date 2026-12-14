@@ -1125,3 +1125,21 @@ fn junk_preimage_plus_offer_or_bundle_cannot_evict_matched_preimages() {
     assert_eq!(c.offered(src, &Offer::of(&x, 1), 30, |_| true), Answer::Duplicate);
     assert_eq!(c.accept(src, x, 1, 30, |_| true), Accepted::Duplicate);
 }
+
+// Non-numeric values cannot be allowed to outrank real probabilities.
+#[test]
+fn a_reported_nan_predictability_counts_as_zero() {
+    let mut c = Carrier::new(key(1), DtnConfig::default());
+    let (liar, x) = (key(2), key(9));
+    let s = Summary {
+        full: true,
+        preds: vec![(x, f32::NAN), (INTERNET, f32::INFINITY), (key(10), -1.0)],
+        ..Summary::default()
+    };
+    c.on_summary(liar, s, 0, |_| true, commit);
+    let table = &c.nb_pred[&liar];
+    assert!(table.iter().all(|(_, p)| (0.0..=1.0).contains(p)), "{table:?}");
+    assert_eq!(table.iter().find(|(k, _)| *k == x).map(|(_, p)| *p), Some(0.0));
+    assert_eq!(table.iter().find(|(k, _)| *k == INTERNET).map(|(_, p)| *p), Some(1.0));
+    assert!(c.p(&x, 0).is_finite());
+}
