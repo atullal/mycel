@@ -44,3 +44,21 @@ flate = "flate"
 lod = "lod"
 # GObject introspection packages, gir1.2-* (scripts/package-native-linux.sh)
 gir = "gir"
+
+# English spell checking also scans the original strings in bilingual catalogs.
+# These are ordinary Spanish translations, scoped to the app translation catalogs.
+[type.spanish]
+extend-glob = ["Localizable.strings", "mycel.po", "strings.xml", "strings_*.xml"]
+
+[type.spanish.extend-words]
+foto = "foto"
+comparte = "comparte"
+contactos = "contactos"
+liberas = "liberas"
+administre = "administre"
+controles = "controles"
+curso = "curso"
+historial = "historial"
+pase = "pase"
+requiere = "requiere"
+tema = "tema"

@@ -84,25 +84,30 @@ for (const [, system, url] of offers) {
 }
 const features = await read('features/index.html');
 assert.doesNotMatch(features, /\{\{APPLE_AVAILABILITY\}\}|require a build from source/);
-if (process.env.MYCEL_IOS_INSTALL_URL) {
-  assert.ok(overview.includes(process.env.MYCEL_IOS_INSTALL_URL.replaceAll('&', '&amp;')));
+const appleInstall = process.env.MYCEL_IOS_INSTALL_URL || '';
+const appleHosts = new Set(['testflight.apple.com', 'apps.apple.com']);
+for (const html of [home, overview, invite]) {
+  const links = [...html.matchAll(/<a\b[^>]*?\bhref="([^"]+)"/g)]
+    .map(([, value]) => new URL(value.replaceAll('&amp;', '&'), 'https://mycel-chat.com/'))
+    .filter(url => appleHosts.has(url.hostname));
+  if (appleInstall) {
+    assert.ok(links.length, 'Missing Apple install link');
+    for (const link of links) assert.equal(link.href, new URL(appleInstall).href);
+  } else {
+    assert.equal(links.length, 0, 'Unexpected Apple install link');
+  }
+}
+if (appleInstall) {
   assert.doesNotMatch(overview, /Coming soon/);
 } else {
   assert.match(overview, /<div class="platform-option">[^]*?iPhone and iPad[^]*?Coming soon/);
-  assert.doesNotMatch(home, /testflight\.apple\.com|apps\.apple\.com/);
 }
-async function screenshotSize(path) {
+async function pngSize(path) {
   const file = await readFile(new URL(`./dist/${path}`, import.meta.url));
   assert.equal(file.toString('ascii', 1, 4), 'PNG', path);
   return [file.readUInt32BE(16), file.readUInt32BE(20)];
 }
 assert.ok(home.includes('<meta property="og:image" content="https://mycel-chat.com/assets/mycel-social.png">'));
-assert.deepEqual(await screenshotSize('assets/mycel-social.png'), [1280, 640]);
+assert.deepEqual(await pngSize('assets/mycel-social.png'), [1280, 640]);
 assert.ok((await read('support/index.html')).includes('id="link-devices"'));
-if (process.env.MYCEL_IOS_INSTALL_URL) {
-  const url = process.env.MYCEL_IOS_INSTALL_URL.replaceAll('&', '&amp;');
-  for (const html of [home, invite]) assert.ok(html.includes(`href="${url}"`));
-} else {
-  assert.doesNotMatch(invite, /testflight\.apple\.com|apps\.apple\.com/);
-}
 console.log('Invite associations, install destinations, platform logos and support pages passed.');

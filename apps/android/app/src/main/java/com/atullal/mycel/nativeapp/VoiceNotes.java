@@ -65,7 +65,7 @@ final class VoiceNotes {
     }
 
     private static final Map<String, Shape> shapes = new HashMap<>();
-    /** Where each message was left, so a paused or seeked message resumes there. */
+    /** Resume at the last playback position after pausing or seeking. */
     private static final Map<String, Long> positions = new HashMap<>();
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static final ExecutorService decoder = Executors.newSingleThreadExecutor();
