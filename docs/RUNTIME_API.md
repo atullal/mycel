@@ -1103,15 +1103,17 @@ server refuses anything but a loopback address.
 | `GET /api/file?path=<path>` | Serves an attachment file. |
 
 `/api/cmd` runs every command in [Commands](#commands) except the
-[host-only](#host-only-commands) ones. Over HTTP, `send_message` accepts only
-paths under the data directory's `uploads/` folder, where `/api/upload` puts
-files, so an attachment cannot be forwarded by its `localPath`.
+[host-only](#host-only-commands) ones. Send a JSON object with named arguments.
+An empty body or `null` means no arguments. The command body limit is 256 KiB.
+Upload file contents separately. For `send_message` attachments and `set_photo`,
+use the exact paths returned by `/api/upload`. Pass a null path to clear a photo.
+A downloaded attachment's `localPath` cannot be used as an upload.
 
 `/api/upload` streams the body to disk with no size limit. It answers `507`
 when the announced `Content-Length` would leave too little free disk.
 
-`/api/file` serves files under the data directory's `files/` and `uploads/`
-folders only. Responses are streamed, support `Range`, and carry
+`/api/file` accepts exact paths to completed attachments and uploads in the
+device's `files/` and `uploads/` folders. It rejects links and partial downloads. Responses are streamed, support `Range`, and carry
 `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`.
 
 ### Access control
