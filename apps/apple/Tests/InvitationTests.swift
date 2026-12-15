@@ -333,6 +333,53 @@ final class InvitationTests: XCTestCase {
         XCTAssertTrue(app.buttons["Copied"].firstMatch.waitForExistence(timeout: 5))
     }
 
+    /// The requester need not own a companion. Only the other participant
+    /// can choose devices on their side. No fixture traffic leaves this test.
+    @MainActor func testShareRequestWithoutLocalCompanions() async throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "invite", withExtension: "txt"))
+        app.launchArguments = ["-AppleLanguages", "(en)"]
+        app.launchEnvironment["MYCEL_TEST_PROFILE"] = UUID().uuidString
+        app.launchEnvironment["MYCEL_NET"] = "lan"
+        app.launchEnvironment["MYCEL_IP"] = "0"
+        app.launchEnvironment["MYCEL_LINKS"] = "none"
+        app.launchEnvironment["MYCEL_DEBUG_NAMED"] = "1"
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.buttons["Start a chat"].firstMatch.waitForExistence(timeout: 20))
+        var invite = URLComponents()
+        invite.scheme = "mycel-native"
+        invite.host = "invite"
+        invite.fragment = try String(contentsOf: fixture, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        try await openInvite(XCTUnwrap(invite.url), app: app)
+        let add = app.buttons["Add Contact"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        add.tap()
+
+        let info = app.descendants(matching: .any)["chatActions"].firstMatch
+        XCTAssertTrue(info.waitForExistence(timeout: 25))
+        info.tap()
+        let sharing = app.buttons["shareWithDevices"].firstMatch
+        XCTAssertTrue(sharing.waitForExistence(timeout: 8))
+        if !sharing.isHittable { app.swipeUp() }
+        sharing.tap()
+
+        let start = app.buttons["sharingStart"].firstMatch
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        capture("Request without a local companion", app: app)
+        XCTAssertTrue(start.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        if !start.isHittable { app.swipeUp() }
+        start.tap()
+        let cancel = app.buttons["sharingCancelRequest"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+        capture("Waiting for the other person", app: app)
+        if !cancel.isHittable { app.swipeUp() }
+        cancel.tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        XCTAssertTrue(start.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+    }
+
     /// Restarting between each exchange also exercises recovery of the pending offer
     /// and response. Both profiles use disposable, independent storage.
     @MainActor func testLinkTwoProfilesAcrossRelaunches() throws {

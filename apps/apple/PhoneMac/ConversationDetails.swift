@@ -265,7 +265,7 @@ struct ConversationDetails: View {
         case .delivery: "Delivery device"
         case .appearance: String(localized: "Chat color")
         case .safety: "Safety code"
-        case .sharing: "Share with my other devices"
+        case .sharing: String(localized: "Share with my other devices")
         }
     }
 
@@ -457,7 +457,7 @@ struct ConversationDetails: View {
             if chat.canReply {
                 Button { push(.sharing) } label: {
                     LinkRow(icon: "laptopcomputer.and.iphone", title: "Share with my other devices", showsDivider: false)
-                }.buttonStyle(.plain)
+                }.buttonStyle(.plain).accessibilityIdentifier("shareWithDevices")
             }
         }
     }

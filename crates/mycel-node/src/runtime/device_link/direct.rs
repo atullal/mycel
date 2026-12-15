@@ -300,11 +300,21 @@ impl Runtime {
                 );
                 if let Some(current) = existing {
                     ensure!(current.receipt.is_none(), "Already approved");
-                    if confirm {
-                        return self.share_status(Some(current));
-                    }
+                    // Reopening a message must not present an editable picker for an
+                    // answer we have already signed. Only retry the same selection.
+                    ensure!(
+                        confirm,
+                        "You already approved this request. Open Share with my other devices to see your response."
+                    );
+                    let signed = &current.consent.as_ref().context("Missing local approval")?.body.devices;
+                    ensure!(
+                        signed.len() == ids.len()
+                            && signed.iter().all(|d| ids.contains(&hex_id(&card_id(&d.card))) && d.still_linked(links)),
+                        "This request was approved with a different selection. Review the original response."
+                    );
+                    return self.share_status(Some(current));
                 }
-                ensure!(existing.is_some() || !shares.used.contains_key(&digest), "This invitation was cleared");
+                ensure!(!shares.used.contains_key(&digest), "This invitation was cleared");
                 if !confirm {
                     return Ok(json!({"step":"accept","name":o.owner.name,"devices":describe(&o.devices)}));
                 }

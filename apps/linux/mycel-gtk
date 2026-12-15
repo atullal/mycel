@@ -676,6 +676,15 @@ def label(text, style=None, xalign=0, heading=0):
     return widget
 
 
+def wrap_identifier(widget):
+    """Wrap long device IDs without displaying extra hyphens at line breaks."""
+    widget.set_wrap(True)
+    widget.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+    attrs = Pango.AttrList.new()
+    attrs.insert(Pango.attr_insert_hyphens_new(False))
+    widget.set_attributes(attrs)
+
+
 def announce(widget, text, high=False):
     """Have Orca speak `text` (GTK 4.14 and later)."""
     if widget is not None and hasattr(widget, "announce"):
@@ -4662,8 +4671,7 @@ class Messenger(Gtk.Application):
         sheet.actions = [action for _caption, action in actions]
         if text:
             words = label(text, "sheet-text t-body")
-            words.set_wrap(True)
-            words.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+            wrap_identifier(words)
             words.set_max_width_chars(46)
             words.set_selectable(True)
             sheet.add(words)
@@ -6486,21 +6494,24 @@ class Messenger(Gtk.Application):
 
 
     @staticmethod
-    def device_caption(device):
-        # Keep the identifier separate from the untrusted, possibly duplicated name.
-        name = " ".join(device["name"].split()) or _("Unnamed device")
-        return isolate(name) + " · " + device["id"][:8]
+    def sharing_name(name):
+        # A display name cannot insert another row or reorder the identifier.
+        clean = re.sub(r"[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]", "", name)
+        return isolate(" ".join(clean.split()) or _("Unnamed device"))
+
+    def device_caption(self, device):
+        return self.sharing_name(device["name"]) + "\n" + device["id"]
+
+    def sharing_devices(self, devices):
+        return "\n\n".join(self.device_caption(d) for d in devices) or _("None selected")
 
     def sharing_summary(self, review):
-        def names(devices, empty):
-            return "\n".join(self.device_caption(d) for d in devices) or empty
-
         lines = [
-            _("Devices selected by {name}").format(name=isolate(" ".join(review["name"].split()))),
-            names(review["devices"], _("No devices selected by the other person")),
+            _("Devices selected by {name}").format(name=self.sharing_name(review["name"])),
+            self.sharing_devices(review["devices"]) if review["devices"] else _("No devices selected by the other person"),
         ]
         if review["step"] != "accept":
-            lines.extend(["", _("Your selected devices"), names(review["ownDevices"], _("None selected"))])
+            lines.extend(["", _("Your selected devices"), self.sharing_devices(review["ownDevices"])])
         return "\n".join(lines)
 
     def select_devices(self, chat, *, review=None, confirm=None):
@@ -6512,10 +6523,12 @@ class Messenger(Gtk.Application):
                 box.append(label(_("Your linked devices"), "t-name", heading=2))
             for device in devices:
                 caption = self.device_caption(device)
-                words = label(caption, "t-body")
-                words.set_wrap(True)
-                words.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
-                words.set_max_width_chars(36)
+                words = stack(2)
+                for line, style in zip(caption.split("\n"), ("t-body", "t-meta")):
+                    text = label(line, style)
+                    wrap_identifier(text)
+                    text.set_max_width_chars(36)
+                    words.append(text)
                 toggle = Gtk.CheckButton(child=words)
                 toggle.update_property([Gtk.AccessibleProperty.LABEL], [caption])
                 box.append(toggle)
@@ -6587,12 +6600,14 @@ class Messenger(Gtk.Application):
             ]
             if other:
                 choices.append((_("Open shared chat"), lambda: self.select(other)))
-            self.dialog(
-                _("Device sharing"),
+            text = (
                 _("Send this request in your existing chat so they can review it.")
-                if request else _("Send this approval in your existing chat so they can review it."),
-                choices,
+                if request else _("Send this approval in your existing chat so they can review it.")
             )
+            if result["step"] in ("offer", "response"):
+                # A saved step has already been signed. Never rebuild it from current links.
+                text += "\n\n" + _("Your selected devices") + "\n" + self.sharing_devices(result["devices"])
+            self.dialog(_("Device sharing"), text, choices)
         elif result["step"] == "pending":
             self.dialog(
                 _("Waiting for the shared chat"),

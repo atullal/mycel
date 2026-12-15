@@ -812,7 +812,7 @@ extension ChatMessage {
     /// One clean line for chat lists: the first line of the text, or what was attached.
     var previewLine: String {
         if deleted { return "Message deleted" }
-        if isSharingCode { return "Private chat sharing" }
+        if isSharingCode { return String(localized: "Private chat sharing") }
         let text = (displayBody ?? body).trimmingCharacters(in: .whitespacesAndNewlines)
         if let first = text.split(whereSeparator: \.isNewline).first {
             return String(first).trimmingCharacters(in: .whitespaces)

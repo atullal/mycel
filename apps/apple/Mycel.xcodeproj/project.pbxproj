@@ -45,6 +45,7 @@
 		24D6BF372964845FAC0F4F1E /* portrait5.png in Resources */ = {isa = PBXBuildFile; fileRef = DACE084DEDE20EF69AA0ADA5 /* portrait5.png */; };
 		250FDFD4E2C10F77A562F585 /* ConversationAppearanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 396948A93F86AB3E1CC105C4 /* ConversationAppearanceTests.swift */; };
 		2527D42912A64A5B22D7FFDA /* portrait4.png in Resources */ = {isa = PBXBuildFile; fileRef = A890DB53F18267F47EE4C67C /* portrait4.png */; };
+		26BE590CAD1A9F1B937A60F2 /* SharingConsent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BAA2F7246256F29F1A16FA0 /* SharingConsent.swift */; };
 		276A1CE6805409543E45B34F /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = BADD84A02DDBD2BB97E99D01 /* ShareViewController.swift */; };
 		276BEDF700F9B77CA10DF0B5 /* Haptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AB0F0D0CE7F0BEAA7A936C2 /* Haptics.swift */; };
 		2B29FAEB980C245AF16153E2 /* VoIPDelivery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A808A7F1809E50A115A51A0 /* VoIPDelivery.swift */; };
@@ -175,6 +176,7 @@
 		B65598E9FC49899F374AFA7F /* BackgroundWork.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB876189FE137AEDD4516397 /* BackgroundWork.swift */; };
 		B704FFA11ACB46A2B24D81B8 /* AppShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6B153574C6A59EEECE7A691 /* AppShell.swift */; };
 		B8190A296B7CDF1C8727632A /* portrait6.png in Resources */ = {isa = PBXBuildFile; fileRef = 2C1179E26C4065068D10A5B8 /* portrait6.png */; };
+		BB02417D3A830C5FF9DA7B32 /* SharingConsent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BAA2F7246256F29F1A16FA0 /* SharingConsent.swift */; };
 		BD57049AF090752EA54030E7 /* portrait6.png in Resources */ = {isa = PBXBuildFile; fileRef = 2C1179E26C4065068D10A5B8 /* portrait6.png */; };
 		BD8C3E91B0EA9E351FCBCA43 /* portrait1.png in Resources */ = {isa = PBXBuildFile; fileRef = 393BAF614FC839C736A0D798 /* portrait1.png */; };
 		C05C64E5C1FDEEBAD65CBD78 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = A1A0AC43A3BDCC6B85750D47 /* Localizable.strings */; };
@@ -343,6 +345,7 @@
 		45BFF3ECE2B5F81832A9C765 /* ShareOutbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareOutbox.swift; sourceTree = "<group>"; };
 		46567C6B27387A2B019AD702 /* CommunicationIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunicationIntents.swift; sourceTree = "<group>"; };
 		48BEE14A1C0C287F81323CC8 /* ConversationComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationComposer.swift; sourceTree = "<group>"; };
+		4BAA2F7246256F29F1A16FA0 /* SharingConsent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharingConsent.swift; sourceTree = "<group>"; };
 		4DCDD5847E290CAB8D2A93D9 /* portrait2.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = portrait2.png; sourceTree = "<group>"; };
 		540BD85EB3C9F1877E0E73E1 /* Engine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Engine.swift; sourceTree = "<group>"; };
 		5C170A112550E325C4EAFBF2 /* MycelTokens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MycelTokens.swift; sourceTree = "<group>"; };
@@ -603,6 +606,7 @@
 				3C94C1E997DABAE6DF56D01D /* SharedMedia.swift */,
 				0BCF4F3C3D96FB46D22DDC56 /* SharedPrivateChat.swift */,
 				45BFF3ECE2B5F81832A9C765 /* ShareOutbox.swift */,
+				4BAA2F7246256F29F1A16FA0 /* SharingConsent.swift */,
 				8FAE333013E20B6EFA988906 /* SystemCalls.swift */,
 				7388922DD143AEA979A4325C /* SystemSettingsLink.swift */,
 				72EA44481BFE4C4C7DB973E3 /* VoiceNotePlayer.swift */,
@@ -1121,6 +1125,7 @@
 				AEC02A7B00CFCBE8023E63FF /* ShareOutbox.swift in Sources */,
 				D253C2F0E75CFA670FE5F80C /* SharedMedia.swift in Sources */,
 				AABB6CFB9C558DA60640DCD5 /* SharedPrivateChat.swift in Sources */,
+				BB02417D3A830C5FF9DA7B32 /* SharingConsent.swift in Sources */,
 				D956A4C35118C98D6DEB7D64 /* SystemCalls.swift in Sources */,
 				D5E70C2F0563312738DBF4A2 /* SystemSettingsLink.swift in Sources */,
 				2B29FAEB980C245AF16153E2 /* VoIPDelivery.swift in Sources */,
@@ -1195,6 +1200,7 @@
 				52C68A2143B78876DDB949D4 /* ShareOutbox.swift in Sources */,
 				ED0B3F0BDCB51A94ED60D711 /* SharedMedia.swift in Sources */,
 				864CCC1E7D95E84F0D0690A9 /* SharedPrivateChat.swift in Sources */,
+				26BE590CAD1A9F1B937A60F2 /* SharingConsent.swift in Sources */,
 				693544CFAA7B9E6636FCCA40 /* SystemCalls.swift in Sources */,
 				FE6CF3AEB74195D8913437ED /* SystemSettingsLink.swift in Sources */,
 				5CA2C97A4BEDD562BBBA42DE /* VoIPDelivery.swift in Sources */,

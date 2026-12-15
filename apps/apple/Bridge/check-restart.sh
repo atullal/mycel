@@ -7,3 +7,7 @@ trap 'rm -rf "$tmp"' EXIT
 cat PhoneMac/Engine.swift Bridge/EngineRestartTest.swift > "$tmp/Engine.swift"
 xcrun swiftc -parse-as-library -swift-version 5 -DDEBUG -O "$tmp/Engine.swift" -o "$tmp/restart"
 MYCEL_NET=local MYCEL_DATA_DIR="$tmp/profile" "$tmp/restart"
+
+# The Apple CI job runs these standalone Swift tests without starting an app.
+xcrun swiftc -parse-as-library -swift-version 5 PhoneMac/SharingConsent.swift Bridge/SharingConsentTest.swift -o "$tmp/consent"
+"$tmp/consent"

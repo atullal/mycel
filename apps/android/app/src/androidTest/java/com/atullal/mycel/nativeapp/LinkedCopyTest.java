@@ -46,9 +46,11 @@ public final class LinkedCopyTest {
     public void linkedSharingCodeRemainsPlainText() throws Exception {
         JSONObject message = new JSONObject().put("body","MD1-ABCDEF").put("displayBody","spoof");
         assertEquals(true, call("isShareCode", message));
+        Context context = runner.getTargetContext();
+        assertEquals(context.getString(R.string.direct_preview), ChatsActivity.displayBody(context, message));
         message.put("linkedCopy",true);
         assertEquals(false, call("isShareCode", message));
-        assertEquals("MD1-ABCDEF", call("displayBody", message));
+        assertEquals("MD1-ABCDEF", ChatsActivity.displayBody(context, message));
     }
 
     @Test

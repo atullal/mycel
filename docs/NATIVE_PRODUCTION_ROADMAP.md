@@ -36,9 +36,9 @@ chat.
 
 | Check | Result | Still to verify |
 | --- | --- | --- |
-| [Device-link tests](../crates/mycel-node/tests/device_link.rs) and isolated upgrade | Ten integration cases passed. In a separate build 6 to 7 test, notes appeared both ways and one queued reply arrived once after both profiles restarted. | Independent operation while the original is offline and media access in copied chats remain gaps. |
+| [Device-link tests](../crates/mycel-node/tests/device_link.rs) and isolated upgrade | Eleven integration cases passed, including retries with reordered and changed device lists. In a separate build 6 to 7 test, notes appeared both ways and one queued reply arrived once after both profiles restarted. | Independent operation while the original is offline and media access in copied chats remain gaps. |
 | Two Macs on private build 7 | Both showed read and send access after upgrading an existing link. A second group-only link kept its permissions. | The remote UI check timed out before confirming the test note. Repeat receipt and reply checks on hardware. |
-| Physical iPhone | A development-signed update from 0.1.0 build 2 to 0.1.1 build 7 installed in place. | Confirm profile continuity, linking and delivery after relaunch on a physical phone. |
+| Physical iPhone | Development-signed updates from 0.1.0 build 2 to 0.1.1 build 7 and then build 10 installed in place. | Confirm profile continuity, linking and delivery after relaunch on a physical phone. |
 
 ## Historical review · 2 December 2026
 
