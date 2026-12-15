@@ -1,6 +1,6 @@
 # Mycel store copy
 
-English (US) working copy for the native clients. Use the blocks as separate fields. Reserve the beta instructions for tester channels. Publish the production copy only after the integrated build passes review. This draft describes the private 0.1.1 candidate. Public downloads remain on 0.1.0.
+English (US) working copy for the native clients. Use the blocks as separate fields. Reserve the beta instructions for tester channels. Publish the production copy only after the integrated build passes review. The public 0.1.1 downloads support group-only links. The descriptions below assume the newer native build with optional history sharing. Check these controls on the exact store build before using the copy.
 
 ## Apple App Store
 
@@ -36,7 +36,7 @@ Review new requests, block a sender or compare safety codes with someone you kno
 
 Save a note or link a device
 
-Choose Message yourself for a private chat in this profile. Link devices to share selected groups and their available history. Your existing private chats and personal notes stay on the devices where you created them.
+Save reminders and files in Message yourself. Link devices you own to share selected groups. If you approve history sharing on both devices, you can also read chat text and notes on either one. Replies in copied chats go through the original device when it reconnects. Files stay on the original device.
 
 Keep your history
 
@@ -86,7 +86,7 @@ Choose Local only during setup or use the internet to reach people farther away.
 
 Save notes and link devices
 
-Choose Message yourself for reminders and files. You can link devices after setting up separate profiles. Selected groups can share available history. Your existing private chats and personal notes stay on their original devices.
+Save reminders and files in Message yourself. Link devices you own to share selected groups. If you approve history sharing on both devices, you can also read chat text and notes on either one. Replies in copied chats go through the original device when it reconnects. Files stay on the original device.
 
 Look after your conversations
 
@@ -108,7 +108,9 @@ Try Mycel with someone you know. Exchange a contact code, send a message and try
 2. Send a short message and reply from the other device. Try a photo and a voice message.
 3. On a shared network that allows devices to communicate, try Local only. Disconnect one device, send another message and reconnect. Check for a single copy and an accurate delivery status.
 4. Restart both apps. Check that the conversation is still there. If an upgrade asks you to create a new identity, stop and preserve the original installation.
-5. Choose New chat → Message yourself on each device. Save different notes. Link the profiles under Linked devices, selecting an existing group you manage. Check the group history, then check that notes and old one-to-one chats stayed separate.
+5. Save different test notes in New chat → Message yourself on each device. Create a group-only link with a test group you manage. Check that group history arrives and earlier private chats and notes stay separate.
+   - Choose Share chat history on that link. Cancel once and verify the group still works. Start again and approve on both devices. Look for one copy of each note and the earlier chat text on each device.
+   - Send a text from a copied chat while the original device is offline. Restart both devices and reconnect. Check that the recipient gets one reply in the original conversation. Verify that a file label in a copied chat does not expose the file.
 6. Check that Help deliver messages for others starts on. Switch it off and restart. Confirm your choice is remembered.
 7. Create a group invitation. Review its reference on both devices and approve the reply. Check that the new member can send and receive messages.
 8. Report the build, operating system, steps and expected result. Leave out chat contents, invitation codes, keys, addresses and backups. Use private vulnerability reporting for security issues.

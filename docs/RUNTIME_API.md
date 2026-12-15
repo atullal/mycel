@@ -1,7 +1,7 @@
 # Mycel runtime API
 
 This is the reference for the API that apps and hosts use to talk to the Mycel
-runtime: its commands, events and data types. The same commands are reachable
+runtime: its commands, events and data types. The shared commands are reachable
 from Rust, as Tauri commands in the native host, over the local HTTP API of
 `mycel serve`, and through the TypeScript SDK. It is for people who build an
 app on Mycel or put a new host around the runtime.
@@ -47,6 +47,9 @@ The API is defined in these files:
 | `apps/host/src-tauri/src/commands.rs` | the Tauri commands |
 | `crates/mycel-cli/src/main.rs` | `mycel serve` and its HTTP routes |
 | `packages/sdk/src/types.ts`, `client.ts`, `transport.ts` | the SDK's mirror of the above |
+
+The [native device-link commands](#native-device-links) use a separate
+bridge. They are unavailable through the shared HTTP and SDK command set.
 
 ### Conventions
 
@@ -372,16 +375,17 @@ Field names are as they appear in JSON. The Rust definitions are in
 
 | Field | Type | Meaning |
 |---|---|---|
-| `id` | `ConversationId` | The conversation's id: the lowest of `aliases`. |
+| `id` | `ConversationId` | The lowest local alias or a display ID for an imported conversation. |
+| `linkedCopy?` | `boolean` | True for a [copied conversation](#native-device-links). Defaults to false. |
 | `aliases` | `ConversationId[]` | Every space shown as this conversation, `id` included. |
 | `threadKey` | `string` | A stable local identity for UI state and notifications. Never a space id. |
 | `title` | `string` | The title, or the other members' names if there is none. |
 | `direct` | `boolean` | A conversation between two people. |
-| `members` | `Member[]` | The members, this device first, then by name. |
+| `members` | `Member[]` | Local membership, this device first, then by name. Empty for a copied conversation. |
 | `lastMessage` | `MessageView` or `null` | The newest message that is neither deleted nor hidden here. |
 | `unread` | `number` | Messages from others after this device's read marker. |
 | `active` | `boolean` | False once this device has left or been removed. |
-| `myRole` | `MemberRole` or `null` | This device's role; `null` when not a member. |
+| `myRole` | `MemberRole` or `null` | Local role or `null` without membership. On a copied chat, `member` permits text and `readOnly` permits viewing only. |
 | `request` | `boolean` | A [message request](#how-message-requests-work) not yet accepted. |
 | `invitedBy` | `PeerId` or `null` | Who added this device, for a request. |
 
@@ -400,7 +404,8 @@ Field names are as they appear in JSON. The Rust definitions are in
 | Field | Type | Meaning |
 |---|---|---|
 | `id` | `MessageId` | The message. |
-| `conversation` | `ConversationId` | The space the message was written in. |
+| `linkedCopy?` | `boolean` | True for an imported or queued linked message, including one in a local thread. Defaults to false. |
+| `conversation` | `ConversationId` | The original space for local messages or the displayed conversation for linked copies. |
 | `author` | `PeerId` | Who wrote it. |
 | `authorName` | `string` | Their name. |
 | `sentAt` | `number` | The author's clock when it was written. Display only. |
@@ -616,6 +621,44 @@ Administering a direct chat never splits it:
 
 After leaving, the chat's history is one inactive conversation. Its
 `threadKey` differs from that of a new chat with the same person.
+
+### Native device links
+
+The [native bridge](../crates/mycel-native/src/lib.rs) delegates these
+commands to [Runtime::device_link_command](../crates/mycel-node/src/runtime/device_link.rs).
+Keep the codes private. A device link can grant the ability to read past
+and future private text and notes and to send text as the other profile.
+
+1. For a new link, call `link_offer` with `groups` (up to 12 distinct IDs
+   of ordinary groups you administer) and `fullHistory` (default false).
+   An empty list is valid. To extend an existing group-only link, use
+   `{upgrade: peerId, groups: [], fullHistory: true}` instead. Use the
+   `id` from `link_devices` for the intended peer.
+2. On each code entry, call `link_preview` with `{code}`. Show the peer,
+   groups, scope and expiry. The steps are `accept` on the second device,
+   `authorize` on the first and `finish` on the second. An upgrade preview
+   has `upgrade: true` and no new groups. Never infer consent from an
+   existing group link.
+3. Only after approval, call `link_confirm` with that exact code and the
+   reviewed `fullHistory` value. Pass the resulting `response` and then
+   `receipt` codes to the other device. The final result has `step: "linked"`.
+   Verify both ends with `link_devices`. A local grant alone does not
+   establish that the other device finished or that any message arrived.
+
+Use `link_pending` to restore an offer or response and `link_cancel` to
+clear a pending exchange. For an upgraded pair, `canRetryUpgrade` indicates
+when the initiator can retrieve the final code with `link_retry`. Use
+`link_revoke` to remove access. Both commands take `{id}`. Check the
+returned `state` and `remaining` groups before reporting completion. See
+[revocation and recovery](TRUST.md#linking-revocation-and-recovery).
+
+**Rendering and sending.** The combined timeline can contain imported
+messages alongside local ones. Check `linkedCopy` on each message. Treat
+its author and delivery fields as display information. A copied file name
+has no downloadable blob. On a copied chat with `myRole: "member"`,
+`send_message` queues plain text up to 4,096 UTF-8 bytes for the original
+device. Omit reply targets and attachments. The original device rechecks
+access before sending. Use local chat controls only for local messages.
 
 ### Groups and membership
 

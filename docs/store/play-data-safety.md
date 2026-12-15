@@ -4,13 +4,15 @@
 
 ## Build and scope
 
-The signed standard build uses package `com.atullal.mycel.nativeapp`, version 0.1.1, code 4, arm64, min SDK 26 and target SDK 36. The signed AAB has SHA-256 `a36bbf826c68698721989f7908cd17f2baba31bedcaef72ee49a7c01c868c222`. The Android 16 emulator showed nearby name sharing off on a new profile and after a beta upgrade. Changing the switch persisted across relaunches. Earlier releases can still share a name automatically.
+The previously reviewed standard build uses package `com.atullal.mycel.nativeapp`, version 0.1.1, code 4, arm64, min SDK 26 and target SDK 36. The signed AAB has SHA-256 `a36bbf826c68698721989f7908cd17f2baba31bedcaef72ee49a7c01c868c222`. The Android 16 emulator showed nearby name sharing off on a new profile and after a beta upgrade. Changing the switch persisted across relaunches. Earlier releases can still share a name automatically.
 
 The [Gradle configuration](../../apps/android/app/build.gradle), release dependency tree and generated BuildConfig showed ZXing, AndroidX, no Firebase dependency and an empty wake endpoint. The [standard wake implementation](../../apps/android/app/src/local/java/com/atullal/mycel/nativeapp/WakeDelivery.java) cannot receive provider wakes. Confirm the exact artifacts across regions and active tracks. Google uses a package-wide disclosure. Reconcile any wake-enabled build, SDK changes and the new share and calling paths first.
 
 **Help deliver messages for others** is on by default when this profile has no saved choice. Users can turn it off under Settings → Delivery to clear held bundles. A carrier can see sender and recipient identifiers, timing and a size bucket. It holds sealed messages for up to seven days. Review this path when assessing identifiers, contacts and retention. Nearby name sharing remains off by default.
 
-**Message yourself** stores private notes in the current profile. Encrypted profile backups can contain those notes. Linking devices does not copy them to the other profile.
+**Message yourself** stores private notes in the current profile. Encrypted profile backups can contain those notes. Group-only links in the public 0.1.1 downloads keep notes separate.
+
+**Reassess before distributing history sharing.** The newer native code lets two devices approve copying past and future chat text, names, timestamps, personal notes and attachment labels. Either device can queue text for the original device to send. Unlinking stops future transfers but cannot recall copies already saved elsewhere. Review the [link permissions](../TRUST.md#linking-revocation-and-recovery), disclosure worksheet, privacy notice and final signed bundle together before submission. The earlier bundle digest and CSV do not verify these changes.
 
 ## Nearby session and sharing controls
 

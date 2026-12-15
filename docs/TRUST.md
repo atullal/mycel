@@ -1604,19 +1604,34 @@ follow-on designs.
 identifiers and network information. In the current native sources, showing a
 profile name to people nearby is opt-in. Cards sent to strangers omit the
 nickname by default. Codes deliberately shared with someone can include a
-name. The December download predates this change.
+name. The 0.1.0 beta could disclose a name automatically. Nearby name
+sharing starts off in the public 0.1.1 beta.
 
 ### Linking, revocation and recovery
 
-Each installation has its own keys. Group-only links, including all
-0.1.1 links, grant membership only in selected groups. The separate shared
-chat flow still requires both people's approval for a new conversation.
+Each installation has its own keys. The public 0.1.1 downloads support
+group-only links. Selecting a group admits the second device as a member.
+Both people must still approve a new shared private conversation.
 
-**Read and send as me** is a separate, bilateral grant. Its invitation
-uses a distinct signing domain. The response commits to the signed offer,
-and the final receipt commits to the signed response. Both installations
-must confirm this scope. A previous link cannot acquire it by upgrading.
-A linked device can read past and future admitted chat text, names,
+Current native builds support two ways to grant access to chat history.
+Both require explicit approval on both devices.
+
+- **Read and send as me** on a new link uses a distinct signing domain.
+  The response commits to the signed invitation and the final receipt
+  commits to the signed response.
+- **Share chat history** on an existing group-only link starts a fresh
+  [signed exchange](../crates/mycel-node/src/runtime/device_link/upgrade.rs).
+  It binds the original approval digest, both device keys, a nonce and an
+  expiry. Each step signs the preceding one. The original membership
+  certificate stays intact. Unlinking and pairing again invalidates codes
+  for the previous pair.
+
+Installing an update alone leaves the link's permissions unchanged.
+A ten-minute deadline limits the code exchange. It does not expire a
+completed grant. Cancelling a pending code cannot revoke access that the
+other device has already approved. Unlink to stop future transfers.
+
+With this grant, a device can read past and future admitted chat text, names,
 timestamps, notes and attachment labels. It can send plain text through
 the original device as the original author. Treat a lost device as a
 compromise of these capabilities. Never send pairing codes to others.

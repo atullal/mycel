@@ -7,8 +7,8 @@ network, over the internet or through other Mycel devices.
 > **Use non-sensitive conversations for the beta.** Mycel's cryptography
 > and trust layer have not had an independent audit.
 
-This guide covers native versions **0.1.0** and **0.1.1** and the
-original Tauri client. Menu names vary by client. The
+This guide covers the **0.1.0** and **0.1.1** downloads, newer native
+builds and the original Tauri client. Menu names vary by client. The
 detailed *Network* panel and *Profile* controls refer to the original
 client. For the public beta, see also [Support](https://mycel-chat.com/support/).
 
@@ -193,6 +193,17 @@ Keep both profiles, even if you've started conversations on each device.
 Open **Settings → Linked devices** on both. Only pair devices you control.
 Keep the codes private and check the other device before each approval.
 
+Check the controls on both devices. The version number alone can be
+misleading because the public beta and newer test builds both say 0.1.1.
+
+| What you see | What you can share |
+| --- | --- |
+| Only group selection in the public beta | The groups you select and their available history. Private chats and notes stay separate. |
+| **Read and send as me** when creating a link | Past and future chat text and notes, plus permission to send text through the original device. |
+| **Share chat history** beside an existing group-only link | The same text access after a new approval on both devices. Keep the existing link and groups. |
+
+**To create a new link**
+
 1. Start on either device. In builds that offer **Read and send as me**,
    turn it on to combine chat text and personal notes on both devices.
    This gives each device permission to send text as you. You can leave
@@ -223,12 +234,14 @@ The old conversation stays separate. The ordinary group controls cannot
 add members to this chat. A device you authorize to read your history
 can still read your copy of the conversation.
 
-**Older versions and group-only links.** The 0.1.1 downloads support
-selected groups and keep private chats and notes separate. Updating
-preserves existing link permissions. To add history sharing to a group-only
-link, update both devices and choose **Share chat history** for the existing
-device. Complete the code exchange on both devices. Existing group memberships
-stay in place. You do not need to unlink first. If 0.1.0 on Mac
+**To add history sharing to an existing link**, choose **Share chat
+history** beside the correct device, then **Create code**. Follow steps
+2–4 above. Check that both devices show **Read and send texts**. Keep
+both apps open while the messages arrive. If the option is missing,
+leave the link in place until both devices have a build that supports it.
+Installing updates alone preserves your existing permissions.
+
+If 0.1.0 on Mac
 hides a code field, keep your data in place and see
 [linking help](https://mycel-chat.com/support/#link-devices).
 
@@ -244,8 +257,11 @@ Open a chat or choose **New chat**, select a contact and send a message.
 On Mac, Return sends and Shift-Return inserts a new line.
 
 In **0.1.1**, choose **New chat → Message yourself** to save notes and
-files in this profile. Linking profiles does not copy them. An encrypted
-backup can include them, and a paired Watch can show recent messages.
+files in this profile. A group-only link keeps your notes private to this
+profile. If you approve [history sharing](#link-devices-or-move-a-profile),
+both devices show your notes and file names. Open the original device
+for the files. An encrypted backup can include them, and a paired Watch
+can show recent messages.
 
 To change how your messages look in **0.1.1**, open **Chat info → Chat color**.
 Try Petrol, Cranberry, Pine or Periwinkle. **Use default** follows the app

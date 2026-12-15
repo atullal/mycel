@@ -1,6 +1,6 @@
 # Mycel native messenger production roadmap
 
-## Release status · 14 December 2026
+## Release status · 15 December 2026
 
 - The [public native beta](https://mycel-chat.com/#download) is **0.1.1**
   for macOS, Android and Ubuntu. The [invite page](https://mycel-chat.com/invite/),
@@ -16,14 +16,29 @@
   group membership across restart and delivered each text once. The admin
   and joining peer used 0.1.1. Android 14 and 16 emulator upgrades from
   0.1.0 preserved the profile name and identity.
-- **Message yourself** keeps notes with a profile. Linking shares selected
-  groups and leaves previous private conversations separate. See the
-  [user guide](USER_GUIDE.md#link-devices-or-move-a-profile) for the 0.1.0 Mac
-  linking limitation, consent for future messages and backup recovery.
+- The public downloads support group-only links. Previous private chats
+  and **Message yourself** notes stay separate. See the
+  [user guide](USER_GUIDE.md#link-devices-or-move-a-profile) for permissions
+  and recovery.
 - Physical-device upgrades, locked-phone delivery, paired Watch replies,
   radio and router handoffs, accessibility, resource use and independent
   security review remain open. Use the [native guide](../apps/README.md)
   and [release checklist](#go-or-no-go) when qualifying a new package.
+
+### Changes since the public beta
+
+[History sharing](https://github.com/mycel-org/mycel/pull/75) and
+[approval on existing links](https://github.com/mycel-org/mycel/pull/76)
+are in source. The public installers predate these changes. Copied
+conversations support plain text through the original device. File names
+can appear, but attachments, voice recordings and calls need the original
+chat.
+
+| Check | Result | Still to verify |
+| --- | --- | --- |
+| [Device-link tests](../crates/mycel-node/tests/device_link.rs) and isolated upgrade | Ten integration cases passed. In a separate build 6 to 7 test, notes appeared both ways and one queued reply arrived once after both profiles restarted. | Independent operation while the original is offline and media access in copied chats remain gaps. |
+| Two Macs on private build 7 | Both showed read and send access after upgrading an existing link. A second group-only link kept its permissions. | The remote UI check timed out before confirming the test note. Repeat receipt and reply checks on hardware. |
+| Physical iPhone | A development-signed update from 0.1.0 build 2 to 0.1.1 build 7 installed in place. | Confirm profile continuity, linking and delivery after relaunch on a physical phone. |
 
 ## Historical review · 2 December 2026
 

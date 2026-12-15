@@ -546,9 +546,26 @@ share the chat model. Their controls and feature coverage differ.
 | Calls | `mycel-call` and `mycel-video` legs between members |
 | Permissions | Writers post; authors edit and delete their own messages; admins manage membership and the title |
 
-In 0.1.1, **Message yourself** opens a personal chat in one profile.
-Linking devices does not replicate it. A backup can include it and
-a Watch paired to the phone can display recent entries.
+### Linked conversations
+
+**Message yourself** opens a personal chat in one profile. Backups can
+include notes and a paired Watch can display recent entries. The public
+0.1.1 downloads keep notes separate when linking devices.
+
+In current native builds, two devices can also approve sharing text history.
+Each device exports its own readable chats over the authenticated link.
+The [history exporter](../crates/mycel-node/src/runtime/device_link/history.rs)
+skips blocked senders, hidden messages and deletions. It includes attachment
+names but omits file contents and keys. A device never forwards an imported
+copy to another linked device.
+
+The [combined view](../crates/mycel-node/src/runtime/linked_view.rs)
+shows both sets of notes together, groups direct chats by contact key and
+prefers an existing local replica of the same space. Matching display names
+alone cannot merge chats. A copied conversation can queue plain text for
+its original device to send. That device must reconnect to deliver it.
+[Link permissions and revocation](TRUST.md#linking-revocation-and-recovery)
+describe the limits of that authority.
 
 ## Reaching devices without a direct link
 
