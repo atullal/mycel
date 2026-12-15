@@ -1550,7 +1550,11 @@ impl Node {
             links.push(Arc::new(m.clone()));
         }
         let builder = match opts.mode {
+            // A loopback IPv4 bind alone leaves Iroh's default IPv6
+            // wildcard socket in place. Local test profiles need neither
+            // wildcard listener.
             NetMode::Local => endpoint_builder()
+                .clear_ip_transports()
                 .relay_mode(iroh::RelayMode::Disabled)
                 .bind_addr(format!("127.0.0.1:{}", opts.port).as_str())?,
             NetMode::Lan => endpoint_builder()
@@ -1596,10 +1600,11 @@ impl Node {
         // the system's Bonjour responder discovers and advertises instead
         // (native_mdns.rs). Only one of the two runs, or they would claim the
         // same instance name. They interoperate: vendor/swarm-discovery.
+        let discover_lan = opts.ip && opts.mode != NetMode::Local;
         let native_lan = cfg!(target_os = "ios")
             || cfg!(target_os = "macos") && std::env::var_os("MYCEL_NATIVE_MDNS").is_some_and(|v| v == "1");
         #[cfg(any(target_os = "macos", target_os = "ios"))]
-        let native_mdns = if opts.mode != NetMode::Local && opts.ip && native_lan {
+        let native_mdns = if discover_lan && native_lan {
             let sockets = endpoint.bound_sockets();
             let port = sockets.iter().find(|a| a.is_ipv4()).or_else(|| sockets.first()).map_or(0, |a| a.port());
             match native_mdns::NativeMdns::start(endpoint.id(), port) {
@@ -1683,7 +1688,7 @@ impl Node {
                 }
             }));
         }
-        if opts.mode != NetMode::Local && !native_lan {
+        if discover_lan && !native_lan {
             tasks.push(tokio::spawn(watch_mdns(inner.clone())));
         }
         if let Some(r) = records {
@@ -2109,6 +2114,16 @@ mod inflight_tests {
 mod discovery_tests {
     use super::*;
     use link::{CustomAddr, TRANSPORT_BLUETOOTH, TRANSPORT_MESH, TRANSPORT_PEER_WIFI};
+
+    #[tokio::test]
+    async fn local_mode_only_binds_loopback() {
+        let node =
+            Node::spawn(Arc::new(DeviceKeys::generate()), NodeOptions::new(NetMode::Local, "loopback")).await.unwrap();
+        let sockets = node.inner.endpoint.bound_sockets();
+        assert!(!sockets.is_empty());
+        assert!(sockets.iter().all(|addr| addr.ip().is_loopback()), "{sockets:?}");
+        node.shutdown().await.unwrap();
+    }
 
     #[tokio::test(start_paused = true)]
     async fn mdns_retries_until_an_interface_returns_with_bounded_backoff() {
