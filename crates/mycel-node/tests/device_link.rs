@@ -469,3 +469,41 @@ async fn two_previous_chats_with_one_peer_merge_by_key_with_stable_pagination() 
         rt.shutdown().await.unwrap();
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelled_history_receipt_cannot_upgrade_a_new_group_only_pairing() {
+    let root = tempfile::tempdir().unwrap();
+    let open = |name: &str| Runtime::open(root.path().join(name), NetworkMode::Local, None);
+    let (a, b) = (open("a").await.unwrap(), open("b").await.unwrap());
+    let approve = |rt: &Runtime, token: &str, history: bool| {
+        let preview = command(rt, "link_preview", json!({"code":token}));
+        assert_eq!(preview["fullHistory"], history);
+        assert!(rt.device_link_command("link_confirm", json!({"code":token, "fullHistory":!history})).is_err());
+        command(rt, "link_confirm", json!({"code":token, "fullHistory":history}))
+    };
+    let offer = code(&command(&a, "link_offer", json!({"groups":[],"fullHistory":true})));
+    let reply = code(&approve(&b, &offer, true));
+    let cancelled = code(&approve(&a, &reply, true));
+    // Owner approval alone cannot make the companion read or send as the owner.
+    assert_eq!(command(&b, "link_devices", json!({})), json!([]));
+    command(&b, "link_cancel", json!({}));
+    command(&a, "link_revoke", json!({"id":b.profile().id}));
+    b.shutdown().await.unwrap();
+    drop(b);
+    let b = open("b").await.unwrap();
+    assert!(b.device_link_command("link_confirm", json!({"code":offer,"fullHistory":true})).is_err());
+    let groups = code(&command(&a, "link_offer", json!({"groups":[]})));
+    let response = code(&approve(&b, &groups, false));
+    let receipt = code(&approve(&a, &response, false));
+    for consent in [false, true] {
+        assert!(b.device_link_command("link_confirm", json!({"code":cancelled,"fullHistory":consent})).is_err());
+        assert!(a.device_link_command("link_confirm", json!({"code":reply,"fullHistory":consent})).is_err());
+    }
+    assert_eq!(approve(&b, &receipt, false)["step"], "linked");
+    for rt in [a, b] {
+        let devices = command(&rt, "link_devices", json!({}));
+        assert_eq!(devices.as_array().unwrap().len(), 1);
+        assert_eq!(devices[0]["fullHistory"], false);
+        rt.shutdown().await.unwrap();
+    }
+}

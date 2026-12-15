@@ -41,6 +41,9 @@ struct Combined {
     chats: Vec<ConversationSummary>,
     extra: BTreeMap<String, Vec<Vec<MessageView>>>,
     sources: BTreeMap<String, Sources>,
+    // A contact can know two separately paired profiles. Keep replies on
+    // the profile shown in the preview, including its exact link generation.
+    direct_origin: BTreeMap<String, (SignPk, Hash32)>,
 }
 
 impl Combined {
@@ -96,6 +99,7 @@ impl Runtime {
             .collect();
         let mut seen = self.node.space_ids().into_iter().collect::<BTreeSet<_>>();
         let mut combined = Combined::default();
+        let mut writable_origins = BTreeSet::new();
         let blocked = self.blocked.lock().clone();
         let hidden = self.hidden_messages.lock().clone();
         for (device, generation, snapshot, queue, unread) in imports {
@@ -164,8 +168,12 @@ impl Runtime {
                 let materialize = messages_for.is_some_and(|id| id == chat.id || chat.aliases.iter().any(|a| a == id));
                 let lists = combined.extra.entry(chat.id.clone()).or_default();
                 let mut rows = Vec::new();
+                let linked_direct = chat.linked_copy && chat.direct;
                 if writable && chat.linked_copy {
                     chat.my_role = Some(MemberRole::Member);
+                    if linked_direct {
+                        writable_origins.insert((index, device, generation));
+                    }
                 }
                 for p in pending {
                     if p.envelope.is_some_and(|id| row.messages.iter().any(|m| m.id == id)) {
@@ -173,6 +181,9 @@ impl Runtime {
                     }
                     let item = queued(p, me, &chat.id);
                     if chat.last_message.as_ref().is_none_or(|last| last.sent_at < item.sent_at) {
+                        if linked_direct {
+                            combined.direct_origin.insert(chat.id.clone(), (device, generation));
+                        }
                         chat.last_message = Some(item.clone());
                     }
                     rows.push(item);
@@ -220,6 +231,9 @@ impl Runtime {
                             .as_ref()
                             .is_none_or(|last| (last.sent_at, &last.id) < (item.sent_at, &item.id))
                     {
+                        if linked_direct {
+                            combined.direct_origin.insert(chat.id.clone(), (device, generation));
+                        }
                         chat.last_message = Some(item.clone());
                     }
                     if !materialize {
@@ -231,6 +245,20 @@ impl Runtime {
                     rows.reverse();
                     lists.push(rows);
                 }
+            }
+        }
+        for (index, chat) in chats.iter_mut().enumerate().filter(|(_, c)| c.linked_copy && c.direct) {
+            // A single profile can own multiple aliases. Its canonical grant
+            // need not be on the alias with the most recent message.
+            if combined.sources.get(&chat.id).is_some_and(|origins| origins.len() == 1) {
+                continue;
+            }
+            if !combined
+                .direct_origin
+                .get(&chat.id)
+                .is_some_and(|&(peer, generation)| writable_origins.contains(&(index, peer, generation)))
+            {
+                chat.my_role = Some(MemberRole::ReadOnly);
             }
         }
         chats.sort_by_key(|c| std::cmp::Reverse(c.last_message.as_ref().map_or(0, |m| m.sent_at)));
@@ -344,6 +372,9 @@ impl Runtime {
         let _guard = self.device_link_lock.lock();
         let me = self.keys.sign_pk();
         for (peer, generation) in self.history_links()? {
+            if view.direct_origin.get(id).is_some_and(|&origin| origin != (peer, generation)) {
+                continue;
+            }
             for row in self.linked_history(peer, generation)? {
                 if !view
                     .sources
@@ -504,6 +535,79 @@ mod tests {
         assert_eq!((seen(&b, &b_notes, "d-only"), seen(&d, &d_notes, "b-only")), (0, 0));
 
         for rt in [a, b, c, d] {
+            rt.shutdown().await.unwrap();
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn reply_uses_the_latest_visible_direct_source_and_never_replays_after_relink() {
+        let home = tempfile::tempdir().unwrap();
+        let open = |name: &str| Runtime::open(home.path().join(name), NetworkMode::Local, None);
+        let (a, d, b, c) =
+            (open("a").await.unwrap(), open("d").await.unwrap(), open("b").await.unwrap(), open("c").await.unwrap());
+        // The two originals have independent keys and separate conversations
+        // on the contact's device. The companion projects them as one thread.
+        let (older, newer) = if a.profile().id < d.profile().id { (&a, &d) } else { (&d, &a) };
+        let (newer_key, older_key) = (newer.keys.sign_pk(), older.keys.sign_pk());
+        let newest_chat = |owner: &Runtime| {
+            connect(owner, &c);
+            owner.add_contact(c.profile().contact_code_full).unwrap();
+            c.add_contact(owner.profile().contact_code_full).unwrap();
+            owner.create_conversation(None, vec![c.profile().id]).unwrap().id
+        };
+        let first = newest_chat(older);
+        let second = newest_chat(newer);
+        older.send_message(first.clone(), "older".into(), None, vec![]).await.unwrap();
+        newer.send_message(second.clone(), "newer".into(), None, vec![]).await.unwrap();
+        wait("Both profiles visible separately to the contact", || c.conversations().len() == 2).await;
+        c.send_message(second.clone(), "reply here".into(), None, vec![]).await.unwrap();
+        wait("Incoming direct message", || seen(newer, &second, "reply here") == 1).await;
+        b.add_contact(c.profile().contact_code_full).unwrap();
+        pair(older, &b);
+        pair(newer, &b);
+        wait("One merged linked thread", || {
+            foreign(&b).is_some_and(|id| seen(&b, &id, "older") == 1 && seen(&b, &id, "reply here") == 1)
+        })
+        .await;
+        let id = foreign(&b).unwrap();
+        assert_eq!(b.combined_chats().unwrap().len(), 1);
+        assert_eq!(b.combined_chat(id.clone()).unwrap().last_message.unwrap().body, "reply here");
+        assert_eq!(b.contacts().into_iter().map(|v| v.id).collect::<Vec<_>>(), vec![c.profile().id]);
+        b.set_peer_blocked(&c.profile().id, true).unwrap();
+        assert!(foreign(&b).is_none());
+        assert!(b.linked_send(&id, "blocked", true).unwrap().is_none());
+        assert!(b.combined_messages(id.clone(), None, None).is_err());
+        b.set_peer_blocked(&c.profile().id, false).unwrap();
+        assert_eq!(seen(&b, &id, "reply here"), 1);
+        let newer_path = if newer_key == a.keys.sign_pk() { "a" } else { "d" };
+        for device in [a, d] {
+            device.shutdown().await.unwrap();
+        }
+        b.linked_send(&id, "queued reply", true).unwrap().unwrap();
+        let generation = {
+            let _guard = b.device_link_lock.lock();
+            let link = |peer| b.history_links().unwrap().into_iter().find(|(key, _)| *key == peer).unwrap().1;
+            let generation = link(newer_key);
+            assert_eq!(b.pending_linked_texts(newer_key, generation).unwrap().len(), 1);
+            assert!(b.pending_linked_texts(older_key, link(older_key)).unwrap().is_empty());
+            generation
+        };
+        b.device_link_command("link_revoke", json!({"id":hex_id(&newer_key)})).unwrap();
+        assert_eq!(seen(&b, &id, "reply here"), 0);
+        assert_eq!(seen(&b, &id, "queued reply"), 0);
+        assert_eq!(seen(&b, &id, "older"), 1);
+        let newer = open(newer_path).await.unwrap();
+        newer.device_link_command("link_revoke", json!({"id":b.profile().id})).unwrap();
+        pair(&newer, &b);
+        wait("Fresh generation restores only the original history", || seen(&b, &id, "reply here") == 1).await;
+        assert_eq!(seen(&b, &id, "queued reply"), 0);
+        assert_eq!(seen(&newer, &second, "queued reply"), 0);
+        {
+            let _guard = b.device_link_lock.lock();
+            assert!(!b.history_links().unwrap().contains(&(newer_key, generation)));
+        }
+        assert_eq!(b.contacts().into_iter().map(|v| v.id).collect::<Vec<_>>(), vec![c.profile().id]);
+        for rt in [newer, b, c] {
             rt.shutdown().await.unwrap();
         }
     }
