@@ -28,6 +28,12 @@ class SelectionTests(unittest.TestCase):
     def select(self, paths, **opts):
         return self.classify(paths, **opts)[0]
 
+    def test_shared_desktop_icons(self):
+        self.assertEqual(self.select(["apps/apple/MacIcons.xcassets/AppIcon.appiconset/mac-16.png"]),
+                         {"apple", "linux"})
+        self.assertEqual(self.select(["apps/apple/MobileIcons.xcassets/AppIcon.appiconset/Mycel.png"]),
+                         {"apple"})
+
     def test_readme_and_its_screenshots(self):
         paths = ["README.md", "docs/screenshots/mac-chat-info-dark.png", "docs/store/screenshots.md"]
         for event in ("pull_request", "merge_group", "push"):

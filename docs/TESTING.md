@@ -141,6 +141,7 @@ even when a PR changes hundreds of files.
 | README, documentation Markdown or documentation screenshots only | No Cargo jobs, platform builds or site deployment |
 | Site, templates or designated web sources only | No Rust workspace matrix or native packages |
 | Android, Apple or Linux app files | Each affected platform, including both Mac and iOS for Apple |
+| Mac app icon catalog | Apple and Linux, which packages the same PNGs |
 | Wake service | Linux, including the wake tests |
 | Rust, shared assets, CI, dependencies or unknown inputs | Full Rust matrix, Rustdoc, rules tests and every native build |
 

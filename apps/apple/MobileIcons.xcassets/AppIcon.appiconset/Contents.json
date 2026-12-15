@@ -1,0 +1,20 @@
+{
+  "images": [
+    {
+      "platform": "ios",
+      "size": "1024x1024",
+      "idiom": "universal",
+      "filename": "Mycel.png"
+    },
+    {
+      "platform": "watchos",
+      "size": "1024x1024",
+      "idiom": "universal",
+      "filename": "Mycel.png"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

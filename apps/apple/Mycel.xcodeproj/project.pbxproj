@@ -41,6 +41,7 @@
 		2218171542F139F18826F0DF /* Inter-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 7428BA91C1FA4988D8164DFC /* Inter-SemiBold.ttf */; };
 		22D13748B8AF5C2512526A5A /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 184891B2610CEE2751EB9792 /* PrivacyInfo.xcprivacy */; };
 		230BE58679B590ECBA585641 /* ProfilePhoto.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3AD23B1898247235367962C /* ProfilePhoto.swift */; };
+		24460B0A18FB766CB6BB92FD /* MobileIcons.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3831B7AB2DA2BBD42565C678 /* MobileIcons.xcassets */; };
 		24D6BF372964845FAC0F4F1E /* portrait5.png in Resources */ = {isa = PBXBuildFile; fileRef = DACE084DEDE20EF69AA0ADA5 /* portrait5.png */; };
 		250FDFD4E2C10F77A562F585 /* ConversationAppearanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 396948A93F86AB3E1CC105C4 /* ConversationAppearanceTests.swift */; };
 		2527D42912A64A5B22D7FFDA /* portrait4.png in Resources */ = {isa = PBXBuildFile; fileRef = A890DB53F18267F47EE4C67C /* portrait4.png */; };
@@ -119,6 +120,7 @@
 		771C9BD8DC32261E9F20C4EA /* Inter-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = E3EE0668AA723A1AAB043A7F /* Inter-Medium.ttf */; };
 		78C843492991F2DA9FF0E62F /* CallAudioRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB623694ECAB4FDB3B578B3E /* CallAudioRoute.swift */; };
 		79A74FEEE1430D06D286B862 /* Loader.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 05C68EEA336577FEA759BC45 /* Loader.xcassets */; };
+		79FF87D9EC46CAAB889236AC /* MacIcons.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 43A3E74E335247E0E05BEC1F /* MacIcons.xcassets */; };
 		7DD928DB9870084A81D1A711 /* portrait2.png in Resources */ = {isa = PBXBuildFile; fileRef = 4DCDD5847E290CAB8D2A93D9 /* portrait2.png */; };
 		7FA3C10A72CABC3E8D165BC9 /* MacMessagePointerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BACE69A146110C57A815DF2 /* MacMessagePointerTests.swift */; };
 		7FE4D8871740291B2CF5BAAC /* AlertCategories.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04BB2019D374DF9C9E033C1A /* AlertCategories.swift */; };
@@ -151,6 +153,7 @@
 		9E82C0079E3D8C492C916CBC /* PhoneCompanion.swift in Sources */ = {isa = PBXBuildFile; fileRef = C70D37941A1DFE553BEF641B /* PhoneCompanion.swift */; };
 		A01474917E695D22ED32EE2A /* CallVideo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FECD77A5E8129343E0AC84D /* CallVideo.swift */; };
 		A4704A499DD2B94A95EF65D3 /* BackgroundDelivery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 733FD41A3F9EEFBD10A8F2D8 /* BackgroundDelivery.swift */; };
+		A77781C2872698B0E551B3CD /* MobileIcons.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3831B7AB2DA2BBD42565C678 /* MobileIcons.xcassets */; };
 		AA69CC722A6EF631F5BB9CEC /* CallScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B84BB802A471C63481FA673F /* CallScreen.swift */; };
 		AABB6CFB9C558DA60640DCD5 /* SharedPrivateChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BCF4F3C3D96FB46D22DDC56 /* SharedPrivateChat.swift */; };
 		AADBA64CDDC54F294C32D385 /* ChatsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 066544ED2A901CC12F163D1D /* ChatsModel.swift */; };
@@ -328,6 +331,7 @@
 		2AC840213285FD2A7DABC4E9 /* CallPictureInPicture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallPictureInPicture.swift; sourceTree = "<group>"; };
 		2C1179E26C4065068D10A5B8 /* portrait6.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = portrait6.png; sourceTree = "<group>"; };
 		3695039D87FF65BC2A55AC4B /* portrait3.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = portrait3.png; sourceTree = "<group>"; };
+		3831B7AB2DA2BBD42565C678 /* MobileIcons.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = MobileIcons.xcassets; sourceTree = "<group>"; };
 		393BAF614FC839C736A0D798 /* portrait1.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = portrait1.png; sourceTree = "<group>"; };
 		396948A93F86AB3E1CC105C4 /* ConversationAppearanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationAppearanceTests.swift; sourceTree = "<group>"; };
 		39BEC62B8154405B4224DBF0 /* portrait0.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = portrait0.png; sourceTree = "<group>"; };
@@ -335,6 +339,7 @@
 		3BE25C086AE84BCB5EBBED57 /* MycelChatColors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MycelChatColors.swift; sourceTree = "<group>"; };
 		3C94C1E997DABAE6DF56D01D /* SharedMedia.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedMedia.swift; sourceTree = "<group>"; };
 		3F1D9EB6BBE7826534E83879 /* LocalDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalDiagnostics.swift; sourceTree = "<group>"; };
+		43A3E74E335247E0E05BEC1F /* MacIcons.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = MacIcons.xcassets; sourceTree = "<group>"; };
 		45BFF3ECE2B5F81832A9C765 /* ShareOutbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareOutbox.swift; sourceTree = "<group>"; };
 		46567C6B27387A2B019AD702 /* CommunicationIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunicationIntents.swift; sourceTree = "<group>"; };
 		48BEE14A1C0C287F81323CC8 /* ConversationComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationComposer.swift; sourceTree = "<group>"; };
@@ -519,6 +524,8 @@
 			children = (
 				EE9B30838B0447D9925DF512 /* Assets.xcassets */,
 				05C68EEA336577FEA759BC45 /* Loader.xcassets */,
+				43A3E74E335247E0E05BEC1F /* MacIcons.xcassets */,
+				3831B7AB2DA2BBD42565C678 /* MobileIcons.xcassets */,
 				731528638830C84B13D1F9A8 /* drawable-nodpi */,
 				9AF038216E6B206C39074B69 /* Info */,
 				A764D0BBD3E276BE38502638 /* inter */,
@@ -888,6 +895,7 @@
 				0D6ED1D66A2FF0E2FF9443BD /* InterDisplay-SemiBold.ttf in Resources */,
 				D4A879046F2070A343C37E44 /* Loader.xcassets in Resources */,
 				C05C64E5C1FDEEBAD65CBD78 /* Localizable.strings in Resources */,
+				A77781C2872698B0E551B3CD /* MobileIcons.xcassets in Resources */,
 				40F4E600AB4E263476A5DF89 /* OFL.txt in Resources */,
 				22D13748B8AF5C2512526A5A /* PrivacyInfo.xcprivacy in Resources */,
 				E87C0D1D869B612410FDCA6A /* portrait0.png in Resources */,
@@ -909,6 +917,7 @@
 				C66ED0393D590A8D61B8FA01 /* Inter-Regular.ttf in Resources */,
 				051DE6FA8FF13E734A78BA7A /* Inter-SemiBold.ttf in Resources */,
 				8157E51E978EF7C90A72FB91 /* InterDisplay-SemiBold.ttf in Resources */,
+				24460B0A18FB766CB6BB92FD /* MobileIcons.xcassets in Resources */,
 				6BDE9E9C5DEEDFB82ED67729 /* OFL.txt in Resources */,
 				F51B49145EAB8AB1B1A23882 /* PrivacyInfo.xcprivacy in Resources */,
 				C12C915DD6EAFE2A9ACFB710 /* portrait0.png in Resources */,
@@ -934,6 +943,7 @@
 				832076292C4DDEB0F7EBD64F /* InterDisplay-SemiBold.ttf in Resources */,
 				79A74FEEE1430D06D286B862 /* Loader.xcassets in Resources */,
 				E50AE23928B35CF1C287DF05 /* Localizable.strings in Resources */,
+				79FF87D9EC46CAAB889236AC /* MacIcons.xcassets in Resources */,
 				9320199AA7138F0FA28FD247 /* OFL.txt in Resources */,
 				6C914A85A6231FB78E9A67AF /* PrivacyInfo.xcprivacy in Resources */,
 				098B12938FDD084A87002A4A /* portrait0.png in Resources */,

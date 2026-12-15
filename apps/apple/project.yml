@@ -116,6 +116,7 @@ targets:
   MycelMobile:
     templates: [Messenger]
     platform: iOS
+    sources: [MobileIcons.xcassets]
     settings:
       base:
         SUPPORTS_MACCATALYST: NO
@@ -141,6 +142,7 @@ targets:
   MycelMac:
     templates: [Messenger]
     platform: macOS
+    sources: [MacIcons.xcassets]
     settings:
       base:
         ENABLE_HARDENED_RUNTIME: YES
@@ -163,6 +165,7 @@ targets:
       - Watch
       - Info/Watch/PrivacyInfo.xcprivacy
       - Assets.xcassets
+      - MobileIcons.xcassets
       - ../artwork/drawable-nodpi
       - path: ../../design/fonts/inter
         excludes: [InterVariable.ttf, Inter-Bold.ttf, InterDisplay-Bold.ttf]

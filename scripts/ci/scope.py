@@ -36,6 +36,9 @@ def affected(paths):
         ):
             continue
         if len(parts) >= 3 and parts[0] == "apps" and parts[1] in PLATFORMS:
+            # The Debian package installs the Mac PNGs directly.
+            if path.startswith("apps/apple/MacIcons.xcassets/"):
+                jobs.add("linux")
             jobs.add(parts[1])
             continue
         if path.startswith("services/wake/"):
