@@ -21,7 +21,7 @@ final class NativeBle {
             INFO = UUID.fromString("CDCCEDAE-E668-4342-8B67-80BE49E7ED5B");
     private static final int MAX_PEERS = 40, MAX_CHANNELS = 8, MAX_OPENING = 4;
     private final Context context;
-    private static HandlerThread thread;
+    private HandlerThread thread;
     private static final java.util.concurrent.atomic.AtomicLong channelIds =
             new java.util.concurrent.atomic.AtomicLong(1);
     private final java.util.concurrent.Semaphore accepting =
