@@ -165,4 +165,6 @@
     <string name="session_channel">Muestra las sesiones de proximidad activas y permite detenerlas.</string>
     <string name="session_notification_stop">Detener</string>
     <string name="network_note_basic">Reinicia Mycel para aplicar un cambio de red. Bluetooth se pausa cuando sales de Mycel.</string>
+    <string name="link_upgrade">Compartir historial de chats</string>
+    <string name="link_upgrade_notice">Ambos dispositivos conservan sus grupos actuales. Aprueba el cambio en ambos para compartir el texto de los chats pasados y futuros, las notas y el permiso para enviar mensajes en tu nombre.</string>
 </resources>

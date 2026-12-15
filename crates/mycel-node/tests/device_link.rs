@@ -532,3 +532,208 @@ async fn cancelled_history_receipt_cannot_upgrade_a_new_group_only_pairing() {
         rt.shutdown().await.unwrap();
     }
 }
+
+fn upgrade_offer(from: &Runtime, to: &Runtime) -> String {
+    let args = json!({"upgrade":to.profile().id,"groups":[],"fullHistory":true});
+    let offer = code(&command(from, "link_offer", args));
+    assert_eq!(code(&command(from, "link_pending", json!({}))), offer);
+    offer
+}
+
+fn approve_upgrade(rt: &Runtime, peer: &Runtime, token: &str, step: &str) -> Value {
+    let preview = command(rt, "link_preview", json!({"code":token}));
+    assert_eq!(preview["step"], step);
+    assert_eq!(preview["id"], peer.profile().id);
+    assert_eq!(preview["upgrade"], true);
+    assert_eq!(preview["fullHistory"], true);
+    assert_eq!(preview["groups"], json!([]));
+    for args in [json!({"code":token}), json!({"code":token,"fullHistory":false})] {
+        assert!(rt.device_link_command("link_confirm", args).is_err());
+    }
+    assert_eq!(command(rt, "link_devices", json!({}))[0]["fullHistory"], false);
+    command(rt, "link_confirm", json!({"code":token,"fullHistory":true}))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn companion_initiated_upgrade_preserves_groups_contacts_and_original_sender_after_restart() {
+    let root = tempfile::tempdir().unwrap();
+    let open = |name: &str| Runtime::open(root.path().join(name), NetworkMode::Local, Some(name.into()));
+    let (owner, companion, friend) =
+        (open("owner").await.unwrap(), open("companion").await.unwrap(), open("friend").await.unwrap());
+    connect_devices(&owner, &friend);
+    connect_devices(&owner, &companion);
+    owner.add_contact(friend.profile().contact_code_full).unwrap();
+    friend.add_contact(owner.profile().contact_code_full).unwrap();
+    let original = owner.create_conversation(None, vec![friend.profile().id]).unwrap().id;
+    owner.send_message(original.clone(), "Private before renewal".into(), None, vec![]).await.unwrap();
+    assert_eq!(wait_for_text(&friend, "Private before renewal").await, original);
+    let group = owner.create_conversation(Some("Selected".into()), vec![friend.profile().id]).unwrap().id;
+    let initial = owner.send_message(group.clone(), "Old group post".into(), None, vec![]).await.unwrap();
+    let invitation = code(&command(&owner, "link_offer", json!({"groups":[group]})));
+    let response = code(&command(&companion, "link_confirm", json!({"code":invitation})));
+    let receipt = code(&command(&owner, "link_confirm", json!({"code":response})));
+    command(&companion, "link_confirm", json!({"code":receipt}));
+    eventually(|| companion.conversation(group.clone()).is_ok_and(|g| g.active && !g.request)).await;
+    eventually(|| companion.messages(group.clone(), None, None).unwrap().iter().any(|m| m.id == initial.id)).await;
+    assert!(
+        owner
+            .device_link_command(
+                "link_offer",
+                json!({"upgrade":companion.profile().id,"groups":[group],"fullHistory":true})
+            )
+            .is_err()
+    );
+    let contacts = |rt: &Runtime| rt.contacts().into_iter().map(|c| c.id).collect::<std::collections::BTreeSet<_>>();
+    let saved = [contacts(&owner), contacts(&companion), contacts(&friend)];
+    let check = |rt: &Runtime, peer: &Runtime, role: &str, full: bool| {
+        let devices = command(rt, "link_devices", json!({}));
+        assert_eq!(devices.as_array().unwrap().len(), 1);
+        let link = &devices[0];
+        assert_eq!(link["id"], peer.profile().id);
+        assert_eq!(link["role"], role);
+        assert_eq!(link["state"], "linked");
+        assert_eq!(link["fullHistory"], full);
+        assert_eq!(link["upgraded"], full);
+        assert_eq!(link["groups"].as_array().unwrap().len(), 1);
+        assert_eq!(link["groups"][0]["id"], group);
+        assert!(rt.conversation(group.clone()).unwrap().members.iter().any(|m| m.id == peer.profile().id));
+    };
+    // The original companion starts the upgrade. This must not invert authority over the shared group.
+    let offer = upgrade_offer(&companion, &owner);
+    let reply = code(&approve_upgrade(&owner, &companion, &offer, "accept"));
+    check(&owner, &companion, "companion", false);
+    check(&companion, &owner, "owner", false);
+    let grant = code(&approve_upgrade(&companion, &owner, &reply, "authorize"));
+    assert_eq!(command(&companion, "link_devices", json!({}))[0]["canRetryUpgrade"], true);
+    assert_eq!(code(&command(&companion, "link_retry", json!({"id":owner.profile().id}))), grant);
+    assert_eq!(approve_upgrade(&owner, &companion, &grant, "finish")["step"], "linked");
+    let mirror = wait_for_text(&companion, "Private before renewal").await;
+    for rt in [owner, companion] {
+        rt.shutdown().await.unwrap();
+    }
+    let (owner, companion) = (open("owner").await.unwrap(), open("companion").await.unwrap());
+    connect_devices(&owner, &companion);
+    connect_devices(&owner, &friend);
+    // Replaying the old group-only response must not reissue a legacy certificate or downgrade either side.
+    assert!(owner.device_link_command("link_confirm", json!({"code":response})).is_err());
+    assert!(command(&owner, "link_retry", json!({"id":companion.profile().id}))["code"].is_null());
+    assert_eq!(command(&owner, "link_devices", json!({}))[0]["canRetryUpgrade"], false);
+    check(&owner, &companion, "companion", true);
+    check(&companion, &owner, "owner", true);
+    assert_eq!([contacts(&owner), contacts(&companion), contacts(&friend)], saved);
+    assert_eq!(wait_for_text(&companion, "Private before renewal").await, mirror);
+    ui(&companion, "send_message", json!({"id":mirror,"body":"Sent after renewal"})).await;
+    assert_eq!(wait_for_text(&friend, "Sent after renewal").await, original);
+    let inbox = friend.messages(original.clone(), None, None).unwrap();
+    assert_eq!(inbox.iter().find(|m| m.body == "Sent after renewal").unwrap().author, owner.profile().id);
+    assert_eq!(friend.conversation(original).unwrap().members.len(), 2);
+    assert!(companion.messages(group.clone(), None, None).unwrap().iter().any(|m| m.id == initial.id));
+    let sent = companion.send_message(group.clone(), "Still a writer".into(), None, vec![]).await.unwrap();
+    eventually(|| owner.messages(group.clone(), None, None).unwrap().iter().any(|m| m.id == sent.id)).await;
+    assert_eq!(command(&owner, "link_revoke", json!({"id":companion.profile().id}))["state"], "revoked");
+    assert!(!owner.conversation(group).unwrap().members.iter().any(|m| m.id == companion.profile().id));
+    command(&companion, "link_revoke", json!({"id":owner.profile().id}));
+    assert!(mycel_node::dispatch::dispatch(&companion, "list_messages", json!({"id":mirror})).await.is_err());
+    for rt in [owner, companion, friend] {
+        rt.shutdown().await.unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn upgrade_requires_existing_pair_and_cannot_replay_across_revocation() {
+    let root = tempfile::tempdir().unwrap();
+    let open = |name: &str| Runtime::open(root.path().join(name), NetworkMode::Local, Some(name.into()));
+    let (a, b, other) = (open("a").await.unwrap(), open("b").await.unwrap(), open("other").await.unwrap());
+    pair(&a, &b);
+    for args in [
+        json!({"upgrade":other.profile().id,"groups":[],"fullHistory":true}),
+        json!({"upgrade":b.profile().id,"groups":[]}),
+    ] {
+        assert!(a.device_link_command("link_offer", args).is_err());
+    }
+    let reject = |rt: &Runtime, token: &str| {
+        assert!(rt.device_link_command("link_confirm", json!({"code":token,"fullHistory":true})).is_err());
+    };
+    // A fresh full-history invitation is not consent to replace an existing restricted link.
+    let unrelated = code(&command(&a, "link_offer", json!({"groups":[],"fullHistory":true})));
+    reject(&b, &unrelated);
+    command(&a, "link_cancel", json!({}));
+    let offer = upgrade_offer(&a, &b);
+    reject(&other, &offer);
+    let reply = code(&approve_upgrade(&b, &a, &offer, "accept"));
+    assert_eq!(code(&command(&b, "link_pending", json!({}))), reply);
+    command(&a, "link_cancel", json!({}));
+    command(&b, "link_cancel", json!({}));
+    reject(&a, &reply);
+    reject(&b, &offer);
+    let offer = upgrade_offer(&a, &b);
+    let reply = code(&approve_upgrade(&b, &a, &offer, "accept"));
+    let receipt = code(&approve_upgrade(&a, &b, &reply, "authorize"));
+    assert_eq!(command(&b, "link_devices", json!({}))[0]["fullHistory"], false);
+    // Revoke while the last confirmation is outstanding, then reuse both keys in a new pairing.
+    for (rt, peer) in [(&a, &b), (&b, &a)] {
+        assert_eq!(command(rt, "link_revoke", json!({"id":peer.profile().id}))["state"], "revoked");
+    }
+    pair(&a, &b);
+    let fresh = upgrade_offer(&a, &b);
+    let response = code(&approve_upgrade(&b, &a, &fresh, "accept"));
+    reject(&b, &offer);
+    reject(&a, &reply);
+    reject(&b, &receipt);
+    let grant = code(&approve_upgrade(&a, &b, &response, "authorize"));
+    assert_eq!(approve_upgrade(&b, &a, &grant, "finish")["step"], "linked");
+    for rt in [a, b] {
+        let devices = command(&rt, "link_devices", json!({}));
+        assert_eq!(devices.as_array().unwrap().len(), 1);
+        assert_eq!(devices[0]["fullHistory"], true);
+        rt.shutdown().await.unwrap();
+    }
+    other.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cancelled_upgrade_can_be_reapproved_without_losing_private_room_revocation() {
+    let root = tempfile::tempdir().unwrap();
+    let open = |name: &str| Runtime::open(root.path().join(name), NetworkMode::Local, Some(name.into()));
+    let (a, b, contact) = (open("a").await.unwrap(), open("b").await.unwrap(), open("contact").await.unwrap());
+    connect_devices(&a, &b);
+    connect_devices(&a, &contact);
+    connect_devices(&b, &contact);
+    pair(&a, &b);
+    a.add_contact(contact.profile().contact_code_full).unwrap();
+    contact.add_contact(a.profile().contact_code_full).unwrap();
+    let dm = a.create_conversation(None, vec![contact.profile().id]).unwrap().id;
+    a.send_message(dm.clone(), "Original message".into(), None, vec![]).await.unwrap();
+    eventually(|| contact.conversation(dm.clone()).is_ok_and(|chat| !chat.request && chat.active)).await;
+    let offer = code(&command(&a, "direct_share_offer", json!({"id":dm,"devices":[b.profile().id]})));
+    let reply = code(&command(&contact, "direct_share_confirm", json!({"id":dm,"code":offer})));
+    let receipt = command(&a, "direct_share_confirm", json!({"id":dm,"code":reply}));
+    let room = receipt["conversation"].as_str().unwrap().to_owned();
+    eventually(|| {
+        contact.conversation(room.clone()).is_ok_and(|c| c.my_role == Some(mycel_node::api::MemberRole::Admin))
+    })
+    .await;
+    command(&contact, "direct_share_confirm", json!({"id":dm,"code":code(&receipt)}));
+    eventually(|| b.conversation(room.clone()).is_ok_and(|chat| !chat.request && chat.active)).await;
+    let offer = upgrade_offer(&a, &b);
+    let response = code(&approve_upgrade(&b, &a, &offer, "accept"));
+    let cancelled = code(&approve_upgrade(&a, &b, &response, "authorize"));
+    command(&b, "link_cancel", json!({}));
+    assert!(b.device_link_command("link_confirm", json!({"code":cancelled,"fullHistory":true})).is_err());
+    assert_eq!(command(&b, "link_devices", json!({}))[0]["fullHistory"], false);
+    // Only fresh consent may reconnect the asymmetric pair. The existing direct-share grant
+    // remains scoped to the original group-only certificate, independently of history sharing.
+    let fresh = upgrade_offer(&b, &a);
+    let reply = code(&command(&a, "link_confirm", json!({"code":fresh,"fullHistory":true})));
+    let grant = code(&approve_upgrade(&b, &a, &reply, "authorize"));
+    assert_eq!(command(&a, "link_confirm", json!({"code":grant,"fullHistory":true}))["step"], "linked");
+    wait_for_text(&b, "Original message").await;
+    for rt in [&a, &b] {
+        assert_eq!(command(rt, "link_devices", json!({}))[0]["groups"][0]["id"], room);
+    }
+    assert_eq!(command(&b, "link_revoke", json!({"id":a.profile().id}))["state"], "revoked");
+    eventually(|| !a.conversation(room.clone()).unwrap().members.iter().any(|m| m.id == b.profile().id)).await;
+    for rt in [a, b, contact] {
+        rt.shutdown().await.unwrap();
+    }
+}

@@ -225,8 +225,10 @@ can still read your copy of the conversation.
 
 **Older versions and group-only links.** The 0.1.1 downloads support
 selected groups and keep private chats and notes separate. Updating
-preserves existing link permissions. To change them, review any separate
-group memberships before unlinking and pairing again. If 0.1.0 on Mac
+preserves existing link permissions. To add history sharing to a group-only
+link, update both devices and choose **Share chat history** for the existing
+device. Complete the code exchange on both devices. Existing group memberships
+stay in place. You do not need to unlink first. If 0.1.0 on Mac
 hides a code field, keep your data in place and see
 [linking help](https://mycel-chat.com/support/#link-devices).
 

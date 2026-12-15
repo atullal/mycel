@@ -2,9 +2,9 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 private struct SharedGroup: Decodable, Identifiable { let id, title: String }
-private struct DevicePreview: Decodable { let step, name, id: String; let groups: [SharedGroup]; let expiresAt: Double; let fullHistory: Bool? }
+private struct DevicePreview: Decodable { let step, name, id: String; let groups: [SharedGroup]; let expiresAt: Double; let fullHistory, upgrade: Bool? }
 private struct LinkStep: Decodable { let step, code, state: String?; let remaining: [SharedGroup]? }
-private struct LinkedDevice: Decodable, Identifiable { let id, name, role, state: String; let groups: [SharedGroup]; let fullHistory: Bool? }
+private struct LinkedDevice: Decodable, Identifiable { let id, name, role, state: String; let groups: [SharedGroup]; let fullHistory, upgraded, canRetryUpgrade: Bool? }
 
 struct LinkedDevicesView: View {
     @EnvironmentObject private var model: ChatsModel
@@ -17,6 +17,7 @@ struct LinkedDevicesView: View {
     @State private var output: LinkStep?
     @State private var scanning = false
     @State private var busy = false
+    @State private var upgrading: LinkedDevice?
     @State private var removing: LinkedDevice?
     @State private var status: String?
     @State private var copied = false
@@ -26,6 +27,7 @@ struct LinkedDevicesView: View {
 
     private let historyNotice: LocalizedStringKey = "Only link devices you own and trust. Both can read past and future chat text, including private messages and notes. Either can send text as you through the original device when it reconnects. Files stay on the original device."
     private let groupNotice: LocalizedStringKey = "The second device joins only the selected groups and can read their available history. Private chats and notes stay on their original devices. Choose this option for older apps."
+    private let upgradeNotice: LocalizedStringKey = "Both devices keep their current groups. Approve the change on both devices to share past and future chat text and notes, and to send messages as you."
     private let membershipNotice: LocalizedStringKey = "Each profile keeps its own keys. Only selected groups add the second device as a separate member. Unlinking cannot erase copies already received."
 
     var body: some View {
@@ -50,6 +52,20 @@ struct LinkedDevicesView: View {
                 if saved.code != nil { output = saved }
             } catch { status = error.localizedDescription }
         }
+        .confirmationDialog("Share chat history", isPresented: Binding(get: { upgrading != nil }, set: { if !$0 { upgrading = nil } }),
+                            titleVisibility: .visible, presenting: upgrading) { device in
+            Button("Create code") { run {
+                let args: [String: Any] = ["upgrade": device.id, "groups": [String](), "fullHistory": true]
+                output = try await model.engine.call("link_offer", args)
+                copied = false
+                input = ""
+                scanning = false
+            } }
+            Button("Cancel", role: .cancel) {}
+        } message: { device in
+            Text(verbatim: device.name)
+            Text(upgradeNotice)
+        }
         .confirmationDialog("Unlink this device?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                             titleVisibility: .visible, presenting: removing) { device in
             Button("Unlink", role: .destructive) { update(device, "link_revoke") }
@@ -67,7 +83,14 @@ struct LinkedDevicesView: View {
                     showsDivider: false) {
                 Button("Unlink") { removing = device }.buttonStyle(SecondaryButtonStyle(destructive: true))
             }
-            if device.state != "linked" || device.role == "companion" {
+            if device.state == "linked" && device.fullHistory == false && output == nil && preview == nil {
+                Button("Share chat history") { upgrading = device }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityIdentifier("upgradeDevice")
+                    .padding(.bottom, Theme.Space.s)
+            }
+            if device.state != "linked" || device.canRetryUpgrade == true
+                || (device.role == "companion" && device.upgraded != true) {
                 HStack {
                     Button(device.state == "linked" ? "Show the final code again" : "Retry pending changes") { update(device, "link_retry") }
                         .buttonStyle(SecondaryButtonStyle())
@@ -145,7 +168,7 @@ struct LinkedDevicesView: View {
                 VStack(alignment: .leading, spacing: Theme.Space.s) {
                     if preview.fullHistory == true {
                         Label(historyNotice, systemImage: "lock")
-                        Label(membershipNotice, systemImage: "person.2")
+                        Label(preview.upgrade == true ? upgradeNotice : membershipNotice, systemImage: "person.2")
                     } else {
                         Label(groupNotice, systemImage: "person.2")
                     }

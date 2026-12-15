@@ -163,4 +163,6 @@
     <string name="session_channel">Shows active nearby sessions and lets you stop them.</string>
     <string name="session_notification_stop">Stop</string>
     <string name="network_note_basic">Restart Mycel to apply a change of network. Nearby Bluetooth pauses when you leave Mycel.</string>
+    <string name="link_upgrade">Share chat history</string>
+    <string name="link_upgrade_notice">Both devices keep their current groups. Approve the change on both devices to share past and future chat text and notes, and to send messages as you.</string>
 </resources>

@@ -21,7 +21,7 @@ CASES = [
     ("first connection, budgets and disconnected courier", "mycel-node", "--lib", ["runtime::return_tests::"], 4),
     ("group code expiry", "mycel-node", "--lib", ["group_invites::tests::"], 2),
     ("group admission", "mycel-node", "--test group_invites", [], 3),
-    ("linked profiles", "mycel-node", "--test device_link", [], 7),
+    ("linked profiles", "mycel-node", "--test device_link", [], 10),
     ("notes, recovery and local permissions", "mycel-node", "--test recovery", [], 3),
     ("native onboarding", "mycel-native", "--lib", ["onboarding_never_defaults_to_the_host_name"], 1),
 ]
