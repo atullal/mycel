@@ -557,10 +557,38 @@ fn fitted_quality(width: u32, height: u32, budget: Quality) -> Quality {
     Quality::new(w, h, budget.fps)
 }
 
+/// The mirror sees every encoded picture. The wire sees only the live ones.
+/// Keep both decoders contiguous, and never resume with a delta referring to
+/// a preview-only picture (even if the encoder settings didn't change).
+#[derive(Default)]
+struct FrameSequences {
+    preview: u32,
+    wire: u32,
+    last_live: Option<bool>,
+}
+
+impl FrameSequences {
+    fn needs_keyframe(&self, live: bool) -> bool {
+        self.last_live != Some(live)
+    }
+
+    fn advance(&mut self, live: bool) -> (u32, Option<u32>) {
+        self.last_live = Some(live);
+        let preview = self.preview;
+        self.preview = preview.wrapping_add(1);
+        let wire = live.then(|| {
+            let seq = self.wire;
+            self.wire = seq.wrapping_add(1);
+            seq
+        });
+        (preview, wire)
+    }
+}
+
 fn encode_loop(sh: Arc<Shared>, out: mpsc::UnboundedSender<EncodedFrame>) {
     let mut encoder: Option<(H264Encoder, Quality, u32)> = None;
     let mut generation = u64::MAX;
-    let mut seq: u32 = 0;
+    let mut sequences = FrameSequences::default();
     let mut preview_next = Instant::now();
     while !sh.stop.load(Ordering::SeqCst) {
         let pic = {
@@ -593,7 +621,9 @@ fn encode_loop(sh: Arc<Shared>, out: mpsc::UnboundedSender<EncodedFrame>) {
             Admit::NotYet if crate::platform::SOURCE_PACED => (quality, bitrate, true),
             Admit::NotYet => continue,
             _ if paused => {
-                if now < preview_next {
+                // WebCodecs already paces its output. Skipping an encoded
+                // delta would invalidate the following pictures.
+                if !crate::platform::SOURCE_PACED && now < preview_next {
                     continue;
                 }
                 preview_next = now + Duration::from_secs_f64(1.0 / PREVIEW.fps as f64);
@@ -610,7 +640,9 @@ fn encode_loop(sh: Arc<Shared>, out: mpsc::UnboundedSender<EncodedFrame>) {
         let quality =
             if crate::platform::SOURCE_PACED { quality } else { fitted_quality(pic.width, pic.height, quality) };
         let reuse = match &mut encoder {
-            Some((_, q, _)) if q.width == quality.width && q.height == quality.height => true,
+            // A small camera may fit two rungs at the same dimensions.
+            // Expected frame rate still changes the encoder's bit budget.
+            Some((_, q, _)) if *q == quality => true,
             // A source that encodes itself (the web view) just gets new
             // targets: a new encoder here would cost it a keyframe.
             Some((e, _, _)) if crate::platform::SOURCE_PACED => {
@@ -645,8 +677,9 @@ fn encode_loop(sh: Arc<Shared>, out: mpsc::UnboundedSender<EncodedFrame>) {
         *q = quality;
         // (always take the flag: a fresh encoder's first frame is a keyframe
         // anyway, and a stale flag would make the next one a second keyframe)
-        let asked = send && sh.force_key.swap(false, Ordering::SeqCst);
-        let force = fresh || asked;
+        let asked = sh.force_key.swap(false, Ordering::SeqCst);
+        let switching = sequences.needs_keyframe(send);
+        let force = fresh || asked || switching;
         let mut frame = match enc.encode(&pic.buf, pic.capture_us as i64, force) {
             Ok(Some(f)) => f,
             Ok(None) => {
@@ -664,6 +697,11 @@ fn encode_loop(sh: Arc<Shared>, out: mpsc::UnboundedSender<EncodedFrame>) {
                 continue;
             }
         };
+        // A delayed encoder can still return a delta. Keep asking until the
+        // first actual keyframe crosses the transition.
+        if switching && !frame.keyframe {
+            continue;
+        }
         frame.capture_us = pic.capture_us;
         if frame.keyframe && std::env::var_os("MYCEL_VIDEO_DEBUG").is_some() {
             eprintln!(
@@ -674,16 +712,13 @@ fn encode_loop(sh: Arc<Shared>, out: mpsc::UnboundedSender<EncodedFrame>) {
                 frame.height
             );
         }
-        if send {
-            frame.seq = seq;
-            seq = seq.wrapping_add(1);
-        }
+        let (preview_seq, wire_seq) = sequences.advance(send);
         if sh.self_view.load(Ordering::Relaxed) {
+            frame.seq = preview_seq;
             let _ = sh.ui.send(UiFrame { source: UiSource::Local, peer: sh.me, frame: frame.clone() });
         }
-        if !send {
-            continue;
-        }
+        let Some(wire_seq) = wire_seq else { continue };
+        frame.seq = wire_seq;
         {
             let mut s = sh.send.lock();
             s.window.tick(now);
@@ -871,7 +906,7 @@ async fn tick(sh: Arc<Shared>) {
         }
         if paused != was_paused {
             was_paused = paused;
-            sh.force_keyframe(if paused { "paused" } else { "resumed" });
+            // The encoder forces a keyframe at the actual frame boundary.
             let _ = sh.ctrl_tx.send(sh.sending_state());
         } else if ticks.is_multiple_of(20) {
             // and once a second anyway (a few bytes): whatever the other
@@ -1008,6 +1043,34 @@ fn on_ctrl(sh: &Shared, m: VideoCtrl) {
 #[cfg(test)]
 mod size_tests {
     use super::*;
+
+    #[test]
+    fn paused_preview_keeps_its_own_sequence_and_resumes_on_a_keyframe() {
+        let mut seq = FrameSequences::default();
+        assert!(seq.needs_keyframe(true));
+        assert_eq!(seq.advance(true), (0, Some(0)));
+        assert!(!seq.needs_keyframe(true));
+        assert_eq!(seq.advance(true), (1, Some(1)));
+
+        assert!(seq.needs_keyframe(false));
+        assert_eq!(seq.advance(false), (2, None));
+        assert!(!seq.needs_keyframe(false));
+        assert_eq!(seq.advance(false), (3, None));
+
+        assert!(seq.needs_keyframe(true));
+        assert_eq!(seq.advance(true), (4, Some(2)));
+        assert!(!seq.needs_keyframe(true));
+    }
+
+    #[test]
+    fn a_call_starting_paused_does_not_consume_wire_numbers() {
+        let mut seq = FrameSequences { preview: u32::MAX, ..Default::default() };
+        assert!(seq.needs_keyframe(false));
+        assert_eq!(seq.advance(false), (u32::MAX, None));
+        assert_eq!(seq.advance(false), (0, None));
+        assert!(seq.needs_keyframe(true));
+        assert_eq!(seq.advance(true), (1, Some(0)));
+    }
 
     #[test]
     fn camera_shape_survives_portrait_landscape_and_rotation() {

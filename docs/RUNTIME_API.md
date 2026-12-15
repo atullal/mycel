@@ -997,7 +997,7 @@ What is sent follows the path:
 |---|---|
 | cable, a Wi-Fi network, UWB | up to 720p at 30 fps |
 | peer-to-peer Wi-Fi, Wi-Fi Direct | up to 480p at 30 fps |
-| relay | up to 360p |
+| relay | up to 720p |
 | under 1 Mbit/s (Bluetooth, Thread/802.15.4), or the multi-hop mesh | none |
 
 When a path carries no video, `video.paused` is set on the sending side and

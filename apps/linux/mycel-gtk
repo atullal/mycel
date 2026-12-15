@@ -1575,6 +1575,7 @@ button.list-row:hover, button.list-row:active {{ background: @mycel_fill_pressed
 .list-row-body {{ border-bottom: 1px solid @mycel_line_soft; min-height: {SIZE_SETTINGS_ROW}px; }}
 .group > :last-child .list-row-body {{ border-bottom-color: transparent; }}
 .list-row-label {{ color: @mycel_ink; }}
+.list-row-label.action-text {{ color: @mycel_accent; }}
 .list-row-label.danger-text {{ color: @mycel_danger; }}
 .list-row-value, .list-chevron {{ color: @mycel_ink_3; }}
 .icon-tile {{ min-width: 28px; min-height: 28px; border-radius: {R_ICON}px; background: @mycel_accent_soft; color: @mycel_accent; }}
@@ -1694,8 +1695,8 @@ def section(title=None, footnote=None):
     return outer
 
 
-def list_row(text, glyph=None, value=None, action=None, toggle=None, danger=False, lead=None, chevron=True, subtitle=None):
-    """A settings row: optional icon tile, label, value, chevron or toggle."""
+def list_row(text, glyph=None, value=None, action=None, toggle=None, danger=False, lead=None, chevron=False, subtitle=None):
+    """Only rows that navigate to another page opt into a chevron."""
     inner = row(12, "list-row-inner")
     if lead is not None:
         inner.append(lead)
@@ -1712,6 +1713,8 @@ def list_row(text, glyph=None, value=None, action=None, toggle=None, danger=Fals
     name = label(text, "list-row-label t-body" + (" danger-text" if danger else ""))
     name.set_hexpand(True)
     name.set_ellipsize(Pango.EllipsizeMode.END)
+    if action and glyph and not chevron and not danger:
+        name.add_css_class("action-text")
     if subtitle:
         words = stack(0)
         words.set_hexpand(True)
@@ -1932,8 +1935,17 @@ class Sheet(Gtk.Window):
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroll.set_child(self.body)
         self.set_child(scroll)
+
+        def dismiss(_controller, key, _code, mods):
+            mods &= Gtk.accelerator_get_default_mod_mask()
+            if key == Gdk.KEY_Escape or (key == Gdk.KEY_Left and mods == Gdk.ModifierType.ALT_MASK):
+                self.cancelled()
+                return True
+            return False
+
         keys = Gtk.EventControllerKey()
-        keys.connect("key-pressed", lambda _c, key, *_: (self.cancelled(), True)[1] if key == Gdk.KEY_Escape else False)
+        keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", dismiss)
         self.add_controller(keys)
         # The scrim (ink at 30 %) dims the window behind; one at a time, however many sheets stack.
         self.scrim = None
@@ -2186,6 +2198,7 @@ class Messenger(Gtk.Application):
         self.event_loading = False
         self.calls = []
         self.pending_alert = self.video_window = self.recorder = None
+        self.voice_press = None
         self.recordings = None
         self.recording = None
         self.editing = None
@@ -2257,6 +2270,11 @@ class Messenger(Gtk.Application):
         # One pane below 700 px (DESIGN.md §8), so the window can be as narrow as 360.
         self.window.set_size_request(360, 520)
         self.window.connect("close-request", self.close_requested)
+        keys = Gtk.EventControllerKey()
+        keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", self.recording_key)
+        self.window.add_controller(keys)
+        self.window.connect("notify::is-active", self.recording_focus)
         # Each pane carries its own header bar; this hides the default title bar
         # while keeping client-side decorations (rounded corners, shadow).
         hidden = Gtk.Box()
@@ -2305,6 +2323,7 @@ class Messenger(Gtk.Application):
         body.append(self.detail)
         self.details = Gtk.Revealer()
         self.details.set_transition_duration(DUR_EXIT)
+        self.details.connect("notify::reveal-child", lambda *_: self.apply_layout())
         self.details.set_hexpand(False)  # stop the pane's rows from claiming spare width
         body.append(self.details)
         split.set_end_child(self.content_overlay)
@@ -2388,6 +2407,7 @@ class Messenger(Gtk.Application):
             self.held = True
 
     def close_requested(self, window):
+        self.cancel_voice()
         DESKTOP.save_window_state(dict(width=window.get_width(), height=window.get_height(),
                                        maximized=window.is_maximized()))
         if self.node and self.keep_running:
@@ -2616,6 +2636,8 @@ class Messenger(Gtk.Application):
         self.side_header.set_show_title_buttons(self.narrow and not chat_open)
         self.content_overlay.set_visible(not self.narrow or chat_open)
         details_open = self.details.get_reveal_child()
+        if self.narrow and details_open:
+            self.cancel_voice()
         self.detail.set_visible(not (self.narrow and details_open))
         self.details.set_hexpand(self.narrow and details_open)
         if getattr(self, "back_button", None):
@@ -2624,8 +2646,10 @@ class Messenger(Gtk.Application):
     def go_back(self):
         if self.viewer:
             self.close_viewer()
-        elif self.narrow and self.details.get_reveal_child() and self.current:
-            self.toggle_details(self.current)
+        elif self.voice_press or self.recording:
+            self.cancel_voice()
+        elif self.details.get_reveal_child():
+            self.close_details()
         elif self.narrow and self.selected:
             self.select(None)
         elif self.request_mode or self.archived_mode:
@@ -3433,9 +3457,10 @@ class Messenger(Gtk.Application):
             self.draft_save = None
         if self.entry and self.selected:
             self.store_draft()
-        if self.recording:
-            self.discard_recording()
+        self.cancel_voice()
         self.editing = None
+        if self.selected != chat_id:
+            self.close_details()
         self.selected = chat_id
         if chat_id is None:
             self.set_window_title(None)
@@ -3465,13 +3490,16 @@ class Messenger(Gtk.Application):
             self.header_items.append(widget)
 
     def conversation(self, chat):
+        # Never leave the microphone open behind a replaced composer.
+        self.cancel_voice()
         clear(self.detail)
         self.entry = self.typing_label = None
         self.players = []
         if not chat:
             self.set_header()
-            self.details.set_reveal_child(False)
+            self.close_details()
             self.details.set_child(None)
+            self.apply_layout()
             self.shown_messages = None
             if not self.chats:
                 self.detail.append(
@@ -3491,7 +3519,7 @@ class Messenger(Gtk.Application):
         self.set_window_title(chat["title"])
         who = row(10)
         who.set_margin_start(2)
-        self.back_button = bare("arrow-left", _("Back to Chats"), lambda: self.select(None), 20)
+        self.back_button = bare("arrow-left", _("Back to Chats"), self.go_back, 20)
         self.back_button.set_tooltip_text(_("Back to Chats (Alt+Left)"))
         who.append(self.back_button)
         who.append(chat_avatar(chat, 32, None, "bg"))
@@ -3869,6 +3897,8 @@ class Messenger(Gtk.Application):
         for reaction in message["reactions"]:
             chip = Gtk.Button()
             chip.add_css_class("reaction")
+            # Match the action menu in requests and read-only conversations.
+            chip.set_sensitive(self.entry is not None)
             if me in reaction["by"]:
                 chip.add_css_class("yours")
             inner = row(4)
@@ -4120,12 +4150,17 @@ class Messenger(Gtk.Application):
         dot = Gtk.Box(css_classes=["rec-dot"])
         dot.set_valign(Gtk.Align.CENTER)
         recording.append(dot)
-        self.rec_time = label("0:00", "t-body tabular")
+        self.rec_time = label("0:00", "t-timer tabular")
         recording.append(self.rec_time)
         self.rec_bars = Waveform(live=True)
         self.rec_bars.add_css_class("rec-bars")
         self.rec_bars.set_size_request(40, 20)
         recording.append(self.rec_bars)
+        self.rec_hint = label(_("Release to send") + "\n" + _("Drag to cancel"), "t-meta", 0.5)
+        self.rec_hint.set_hexpand(True)
+        self.rec_hint.set_wrap(True)
+        self.rec_hint.set_justify(Gtk.Justification.CENTER)
+        recording.append(self.rec_hint)
         self.field_stack.add_named(recording, "recording")
         field.append(self.field_stack)
         bar.append(field)
@@ -4137,7 +4172,7 @@ class Messenger(Gtk.Application):
 
     def composer_state(self):
         if self.recording:
-            return "recording"
+            return "holding" if self.voice_press else "recording"
         if self.editing:
             return "editing"
         has_text = bool(self.entry and self.entry.get_text().strip())
@@ -4151,15 +4186,17 @@ class Messenger(Gtk.Application):
             self.placeholder.set_visible(not self.entry.get_text())
             return
         self.trail_state = state
-        clear(self.trail_slot)
+        # Keep the pressed widget mapped until its sequence ends.
+        if state != "holding":
+            clear(self.trail_slot)
         clear(self.lead_slot)
-        if state == "recording":
+        if state in ("holding", "recording"):
             self.lead_slot.append(bare("trash", _("Discard recording"), self.discard_recording))
         else:
             self.lead_slot.append(bare("plus", _("Add an attachment"), self.attachment_menu))
         if state == "empty":
-            self.trail_slot.append(bare("mic", _("Record a voice message"), self.start_recording))
-        else:
+            self.trail_slot.append(self.voice_button())
+        elif state != "holding":
             send = Gtk.Button()
             send.add_css_class("send")
             send.set_child(Glyph("check" if state == "editing" else "arrow-up", 20, stroke=2.25))
@@ -4168,7 +4205,9 @@ class Messenger(Gtk.Application):
             send.update_property([Gtk.AccessibleProperty.LABEL], [title])
             send.connect("clicked", lambda _button: self.send())
             self.trail_slot.append(send)
-        self.field_stack.set_visible_child_name("recording" if state == "recording" else "text")
+        self.rec_hint.set_visible(state == "holding")
+        self.rec_bars.set_visible(state != "holding")
+        self.field_stack.set_visible_child_name("recording" if self.recording else "text")
         self.placeholder.set_visible(not self.entry.get_text())
 
     def attachment_menu(self):
@@ -4263,13 +4302,93 @@ class Messenger(Gtk.Application):
         self.update_composer_context()
         self.entry.grab_focus()
 
-    def start_recording(self):
-        """Tap the mic to start (§7.6): bin discards, send sends."""
-        if self.recorder or not self.selected:
+    def voice_button(self):
+        """Claim pointer input separately from keyboard and assistive activation."""
+        # Capture on the parent, before GtkButton's own click recognizer.
+        target = Gtk.Box()
+        mic = bare("mic", _("Record a voice message"), self.start_recording)
+        target.append(mic)
+        mic.set_tooltip_text(_("Tap to record, or hold and release to send"))
+        click = Gtk.GestureClick(button=1)
+        drag = Gtk.GestureDrag(button=1)
+        for gesture in (click, drag):
+            gesture.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+            target.add_controller(gesture)
+        click.group(drag)
+
+        def pressed(gesture, _count, x, y):
+            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            if self.voice_press or self.recorder or not self.selected:
+                return
+            press = {"gesture": gesture, "x": x, "y": y, "chat": self.selected}
+            self.voice_press = press
+
+            def held():
+                if self.voice_press is press:
+                    self.start_recording(held=True)
+                return False
+
+            GLib.timeout_add(350, held)
+
+        def cancelled(*_args):
+            if self.voice_press and self.voice_press["gesture"] is click:
+                self.cancel_voice()
+
+        def moved(_drag, dx, dy):
+            if self.voice_press and self.voice_press["gesture"] is click and math.hypot(dx, dy) >= 48:
+                recording = self.recording
+                cancelled()
+                if recording:
+                    self.toast(_("Recording discarded"))
+
+        def released(gesture, _count, x, y):
+            press = self.voice_press
+            if not press or press["gesture"] is not gesture:
+                return
+            moved(drag, x - press["x"], y - press["y"])
+            if self.voice_press is not press:
+                return
+            self.voice_press = None
+            if self.selected != press["chat"] or not self.window.is_active():
+                self.cancel_voice()
+            elif self.recording:
+                self.finish_recording()
+            elif target.contains(x, y):
+                self.start_recording()
+
+        click.connect("pressed", pressed)
+        click.connect("released", released)
+        click.connect("cancel", cancelled)
+        drag.connect("drag-update", moved)
+        target.connect("unmap", cancelled)
+        return target
+
+    def recording_focus(self, window, _property):
+        if not window.is_active():
+            self.cancel_voice()
+
+    def recording_key(self, _controller, key, *_args):
+        if key == Gdk.KEY_Escape and (self.voice_press or self.recording):
+            self.cancel_voice()
+            return True
+        return False
+
+    def cancel_voice(self):
+        self.voice_press = None
+        if self.recording:
+            self.discard_recording()
+
+    def start_recording(self, held=False):
+        """Taps and keyboard activation always require a separate Send action."""
+        if self.recorder or held != bool(self.voice_press):
+            return
+        if (not self.selected or self.restart_pending or not self.window.is_active()
+                or self.selected != self.composer_chat["id"] or self.composer_state() != "empty"):
+            self.cancel_voice()
             return
         folder = Path(tempfile.mkdtemp(dir=self.recordings.name))
         file = folder / "Voice message.ogg"
-        state = {"chat": self.selected, "file": file, "folder": folder, "start": time.monotonic(), "send": False, "levels": []}
+        state = {"chat": self.selected, "folder": folder, "send": False, "levels": []}
 
         def level(value):
             state["levels"].append(value)
@@ -4277,55 +4396,71 @@ class Messenger(Gtk.Application):
                 self.rec_bars.set_peaks(state["levels"])
 
         def complete(error):
-            self.recorder = None
-            if not state["send"]:
-                shutil.rmtree(folder, ignore_errors=True)
+            if self.recording is not state:
                 return
-            if error or not file.exists():
+            duration = self.recorder.duration_ms
+            self.recorder = None
+            self.reset_recording()
+            if self.selected != state["chat"] or self.restart_pending or not self.window.is_active():
+                shutil.rmtree(folder, ignore_errors=True)
+            elif error or not state["send"] or not file.is_file() or not file.stat().st_size:
                 shutil.rmtree(folder, ignore_errors=True)
                 self.dialog(_("Couldn’t record"), error or _("No audio was recorded."))
-                return
-            self.send_file(state["chat"], str(file))
+            elif duration < 500:
+                # Require captured audio, not time spent waiting for a device.
+                shutil.rmtree(folder, ignore_errors=True)
+                self.toast(_("Recording too short"))
+            else:
+                self.send_file(state["chat"], str(file))
 
         try:
             self.recorder = media_module().Recorder(str(file), complete, level)
         except (ImportError, ValueError, GLib.Error) as error:
+            self.voice_press = None
             shutil.rmtree(folder, ignore_errors=True)
             self.dialog(_("Can’t reach a microphone"), str(error))
             return
         self.stop_playing()
         self.recording = state
+        started = time.monotonic()
 
         def tick():
             if self.recording is not state:
                 return False
             if self.entry:
-                self.rec_time.set_label(duration_text(time.monotonic() - state["start"]))
+                self.rec_time.set_label(duration_text(time.monotonic() - started))
             return True
 
         GLib.timeout_add(250, tick)
         self.update_trailing()
 
-    def discard_recording(self):
-        state, self.recording = self.recording, None
-        if self.recorder:
-            self.recorder.close()
-            self.recorder = None
-        if state:
-            shutil.rmtree(state["folder"], ignore_errors=True)
+    def reset_recording(self):
+        self.recording = self.voice_press = None
         if self.entry:
             self.rec_bars.set_peaks([])
             self.rec_time.set_label("0:00")
             self.update_trailing()
 
+    def discard_recording(self):
+        state = self.recording
+        self.reset_recording()
+        if self.recorder:
+            self.recorder.close()
+            self.recorder = None
+        if state:
+            shutil.rmtree(state["folder"], ignore_errors=True)
+
     def finish_recording(self):
-        state, self.recording = self.recording, None
-        if state and self.recorder:
-            state["send"] = True
-            self.recorder.finish()
-        if self.entry:
-            self.rec_bars.set_peaks([])
-            self.update_trailing()
+        state = self.recording
+        if not state or self.voice_press or state["send"]:
+            return
+        if self.restart_pending or self.selected != state["chat"] or not self.window.is_active():
+            self.discard_recording()
+            return
+        state["send"] = True
+        if not self.recorder.finish():
+            self.discard_recording()
+            self.dialog(_("Couldn’t record"), _("No audio was recorded."))
 
     def send_file(self, chat_id, file):
         self.transfer(file, _("Voice message") if file.endswith(".ogg") else Path(file).name)
@@ -4364,7 +4499,8 @@ class Messenger(Gtk.Application):
         if self.restart_pending or not self.entry or not self.selected:
             return
         if self.recording:
-            self.finish_recording()
+            if not self.voice_press:
+                self.finish_recording()
             return
         if self.editing:
             msg, self.editing = self.editing, None
@@ -4723,7 +4859,6 @@ class Messenger(Gtk.Application):
                         lead=avatar(friend["id"], friend["name"], 28, ground="raised", photo=friend.get("photo")),
                         subtitle=_("Waiting to connect") if friend["awaitingKeys"] else None,
                         action=lambda f=friend: sheet.respond(lambda: self.start_chat(f)),
-                        chevron=False,
                     )
                 )
             if not self.friends:
@@ -4754,11 +4889,14 @@ class Messenger(Gtk.Application):
     # ---- Chat info (side pane) -----------------------------------------------------
 
     def toggle_details(self, chat):
-        self.details_open = not self.details.get_reveal_child()
-        if self.details_open:
-            self.show_details(chat)
+        if self.details.get_reveal_child():
+            self.close_details()
         else:
-            self.details.set_reveal_child(False)
+            self.chat_details(chat)
+
+    def close_details(self):
+        self.details_open = False
+        self.details.set_reveal_child(False)
 
     def show_details(self, chat):
         """Chat info (§5), as a side pane: the same sections for one-to-one and group chats."""
@@ -4768,7 +4906,7 @@ class Messenger(Gtk.Application):
         top.add_css_class("details-header")
         heading = label(_("Chat info"), "t-body toolbar-title", 0.5)
         top.set_center_widget(heading)
-        close = bare("x", "Close chat info", lambda: self.toggle_details(chat), 18)
+        close = bare("x", _("Close chat info"), self.close_details, 18)
         close.set_margin_end(8)
         top.set_end_widget(close)
         pane.append(top)
@@ -4831,7 +4969,7 @@ class Messenger(Gtk.Application):
             if admin:
                 people.group.append(list_row("Add people", "user-plus", action=lambda: self.choose_members(chat)))
                 if chat.get("canInviteByCode"):
-                    people.group.append(list_row(_("Group invitation"), "qr-code", action=lambda: self.group_actions(chat)))
+                    people.group.append(list_row(_("Group invitation"), "qr-code", chevron=True, action=lambda: self.group_actions(chat)))
 
             def member_row(member):
                 lead = avatar(member["id"], member["name"], 28, ground="raised")
@@ -4850,7 +4988,7 @@ class Messenger(Gtk.Application):
                             ), None, True)],
                         )
 
-                    widget = list_row(text, lead=lead, value=role, action=menu, chevron=False)
+                    widget = list_row(text, lead=lead, value=role, action=menu)
                     holder.append(widget)
                     widget.set_hexpand(True)
                     return holder
@@ -4862,7 +5000,7 @@ class Messenger(Gtk.Application):
             if len(ordered) > 5:
                 people.group.append(
                     list_row(
-                        "See all people",
+                        "See all people", chevron=True,
                         action=lambda: self.options(
                             f"{len(ordered)} people",
                             [
@@ -4893,7 +5031,7 @@ class Messenger(Gtk.Application):
         appearance = section(_("Appearance"))
         appearance.group.append(list_row(
             _("Chat color"), lead=swatch, subtitle=CHAT_COLOR_NAMES[color],
-            action=lambda: self.choose_chat_color(chat),
+            chevron=True, action=lambda: self.choose_chat_color(chat),
         ))
         body.append(appearance)
 
@@ -4901,8 +5039,8 @@ class Messenger(Gtk.Application):
         this.group.append(list_row("Pin to top", "pin", toggle=(bool(prefs.get("pinned")), lambda v: toggle("pinned", v))))
         if not chat.get("selfChat"):
             this.group.append(list_row("Mute notifications", "bell-off", toggle=(bool(prefs.get("muted")), lambda v: toggle("muted", v))))
-        this.group.append(list_row("Shared media and files", "image", action=lambda: self.shared_media(chat["id"])))
-        this.group.append(list_row("Unarchive" if prefs.get("archived") else "Archive", "archive", action=archive, chevron=False))
+        this.group.append(list_row("Shared media and files", "image", chevron=True, action=lambda: self.shared_media(chat["id"])))
+        this.group.append(list_row("Unarchive" if prefs.get("archived") else "Archive", "archive", action=archive))
         if admin and not chat["direct"]:
 
             def rename():
@@ -4923,7 +5061,7 @@ class Messenger(Gtk.Application):
                 list_row(
                     "Delivery device",
                     "server",
-                    value=keeper["name"] if keeper else "None",
+                    value=keeper["name"] if keeper else "None", chevron=True,
                     action=lambda: self.options(
                         "Delivery device",
                         [
@@ -4948,7 +5086,7 @@ class Messenger(Gtk.Application):
             peer = next((m for m in chat["members"] if not m["isMe"] and m["role"] != "keeper"), None)
         if peer:
             security = section("Security")
-            code_row = list_row("Safety code", "shield-check", value="Not checked", action=lambda: self.verify_device(peer))
+            code_row = list_row("Safety code", "shield-check", value="Not checked", chevron=True, action=lambda: self.verify_device(peer))
             security.group.append(code_row)
             security.group.append(
                 list_row("Share with my other devices", "smartphone", action=lambda: self.direct_state(chat["id"]))
@@ -4970,7 +5108,6 @@ class Messenger(Gtk.Application):
                     "Block " + first,
                     "ban",
                     danger=True,
-                    chevron=False,
                     action=lambda: self.dialog(
                         "Block " + peer["name"] + "?",
                         "Hide this chat and silence their calls and new invitations. Shared group chats stay visible. Unblocking shows the synced history.",
@@ -4993,7 +5130,6 @@ class Messenger(Gtk.Application):
                     "Leave group chat",
                     "log-out",
                     danger=True,
-                    chevron=False,
                     action=lambda: self.dialog(
                         "Leave " + chat["title"] + "?",
                         "You stop getting its messages. Someone can add you again.",
@@ -5097,7 +5233,7 @@ class Messenger(Gtk.Application):
             name_row = list_row(
                 self.profile["name"],
                 subtitle=_("Your name and photo, as your contacts see them"),
-                action=later(self.edit_name),
+                chevron=True, action=later(self.edit_name),
             )
             name_row.set_hexpand(True)
             card_line.append(name_row)
@@ -5106,7 +5242,7 @@ class Messenger(Gtk.Application):
             sheet.add(card)
             # 2. Your code.
             code = section()
-            code.group.append(list_row(_("Your code"), "qr-code", action=later(self.share)))
+            code.group.append(list_row(_("Your code"), "qr-code", chevron=True, action=later(self.share)))
             sheet.add(code)
 
             # 3. Privacy.
@@ -5130,7 +5266,7 @@ class Messenger(Gtk.Application):
                         toggle=(name_nearby, lambda v: self.command("set_show_name_nearby", showNameNearby=v)),
                     )
                 )
-            private.group.append(list_row(_("Blocked people"), "user-slash", action=self.blocked_people))
+            private.group.append(list_row(_("Blocked people"), "user-slash", chevron=True, action=self.blocked_people))
             sheet.add(private)
 
             # 4. Network.
@@ -5147,7 +5283,7 @@ class Messenger(Gtk.Application):
             running = plain(network["mode"])
             chosen = plain(network["nextMode"])
             restart_row = list_row(
-                _("Restart Mycel"), "rotate-cw", subtitle=_("To switch"), action=self.restart_mycel, chevron=False
+                _("Restart Mycel"), "rotate-cw", subtitle=_("To switch"), action=self.restart_mycel
             )
             restart_row.add_css_class("action-row")
 
@@ -5220,7 +5356,7 @@ class Messenger(Gtk.Application):
                 deliver.group.append(list_row(
                     _("File cache for others"), "server", value=value,
                     subtitle=_("{n:.1f} MiB used for encrypted files outside your chats.").format(n=resources["usedBytes"] / 1048576),
-                    action=later(self.cache_options),
+                    chevron=True, action=later(self.cache_options),
                 ))
             def stop_helping():
                 def stop():
@@ -5246,14 +5382,14 @@ class Messenger(Gtk.Application):
                 )
 
             deliver.group.append(list_row(
-                _("Stop all delivery help"), "arrow-left-right", action=later(stop_helping), chevron=False,
+                _("Stop all delivery help"), "arrow-left-right", action=later(stop_helping),
             ))
             deliver.group.append(
                 list_row(
                     _("Delivery device"),
                     "server",
                     value=keeper.get("keeperName") if keeper.get("enabled") and keeper.get("keeperName") else _("None"),
-                    action=later(self.keeper_settings),
+                    chevron=True, action=later(self.keeper_settings),
                 )
             )
             endpoint = os.environ.get("MYCEL_WAKE_ORIGIN")
@@ -5335,12 +5471,12 @@ class Messenger(Gtk.Application):
                 )
 
             content_row = list_row(
-                _("Show in alerts"), "message-square-text", value=contents[self.alert_content], action=choose_content
+                _("Show in alerts"), "message-square-text", value=contents[self.alert_content], chevron=True, action=choose_content
             )
             alerts.group.append(content_row)
             muted = [c for c in self.chats if self.chat_pref(c).get("muted")]
             alerts.group.append(list_row(
-                _("Muted chats"), "bell-off", value=str(len(muted)), action=later(self.muted_chats),
+                _("Muted chats"), "bell-off", value=str(len(muted)), chevron=True, action=later(self.muted_chats),
             ))
             keep_row = list_row(
                 _("Keep running when the window is closed"),
@@ -5378,11 +5514,11 @@ class Messenger(Gtk.Application):
 
             # 8. Devices and backup.
             devices = section(_("Devices and backup"))
-            devices.group.append(list_row(_("Linked devices"), "monitor-smartphone", action=later(self.link_devices)))
-            devices.group.append(list_row(_("Backup and recovery"), "key", action=later(self.backup_and_recovery)))
+            devices.group.append(list_row(_("Linked devices"), "monitor-smartphone", chevron=True, action=later(self.link_devices)))
+            devices.group.append(list_row(_("Backup and recovery"), "key", chevron=True, action=later(self.backup_and_recovery)))
             devices.group.append(list_row(_("Protect identity in desktop keyring"), "lock", action=self.keyring))
             devices.group.append(
-                list_row(_("Move this profile to Trash"), "trash-2", danger=True, chevron=False, action=later(self.trash_profile))
+                list_row(_("Move this profile to Trash"), "trash-2", danger=True, action=later(self.trash_profile))
             )
             sheet.add(devices)
 
@@ -5399,7 +5535,7 @@ class Messenger(Gtk.Application):
                                       (_("Terms of use"), "file", "/terms/"),
                                       (_("Help and report abuse"), "message-circle-more", "/support/")):
                 about.group.append(list_row(title, icon, action=lambda path=path: open_project_page(path)))
-            about.group.append(list_row(_("Diagnostics"), "stethoscope", action=lambda: self.diagnostics(network)))
+            about.group.append(list_row(_("Diagnostics"), "stethoscope", chevron=True, action=lambda: self.diagnostics(network)))
             about.set_margin_bottom(16)
             sheet.add(about)
             brand = lockup(24)
@@ -6939,8 +7075,7 @@ class Messenger(Gtk.Application):
             self.store_draft()
         if self.video_window:
             self.video_window.window.close()
-        if self.recorder:
-            self.recorder.close()
+        self.cancel_voice()
         if hasattr(self, "settings"):
             self.settings.close()
         self.window = None

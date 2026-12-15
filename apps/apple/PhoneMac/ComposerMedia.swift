@@ -65,6 +65,205 @@ struct ChosenMedia: Transferable {
 
 // MARK: - Voice message (Paper 22G-0 recording, 26G-0 review)
 
+/// Both recording paths use the same temporary directory, codec and time limit.
+@MainActor
+private enum VoiceCapture {
+    static let limit: TimeInterval = 300
+
+    static func start() throws -> AVAudioRecorder {
+        var file: URL?
+        do {
+            #if os(iOS)
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+            try session.setActive(true)
+            #endif
+            let url = try ComposerFiles.new("Voice note.m4a")
+            file = url
+            let device = try AVAudioRecorder(url: url, settings: [
+                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44100, AVNumberOfChannelsKey: 1,
+                AVEncoderBitRateKey: 64000
+            ])
+            device.isMeteringEnabled = true
+            guard device.record(forDuration: limit) else { throw MycelError("The microphone couldn't start recording.") }
+            return device
+        } catch {
+            releaseSession()
+            ComposerFiles.remove(file)
+            throw error
+        }
+    }
+
+    static func releaseSession() {
+        #if os(iOS)
+        // Do not deactivate the call's session when a call takes over.
+        guard !ChatsModel.shared.calls.contains(where: { $0.state != "ended" && $0.state != "joinable" }) else { return }
+        try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+        #endif
+    }
+}
+
+/// A cancelled drag stays cancelled until lift, even if the finger returns.
+struct VoicePress {
+    enum Phase { case idle, waiting, recording, cancelled }
+    enum Release { case review, send, discard }
+    static let delay: TimeInterval = 0.35
+    static let minimum: TimeInterval = 0.45
+    private(set) var phase: Phase = .idle
+    private var began = Date.distantPast
+
+    mutating func begin(at time: Date) {
+        began = time
+        phase = .waiting
+    }
+
+    mutating func startRecording() {
+        if phase == .waiting { phase = .recording }
+    }
+
+    mutating func cancel() { phase = .cancelled }
+
+    func movedAway(_ distance: CGSize) -> Bool {
+        distance.width <= -56 || hypot(distance.width, distance.height) >= 72
+    }
+
+    mutating func release(at time: Date, translation: CGSize) -> Release {
+        defer { phase = .idle }
+        guard !movedAway(translation) else { return .discard }
+        switch phase {
+        case .waiting where time.timeIntervalSince(began) < Self.delay && hypot(translation.width, translation.height) <= 16:
+            return .review
+        case .recording:
+            return .send
+        default:
+            return .discard
+        }
+    }
+}
+
+/// The mic stays mounted while recording so mouse-up outside its bounds
+/// can cancel safely. Only end() can transfer ownership of a finished file.
+@MainActor
+final class HeldVoice: ObservableObject {
+    @Published private(set) var notice: String?
+    @Published private(set) var press = VoicePress()
+    private var device: AVAudioRecorder?
+    private var timer: Task<Void, Never>?
+
+    func move(_ value: DragGesture.Value, allowed: @escaping @MainActor () -> Bool) {
+        if press.phase == .idle {
+            guard allowed() else { return }
+            press.begin(at: value.time)
+            notice = nil
+            timer = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(VoicePress.delay)) } catch { return }
+                guard let self, self.press.phase == .waiting else { return }
+                guard allowed() else { self.cancel(); return }
+                self.start()
+            }
+        }
+        if press.phase != .cancelled, press.movedAway(value.translation) {
+            cancel("Recording cancelled")
+        }
+    }
+
+    private func start() {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .notDetermined:
+            // A system prompt interrupts tracking. Never start after it returns.
+            cancel("Allow microphone access, then hold again.")
+            AVCaptureDevice.requestAccess(for: .audio) { _ in }
+            return
+        case .authorized:
+            break
+        default:
+            cancel("Allow microphone access in Settings to record a voice message.")
+            return
+        }
+        do {
+            device = try VoiceCapture.start()
+            press.startRecording()
+            Haptics.start()
+            update()
+        } catch { cancel(error.localizedDescription) }
+    }
+
+    private func update() {
+        guard let device, device.isRecording else {
+            cancel("Recording stopped. Hold again to retry.")
+            return
+        }
+        let elapsed = Duration.seconds(device.currentTime).formatted(.time(pattern: .minuteSecond))
+        notice = "\(elapsed) · Release to send · Slide left to cancel"
+        timer = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            self?.update()
+        }
+    }
+
+    func end(_ value: DragGesture.Value, allowed: Bool, review: () -> Void, send: (URL) -> Void) {
+        timer?.cancel()
+        timer = nil
+        let action = press.release(at: value.time, translation: value.translation)
+        guard allowed else { discard(); notice = nil; return }
+        switch action {
+        case .review:
+            review()
+        case .discard:
+            if device != nil { notice = "Recording cancelled" }
+            discard()
+        case .send:
+            guard let device, device.isRecording else {
+                discard()
+                notice = "Recording stopped. Hold again to retry."
+                return
+            }
+            let url = device.url
+            device.stop()
+            self.device = nil
+            VoiceCapture.releaseSession()
+            Haptics.stop()
+            // Check the finalized audio, not how long the press lasted.
+            guard let audio = try? AVAudioPlayer(contentsOf: url), audio.duration >= VoicePress.minimum else {
+                ComposerFiles.remove(url)
+                notice = "Recording too short. Hold a little longer."
+                return
+            }
+            notice = nil
+            send(url)
+        }
+    }
+
+    func cancel(_ reason: String? = nil) {
+        guard press.phase != .idle else { return }
+        press.cancel()
+        notice = reason
+        discard()
+    }
+
+    func clearNotice() {
+        guard press.phase == .idle else { return }
+        notice = nil
+    }
+
+    func reset() {
+        if press.phase == .recording { notice = "Recording cancelled" }
+        discard()
+        press = VoicePress()
+    }
+
+    private func discard() {
+        timer?.cancel()
+        timer = nil
+        guard let device else { return }
+        device.stop()
+        self.device = nil
+        VoiceCapture.releaseSession()
+        ComposerFiles.remove(device.url)
+        Haptics.stop()
+    }
+}
+
 struct VoiceNoteRecorder: View {
     /// Who the recording goes to, for the "Send to" row.
     let recipient: String
@@ -81,7 +280,7 @@ struct VoiceNoteRecorder: View {
     @State private var active = true
     @StateObject private var player = AudioPlayback()
 
-    private static let limit: TimeInterval = 300
+    @Environment(\.scenePhase) private var phase
     private static let bars = 40
 
     /// Shown in place of the composer box (host .mx-voice-recorder) rather than in a sheet.
@@ -108,15 +307,18 @@ struct VoiceNoteRecorder: View {
         .task(id: recording) {
             while recording && !Task.isCancelled {
                 if let recorder {
-                    guard recorder.isRecording else { recording = false; self.recorder = nil; return }
+                    guard recorder.isRecording else { stop(); return }
                     recorder.updateMeters()
                     elapsed = recorder.currentTime
                     let power = recorder.averagePower(forChannel: 0)
                     levels.append(max(0.08, min(1, (power + 50) / 50)))
-                    if elapsed >= Self.limit { stop() }
+                    if elapsed >= VoiceCapture.limit { stop() }
                 }
                 do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return }
             }
+        }
+        .onChange(of: phase) { _, newPhase in
+            if newPhase != .active && recording { stop() }
         }
         .onDisappear {
             active = false
@@ -231,28 +433,15 @@ struct VoiceNoteRecorder: View {
             error = "Mycel can’t use the microphone. Allow it in System Settings to record a voice message."
             return
         }
-        guard active else { return }
+        guard active, !Task.isCancelled, phase == .active,
+              !ChatsModel.shared.calls.contains(where: { $0.state != "ended" }) else { return }
         do {
-            #if os(iOS)
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
-            try session.setActive(true)
-            #endif
-            let url = try ComposerFiles.new("Voice note.m4a")
-            file = url
-            let device = try AVAudioRecorder(url: url, settings: [
-                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44100, AVNumberOfChannelsKey: 1,
-                AVEncoderBitRateKey: 64000
-            ])
-            device.isMeteringEnabled = true
-            guard device.record(forDuration: Self.limit) else { throw MycelError("The microphone couldn't start recording.") }
+            let device = try VoiceCapture.start()
+            file = device.url
             recorder = device
             recording = true
             error = nil
         } catch {
-            stop()
-            ComposerFiles.remove(file)
-            file = nil
             self.error = error.localizedDescription
         }
     }
@@ -261,12 +450,10 @@ struct VoiceNoteRecorder: View {
         if let recorder {
             if recorder.isRecording { elapsed = recorder.currentTime }
             recorder.stop()
+            VoiceCapture.releaseSession()
         }
         recording = false
         recorder = nil
-        #if os(iOS)
-        try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
-        #endif
     }
 }
 

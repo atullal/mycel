@@ -40,9 +40,26 @@ message can clear the header, the controls remain sharp and the status
 icons never overlap text. Repeat with Reduce Transparency enabled and
 confirm that the solid background keeps the entire header legible.
 
-Run `MacToolbarTests` and `ConversationAppearanceTests` from their Xcode
-schemes. Android uses `ChatAppearanceTest` and `RenderedControlsTest` on an
-emulator. Record the runner and result separately from the archive build.
+### Message actions
+
+Use an interactive session with disposable profiles. Snapshot mode hides
+hover controls. Run `MacToolbarTests`, `MacMessagePointerTests` and
+`ConversationAppearanceTests` in their Xcode schemes. On an Android emulator,
+run `ChatAppearanceTest`, `RenderedControlsTest` and `MessageGesturesTest`.
+Record the runner and result separately from the archive build.
+
+- Try short, wrapped and quoted messages from both senders. Start in the
+  empty part of the row. Hovering there or holding a finger there should
+  leave the message alone.
+- On Mac, hover over the bubble. Check that the text stays still and the
+  controls sit beside it. Move across the gap, click More and close the
+  menu. Pick a reaction. Repeat with Chat info open. Narrow conversations
+  can show just More, which must still open the full list of actions.
+- On touch screens, tap a quote to jump to its source, then hold the quote
+  to open message actions. Repeat with local and pending files and check
+  that a hold does not also open or download the file.
+- On Linux, check that reaction counts stay visible in a message request
+  and that only an active conversation accepts a reaction.
 
 The GTK package check runs in native CI under Xvfb. For a local run with the same display backend, install Xvfb and xauth and run the following after extracting the candidate.
 

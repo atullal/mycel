@@ -111,6 +111,11 @@ struct MessageRow: View {
     let abilities: MessageAbilities
     let handlers: MessageHandlers
     @EnvironmentObject private var model: ChatsModel
+    var compactActions = false
+    #if os(macOS)
+    @State private var bubbleBounds = CGRect.zero
+    @Namespace private var rowSpace
+    #endif
     @State private var hovering = false
     @State private var showingActions = false
     @State private var picking = false
@@ -154,25 +159,17 @@ struct MessageRow: View {
                     .padding(.top, Theme.Space.xs)
                 }
             }
-            .frame(maxWidth: Self.maxBubble, alignment: mine ? .trailing : .leading)
+            .frame(maxWidth: Self.maxBubble + toolsWidth, alignment: mine ? .trailing : .leading)
             if !mine { Spacer(minLength: Self.sideRoom) }
         }
         .padding(.top, joinsAbove ? Theme.Space.xxs : Theme.Space.m)
-        .contentShape(Rectangle())
-        .onHover { inside in
-            #if DEBUG
-            if DebugHooks.snapshotting { return }
-            #endif
-            hovering = inside
-            if !inside { picking = false }
-        }
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: "Message actions") { showingActions = true }
     }
 
     private static let maxBubble: CGFloat = 520
     #if os(macOS)
-    private static let sideRoom: CGFloat = 64
+    private static let sideRoom: CGFloat = 0
     private static let padX: CGFloat = 12
     private static let padY: CGFloat = 8
     #else
@@ -184,18 +181,64 @@ struct MessageRow: View {
 
     // MARK: Bubble and its tools
 
-    private var line: some View {
+    // Keep the actions in the row layout. Both sides reserve the same space
+    // before and during hover, even when an inspector narrows the thread.
+    private var toolsWidth: CGFloat {
+        #if os(macOS)
+        if message.deleted { return 0 }
+        let count = compactActions || !canAct ? 1 : (abilities.canEdit(message) ? 4 : 3)
+        return CGFloat(count) * 29 + 9 // 28 pt controls, 1 pt gaps, 4 pt insets, 6 pt bridge
+        #else
+        return 0
+        #endif
+    }
+
+    @ViewBuilder private var line: some View {
+        #if os(macOS)
+        HStack(spacing: 0) {
+            if mine { actionSlot }
+            interactiveBubble
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(rowSpace)) } action: { bubbleBounds = $0 }
+            if !mine { actionSlot }
+        }
+        .coordinateSpace(name: rowSpace)
+        .contentShape(Rectangle())
+        // One tracking area avoids racing enter/exit events between siblings.
+        // Only the bubble can reveal the strip. Keep the path to its buttons
+        // active without turning empty space beside tall messages into a target.
+        .onContinuousHover { phase in
+            #if DEBUG
+            if DebugHooks.snapshotting { return }
+            #endif
+            guard !message.deleted, case .active(let point) = phase else {
+                hovering = false
+                return
+            }
+            hovering = bubbleBounds.contains(point) || (hovering && abs(point.y - bubbleBounds.midY) <= 16)
+        }
+        #else
+        interactiveBubble
+        #endif
+    }
+
+    #if os(macOS)
+    @ViewBuilder private var actionSlot: some View {
+        if !message.deleted {
+            if hovering || picking || showingActions {
+                hoverTools
+                    .fixedSize()
+                    .padding(mine ? .trailing : .leading, 6)
+            } else {
+                Color.clear.frame(width: toolsWidth, height: 32).allowsHitTesting(false)
+            }
+        }
+    }
+    #endif
+
+    private var interactiveBubble: some View {
         content
             #if os(macOS)
             .contextMenu { MessageMenu(message: message, abilities: abilities, handlers: handlers) }
-            .overlay(alignment: mine ? .leading : .trailing) {
-                if !message.deleted {
-                    hoverTools.fixedSize()
-                        .alignmentGuide(mine ? .leading : .trailing) { d in
-                            mine ? d.width + 6 : -6
-                        }
-                }
-            }
             #else
             .onLongPressGesture(minimumDuration: 0.45) { showingActions = true }
             #endif
@@ -307,7 +350,6 @@ struct MessageRow: View {
                         .padding(.top, Theme.Space.xxs).padding(.bottom, Theme.Space.s)
                 }
             }
-            .fixedSize(horizontal: message.body.isEmpty, vertical: false)
             .background {
                 if mine { MineFill(shape: shape) }
                 else { shape.fill(tinted ? Theme.tint(for: toneKey) : Theme.theirs) }
@@ -363,11 +405,11 @@ struct MessageRow: View {
         .fixedSize()
     }
 
-/// On Mac: react, reply, edit and more float beside the bubble on hover (host .mx-actions).
+    /// The compact layout keeps every command available through More.
     @ViewBuilder private var hoverTools: some View {
         #if os(macOS)
         HStack(spacing: 1) {
-            if canAct {
+            if canAct && !compactActions {
                 tool("face.smiling", "React") { picking.toggle() }
                     .popover(isPresented: $picking, arrowEdge: .top) {
                         HStack(spacing: 2) {
@@ -380,6 +422,7 @@ struct MessageRow: View {
                             }
                         }
                         .padding(4)
+                        .onExitCommand { picking = false }
                     }
                 tool("arrowshape.turn.up.left", "Reply") { handlers.reply(message) }
                 if abilities.canEdit(message) { tool("pencil", "Edit") { handlers.edit(message) } }
@@ -390,9 +433,6 @@ struct MessageRow: View {
         .padding(2)
         .background(Theme.raised, in: RoundedRectangle(cornerRadius: Theme.Radius.field, style: .continuous))
         .popShadow(RoundedRectangle(cornerRadius: Theme.Radius.field, style: .continuous))
-        .opacity(hovering || picking || showingActions ? 1 : 0)
-        .allowsHitTesting(hovering || picking || showingActions)
-        .animation(.mycelMove, value: hovering)
         #endif
     }
 
@@ -408,7 +448,13 @@ struct MessageRow: View {
 struct BubbleStack: Layout {
     var trailingLast = true
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let sizes = subviews.map { $0.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) }
+        // Stretchable quote and file backgrounds should follow their contents,
+        // while long text and attachments still respect the available column.
+        let sizes = subviews.map { part in
+            let ideal = part.sizeThatFits(.unspecified)
+            guard let width = proposal.width, ideal.width > width else { return ideal }
+            return part.sizeThatFits(ProposedViewSize(width: width, height: nil))
+        }
         return CGSize(width: sizes.map(\.width).max() ?? 0, height: sizes.map(\.height).reduce(0, +))
     }
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -576,46 +622,54 @@ struct MessageActionsPanel: View {
 
     var body: some View {
         PanelSheet(title: "Message actions", width: 360, close: close) {
-            VStack(alignment: .leading, spacing: Theme.Space.m) {
-                QuotePreview(author: message.isMine ? "You" : message.authorName, text: message.text, lines: 3)
-                if !message.deleted && abilities.canReply {
-                    HStack(spacing: 0) {
-                        ForEach(quickReactions, id: \.self) { emoji in
-                            let picked = message.reactions.contains { $0.emoji == emoji && abilities.myID.map($0.by.contains) == true }
-                            Button { run { handlers.react(message, emoji) } } label: {
-                                Text(emoji).font(.system(size: 22))
-                                    .frame(width: 44, height: 44)
-                                    .background(picked ? Theme.accentSoft : Theme.field, in: Circle())
-                                    .overlay(Circle().strokeBorder(picked ? Theme.accent : Color.clear, lineWidth: 1.5))
-                            }
-                            .buttonStyle(.plain)
-                            .frame(maxWidth: .infinity)
-                            .accessibilityLabel("React with " + emoji)
+            #if os(iOS)
+            ScrollView { actionList }
+            #else
+            actionList
+            #endif
+        }
+    }
+
+    private var actionList: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
+            QuotePreview(author: message.isMine ? "You" : message.authorName, text: message.text, lines: 3)
+            if !message.deleted && abilities.canReply {
+                HStack(spacing: 0) {
+                    ForEach(quickReactions, id: \.self) { emoji in
+                        let picked = message.reactions.contains { $0.emoji == emoji && abilities.myID.map($0.by.contains) == true }
+                        Button { run { handlers.react(message, emoji) } } label: {
+                            Text(emoji).font(.system(size: 22))
+                                .frame(width: 44, height: 44)
+                                .background(picked ? Theme.accentSoft : Theme.field, in: Circle())
+                                .overlay(Circle().strokeBorder(picked ? Theme.accent : Color.clear, lineWidth: 1.5))
                         }
+                        .buttonStyle(.plain)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityLabel("React with " + emoji)
                     }
-                    .padding(.bottom, Theme.Space.xs)
-                    Hairline()
                 }
-                VStack(spacing: 0) {
-                    if !message.deleted {
-                        if abilities.canReply {
-                            PanelRow(icon: "arrowshape.turn.up.left", title: "Reply") { run { handlers.reply(message) } }
-                        }
-                        if !message.text.isEmpty {
-                            PanelRow(icon: "doc.on.doc", title: "Copy") { run { Clipboard.copy(message.displayBody ?? message.text) } }
-                        }
-                        if abilities.canForward {
-                            PanelRow(icon: "arrowshape.turn.up.right", title: "Forward") { run { handlers.forward(message) } }
-                        }
+                .padding(.bottom, Theme.Space.xs)
+                Hairline()
+            }
+            VStack(spacing: 0) {
+                if !message.deleted {
+                    if abilities.canReply {
+                        PanelRow(icon: "arrowshape.turn.up.left", title: "Reply") { run { handlers.reply(message) } }
                     }
-                    if message.isMine && !message.deleted && abilities.showsDelivery {
-                        PanelRow(icon: "info.circle", title: "Message info") { run { handlers.info(message, false) } }
+                    if !message.text.isEmpty {
+                        PanelRow(icon: "doc.on.doc", title: "Copy") { run { Clipboard.copy(message.displayBody ?? message.text) } }
                     }
-                    if abilities.canEdit(message) {
-                        PanelRow(icon: "pencil", title: "Edit") { run { handlers.edit(message) } }
+                    if abilities.canForward {
+                        PanelRow(icon: "arrowshape.turn.up.right", title: "Forward") { run { handlers.forward(message) } }
                     }
-                    PanelRow(icon: "trash", title: "Delete", destructive: true, showsDivider: false) { run { handlers.delete(message) } }
                 }
+                if message.isMine && !message.deleted && abilities.showsDelivery {
+                    PanelRow(icon: "info.circle", title: "Message info") { run { handlers.info(message, false) } }
+                }
+                if abilities.canEdit(message) {
+                    PanelRow(icon: "pencil", title: "Edit") { run { handlers.edit(message) } }
+                }
+                PanelRow(icon: "trash", title: "Delete", destructive: true, showsDivider: false) { run { handlers.delete(message) } }
             }
         }
     }

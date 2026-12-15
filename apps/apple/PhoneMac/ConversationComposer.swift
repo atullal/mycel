@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFoundation
 #if os(macOS)
 import AppKit
 #else
@@ -22,6 +23,8 @@ struct ComposerBar: View {
     let send: () -> Void
     let cancelEdit: () -> Void
     let add: (ComposerAddition) -> Void
+    let sendVoiceNote: (URL) -> Void
+    let readingThread: Bool
     /// Up arrow in an empty composer: edit your last message. Returns false when there's none.
     var editLast: (() -> Bool)? = nil
     /// Escape with nothing to cancel here: close search or details. Returns whether it did.
@@ -30,6 +33,9 @@ struct ComposerBar: View {
     @FocusState private var focused: Bool
     @State private var adding = false
     @State private var mentionError: String?
+    @State private var mentionTask: Task<Void, Never>?
+    @StateObject private var voice = HeldVoice()
+    @GestureState private var pressingMic = false
 
     private var empty: Bool { draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -54,6 +60,21 @@ struct ComposerBar: View {
             if let mentionError {
                 Text(mentionError).font(Theme.chatSubtitle).foregroundStyle(Theme.danger).padding(.leading, Theme.Space.s)
             }
+            if let notice = voice.notice, empty, editing == nil {
+                HStack(spacing: Theme.Space.s) {
+                    if voice.press.phase == .recording {
+                        Circle().fill(Theme.danger).frame(width: 8, height: 8)
+                    }
+                    Text(notice).font(Theme.meta.weight(.semibold)).monospacedDigit()
+                        .foregroundStyle(Theme.ink2).fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityIdentifier("voiceRecordingStatus")
+                .task(id: voice.press.phase == .idle) {
+                    guard voice.press.phase == .idle else { return }
+                    do { try await Task.sleep(for: .seconds(4)) } catch { return }
+                    voice.clearNotice()
+                }
+            }
             box
         }
         .padding(.horizontal, Theme.Space.m).padding(.vertical, Theme.Space.s)
@@ -61,8 +82,29 @@ struct ComposerBar: View {
         .frame(maxWidth: Theme.threadWidth)
         .frame(maxWidth: .infinity)
         #endif
-        .onChange(of: editing?.id) { _, id in if id != nil { focused = true } }
-        .onChange(of: reply?.id) { _, id in if id != nil { focused = true } }
+        .onChange(of: draft) { cancelMention() }
+        .onChange(of: editing?.id) { _, id in
+            cancelMention()
+            if id != nil { focused = true }
+        }
+        .onChange(of: reply?.id) { _, id in
+            voice.cancel()
+            cancelMention()
+            if id != nil { focused = true }
+        }
+        .onChange(of: canRecord) { _, allowed in if !allowed { voice.cancel() } }
+        .onChange(of: chat.id) { voice.cancel(); voice.clearNotice() }
+        .onChange(of: model.profile?.id) { voice.cancel() }
+        .onDisappear { cancelMention(); voice.reset() }
+        #if os(iOS)
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in
+            voice.cancel("Recording interrupted")
+        }
+        #else
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
+            voice.cancel("Recording cancelled")
+        }
+        #endif
         #if os(macOS)
         // Type straight away on the Mac; on iPhone the keyboard waits for a tap.
         .onAppear { focused = true }
@@ -144,18 +186,54 @@ struct ComposerBar: View {
             }
             #endif
             .onKeyPress(.escape) {
+                if pressingMic { voice.cancel("Recording cancelled"); return .handled }
                 if editing != nil { cancelEdit(); return .handled }
                 if reply != nil { reply = nil; return .handled }
                 return escape?() == true ? .handled : .ignored
             }
     }
 
+    private var canRecord: Bool {
+        readingThread && !adding && !model.restartRequired && !inCall && !busy && editing == nil && empty && chat.canReply &&
+            chat.matches(model.selection) && model.appActive && !model.calls.contains { $0.state != "ended" }
+    }
+
+    private var micButton: some View {
+        let size = max(Theme.Size.hitTarget, Theme.Size.composerField)
+        return ZStack {
+            // Keep a real button for keyboard activation and VoiceOver. Pointer
+            // and touch input go to one sibling gesture, avoiding a second tap.
+            Button { if canRecord && voice.press.phase == .idle { add(.voice) } } label: {
+                Label("Record a voice message", systemImage: voice.press.phase == .recording ? "mic.fill" : "mic")
+            }
+            .buttonStyle(ComposerIconStyle())
+            .accessibilityIdentifier("voiceMessage")
+            .accessibilityHint("Opens the recorder so you can listen before sending.")
+            .disabled(!canRecord)
+            if canRecord {
+                Color.clear
+                    .frame(width: size, height: size)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                        .updating($pressingMic) { _, down, _ in down = true }
+                        .onChanged { value in voice.move(value) { canRecord } }
+                        .onEnded { value in
+                            voice.end(value, allowed: canRecord, review: { add(.voice) }, send: sendVoiceNote)
+                        })
+                    .accessibilityHidden(true)
+            }
+        }
+        .help(inCall ? "You can record after the call" : "Hold to record and release to send. Open the recorder with a tap or click.")
+        .onChange(of: pressingMic) { _, down in
+            // A system-cancelled gesture has no onEnded callback.
+            if !down { voice.reset() }
+        }
+        .onDisappear { voice.reset() }
+    }
+
     @ViewBuilder private var trailingButton: some View {
         if empty && editing == nil && chat.canReply && !busy {
-            Button { add(.voice) } label: { Label("Record a voice message", systemImage: "mic") }
-                .buttonStyle(ComposerIconStyle())
-                .help(inCall ? "You can record after the call" : "Record a voice message")
-                .disabled(inCall)
+            micButton
         } else {
             Button(action: send) {
                 Group {
@@ -184,7 +262,9 @@ struct ComposerBar: View {
                 }
                 #endif
                 PanelRow(icon: "mic", title: "Voice message", detail: inCall ? "After the call" : nil,
-                         showsDivider: !chat.direct) { if !inCall { choose(.voice) } }
+                         showsDivider: !chat.direct) { choose(.voice) }
+                    .disabled(inCall)
+                    .opacity(inCall ? 0.5 : 1)
                 if !chat.direct {
                     PanelRow(icon: "at", title: "Mention someone", showsDivider: false) {
                         adding = false
@@ -243,16 +323,27 @@ struct ComposerBar: View {
         }
     }
 
+    private func cancelMention() {
+        mentionTask?.cancel()
+        mentionTask = nil
+        mentionError = nil
+    }
+
     private func insertMention(_ member: Chat.Member) {
-        guard let at = draft.lastIndex(of: "@") else { return }
-        let prefix = String(draft[..<at])
-        Task {
+        let original = draft
+        guard let at = original.lastIndex(of: "@") else { return }
+        cancelMention()
+        // A delayed lookup must not replace newer typing or a later selection.
+        mentionTask = Task { @MainActor in
             do {
                 let token: String = try await model.engine.call("mention_text", ["id": chat.id, "member": member.id])
-                draft = prefix + token + " "
-                mentionError = nil
+                guard !Task.isCancelled, draft == original else { return }
+                draft = String(original[..<at]) + token + " "
                 focused = true
-            } catch { mentionError = error.localizedDescription }
+            } catch {
+                guard !Task.isCancelled, draft == original else { return }
+                mentionError = error.localizedDescription
+            }
         }
     }
 

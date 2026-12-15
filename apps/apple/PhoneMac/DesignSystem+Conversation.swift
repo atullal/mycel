@@ -509,14 +509,13 @@ struct QuotePreview: View {
     }
 }
 
-/// One tappable row in a panel: accent icon, label, chevron, hairline below.
+/// An action button. Only links to a nested page need a disclosure indicator.
 struct PanelRow: View {
     let icon: String
     let title: String
     var detail: String? = nil
     var destructive = false
     var showsDivider = true
-    var chevron = true
     let action: () -> Void
     @State private var hovering = false
 
@@ -529,7 +528,6 @@ struct PanelRow: View {
                     Text(title).font(Theme.panelRow).foregroundStyle(destructive ? Theme.danger : Theme.ink)
                     Spacer(minLength: Theme.Space.s)
                     if let detail { Text(detail).font(Theme.meta).foregroundStyle(Theme.ink2) }
-                    if chevron { Disclosure() }
                 }
                 .frame(minHeight: Theme.Size.settingsRow).padding(.horizontal, Theme.Space.xs)
                 .background(hovering ? Theme.field : Color.clear,

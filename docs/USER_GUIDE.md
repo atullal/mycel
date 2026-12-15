@@ -367,7 +367,7 @@ further when a path loses packets or slows down.
 |---|---|---|
 | Same network, or a cable | 32 kbps | 720p |
 | Peer-to-peer Wi-Fi | 32 kbps | 480p |
-| Internet relay | 24 kbps | 360p |
+| Internet relay | 24 kbps | 720p |
 | Mesh | 24 kbps | none |
 | Bluetooth | 12 kbps | none |
 

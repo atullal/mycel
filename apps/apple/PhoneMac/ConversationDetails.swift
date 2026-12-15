@@ -140,6 +140,7 @@ struct ConversationDetails: View {
     var onSearch: (() -> Void)? = nil
     /// Closes the panel. Needed on Mac, where the column isn't presented and ignores `dismiss`.
     var onClose: (() -> Void)? = nil
+    var presentedAsSheet = false
     @EnvironmentObject private var model: ChatsModel
     @Environment(\.dismiss) private var dismiss
     @State private var pages: [DetailsPage] = []
@@ -165,17 +166,37 @@ struct ConversationDetails: View {
         VStack(spacing: 0) {
             #if os(macOS)
             HStack(spacing: Theme.Space.s) {
-                if !pages.isEmpty {
-                    Button(action: pop) { Label("Back", systemImage: "chevron.left") }
-                        .buttonStyle(QuietIconButtonStyle())
-                }
                 Text(pageTitle).mycelType(Theme.Typo.title).foregroundStyle(Theme.ink)
                     .accessibilityIdentifier("chatInfoTitle")
                     .lineLimit(1).accessibilityAddTraits(.isHeader)
-                Spacer()
+                Spacer(minLength: Theme.Space.xs)
+                if presentedAsSheet {
+                    Button("Done", action: close).keyboardShortcut(.defaultAction)
+                }
             }
             .padding(.horizontal, 20)
             .frame(height: Theme.chatHeaderHeight)
+            // A unified inspector title bar intercepts pointer events even
+            // when Accessibility can activate the button. Keep the entire
+            // return control in the content area below it.
+            if !pages.isEmpty {
+                Button(action: pop) {
+                    Label("Chat info", systemImage: "chevron.left")
+                        .font(Theme.name)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.accentHover)
+                .background(Theme.accentSoft, in: Capsule())
+                .accessibilityLabel("Back to chat info")
+                .accessibilityIdentifier("chatInfoBack")
+                .keyboardShortcut("[", modifiers: .command)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Theme.Space.l)
+                .padding(.bottom, Theme.Space.xs)
+            }
             #else
             DetailsPageHeader(title: pageTitle, back: pages.isEmpty ? nil : { pop() }, done: doneAction, close: closeAction)
             #endif
@@ -397,7 +418,7 @@ struct ConversationDetails: View {
             }.buttonStyle(.plain).accessibilityIdentifier("chatColor")
             Button { push(.media) } label: {
                 LinkRow(icon: "folder", title: "Shared media and files")
-            }.buttonStyle(.plain)
+            }.buttonStyle(.plain).accessibilityIdentifier("chatMedia")
             Button { model.update(chat) { $0.archived.toggle() } } label: {
                 CardRow(icon: prefs.archived ? "tray.and.arrow.up" : "archivebox",
                         title: prefs.archived ? "Unarchive" : "Archive", showsDivider: admin)

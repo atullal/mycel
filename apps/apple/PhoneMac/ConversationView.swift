@@ -63,7 +63,10 @@ struct ConversationView: View {
     @Environment(\.macSidebarHidden) private var sidebarHidden
     @State private var columnWidth: CGFloat = 0
     @State private var inspectorLimit: CGFloat = 400
-    private var canShowInspector: Bool { showDetails || columnWidth >= 700 }
+    @State private var infoSheet = false
+    private var compactActions: Bool { columnWidth < 520 }
+    #else
+    private var compactActions: Bool { false }
     #endif
     #if DEBUG
     @State private var showDetails = DebugHooks.openDetails
@@ -105,6 +108,8 @@ struct ConversationView: View {
             && !model.showCompose && !model.profileVisible && !choosingFile && !pickingMedia
         #if os(iOS)
         reading = reading && !showDetails && !sharing
+        #else
+        reading = reading && !infoSheet
         #endif
         return reading
     }
@@ -137,7 +142,15 @@ struct ConversationView: View {
             columnWidth = width
             // Leave at least 420 points for the chat plus 280 for the inspector.
             if !showDetails { inspectorLimit = min(400, max(280, width - 420)) }
-            if width > 0, width < 420, showDetails { showDetails = false }
+            if width > 0, width < 420, showDetails {
+                showDetails = false
+                infoSheet = true
+            }
+        }
+        .sheet(isPresented: $infoSheet) {
+            ConversationDetails(original: chat, onSearch: openSearchFromDetails, onClose: { infoSheet = false },
+                                presentedAsSheet: true)
+                .frame(width: 360, height: 480)
         }
         .inspector(isPresented: $showDetails) {
             ConversationDetails(original: chat, onSearch: openSearchFromDetails, onClose: { showDetails = false })
@@ -277,20 +290,12 @@ struct ConversationView: View {
     }
 
     @ViewBuilder private var identityButton: some View {
-        #if os(macOS)
-        if canShowInspector {
-            Button { toggleDetails() } label: { identity }
-                .buttonStyle(.plain)
-                .accessibilityHint("Shows chat info")
-        } else {
-            identity
-        }
-        #else
         Button { toggleDetails() } label: { identity }
             .buttonStyle(.plain)
             .accessibilityHint("Shows chat info")
+            #if os(iOS)
             .accessibilityIdentifier("chatActions")
-        #endif
+            #endif
     }
 
     @ViewBuilder private var callButtons: some View {
@@ -331,7 +336,6 @@ struct ConversationView: View {
                 .help("Chat info")
                 .accessibilityIdentifier("chatActions")
                 .accessibilityAddTraits(showDetails ? .isSelected : [])
-                .disabled(!canShowInspector)
             }
         }
         .padding(.leading, sidebarHidden ? 184 : Theme.Space.l)
@@ -412,7 +416,7 @@ struct ConversationView: View {
 
     private func toggleDetails() {
         #if os(macOS)
-        guard canShowInspector else { return }
+        if !showDetails && columnWidth < 701 { infoSheet = true; return }
         #endif
         showDetails.toggle()
     }
@@ -470,7 +474,7 @@ struct ConversationView: View {
                                    joinsBelow: sameRun(message, next),
                                    highlighted: highlighted == message.id,
                                    editingThis: editing?.id == message.id,
-                                   abilities: abilities, handlers: handlers)
+                                   abilities: abilities, handlers: handlers, compactActions: compactActions)
                             .id(message.id)
                     }
                     ForEach(missedCalls) { call in
@@ -489,7 +493,7 @@ struct ConversationView: View {
             .contentMargins(.top, fadesUnderHeader ? Theme.chatHeaderHeight : 0)
             .modifier(NoTopScrollEdge())
             .background(Self.threadGround)
-            .overlay(alignment: .bottomTrailing) {
+            .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
                 if focusMessage != nil {
                     Button { returnToLatest() } label: {
                         Image(systemName: "chevron.down").font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.ink)
@@ -503,7 +507,7 @@ struct ConversationView: View {
                     .padding(.trailing, Theme.Space.l).padding(.bottom, Theme.Space.m)
                 }
             }
-            .overlay(alignment: .bottom) {
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 if let id = undoDelete {
                     UndoToast(message: "Message deleted") {
                         mutate("restore_message_local", id: id) { undoDelete = nil }
@@ -659,6 +663,7 @@ struct ConversationView: View {
                 if recording {
                     VoiceNoteRecorder(recipient: chat.title, use: { sendVoiceNote($0) }, inline: true,
                                       close: { recording = false })
+                        .onChange(of: inCall) { _, active in if active { recording = false } }
                         #if os(macOS)
                         .padding(.horizontal, 20).padding(.top, 2).padding(.bottom, 10)
                         .frame(maxWidth: Theme.threadWidth)
@@ -687,6 +692,7 @@ struct ConversationView: View {
                     ComposerBar(chat: chat, draft: $draft, reply: $reply, editing: editing,
                                 canSend: canSend, busy: sending || importingMedia, inCall: inCall,
                                 send: send, cancelEdit: cancelEdit, add: add,
+                                sendVoiceNote: sendVoiceNote, readingThread: readingThread,
                                 editLast: editLast, escape: escape)
                 }
             } else {
@@ -749,6 +755,8 @@ struct ConversationView: View {
     private func openSearchFromDetails() {
         #if os(iOS)
         showDetails = false
+        #else
+        infoSheet = false
         #endif
         searching = true
     }
@@ -852,6 +860,12 @@ struct ConversationView: View {
     }
 
     fileprivate func sendVoiceNote(_ file: URL) {
+        guard readingThread, model.appActive, !model.restartRequired, chat.matches(model.selection),
+              chat.canReply, !inCall, !sending, !importingMedia, editing == nil else {
+            ComposerFiles.remove(file)
+            status = "The voice message wasn’t sent. Try again when the chat is active."
+            return
+        }
         let replyID = reply?.id
         sending = true
         Task {

@@ -22,10 +22,11 @@ private struct VideoPacket {
 }
 
 @MainActor
-private final class CameraTile: Identifiable {
+private final class CameraTile: Identifiable, ObservableObject {
     let id: String
     let local: Bool
     let layer = AVSampleBufferDisplayLayer()
+    @Published private(set) var pictureSize = CGSize(width: 16, height: 9)
     private var prior: UInt32?
     private var configuration: Data?
     private var format: CMVideoFormatDescription?
@@ -47,6 +48,9 @@ private final class CameraTile: Identifiable {
             guard let next = Self.format(packet.configuration) else { prior = nil; return false }
             format = next
             configuration = packet.configuration
+            let size = CMVideoFormatDescriptionGetPresentationDimensions(next, usePixelAspectRatio: true,
+                                                                         useCleanAperture: true)
+            if size.width > 0, size.height > 0, pictureSize != size { pictureSize = size }
         }
         guard let format, renderer.isReadyForMoreMediaData else { prior = nil; return false }
         var buffer: CMBlockBuffer?
@@ -216,15 +220,26 @@ struct CallVideo: View {
 
     // MARK: One-to-one call screen (Paper: Video call)
 
+    /// A portrait camera can use the available height. SwiftUI proposes
+    /// the space left by the caller's name, status and controls. Updating
+    /// the aspect ratio does not replace the decoder when a phone rotates.
+    private struct RemoteCamera: View {
+        @ObservedObject var tile: CameraTile
+
+        var body: some View {
+            CameraSurfaceView(tile: tile).accessibilityIgnoresInvertColors()
+                .aspectRatio(tile.pictureSize, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
     private var single: some View {
         let remote = showing.first { !$0.local }
         let mine = showing.first { $0.local }
         return VStack(spacing: Theme.Space.s) {
             ZStack(alignment: .topTrailing) {
                 if let remote {
-                    CameraSurfaceView(tile: remote).accessibilityIgnoresInvertColors()
-                        .aspectRatio(16 / 10, contentMode: .fit)
-                        .frame(maxWidth: .infinity)
+                    RemoteCamera(tile: remote)
                         .background(Theme.ground)
                         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
                         .accessibilityLabel(label(remote))

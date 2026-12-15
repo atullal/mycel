@@ -175,10 +175,163 @@ def check_chat_appearance(app):
     print("Chat appearance survives restart, respects thread isolation and preserves other options")
 
 
+def check_reaction_controls(app):
+    from types import SimpleNamespace
+
+    message = {"isMine": False, "reactions": [{"emoji": "👍", "by": ["peer"]}]}
+    for entry in (None, object()):
+        client = SimpleNamespace(entry=entry, profile={"id": "me"})
+        chips = app["Messenger"].reaction_chips(client, message)
+        assert chips.get_first_child().get_sensitive() == (entry is not None)
+
+
+def check_navigation(app):
+    from types import SimpleNamespace
+
+    gtk = app["Gtk"]
+    for page in (False, True):
+        kwargs = {"chevron": True} if page else {}
+        action = app["list_row"]("Test", "pencil", action=lambda: None, **kwargs)
+        last = action.get_child().get_last_child().get_last_child()
+        assert last.has_css_class("list-chevron") == page
+        if not page:
+            assert last.has_css_class("action-text")
+
+    shell = app["Messenger"]
+    for narrow in (True, False):
+        client = SimpleNamespace(narrow=narrow, viewer=None, voice_press=None, recording=None, details=gtk.Revealer(),
+                                 current={"id": "chat"}, selected="chat", details_open=True)
+        client.details.set_child(gtk.Box())
+        client.details.set_reveal_child(True)
+        client.close_details = lambda: shell.close_details(client)
+        shell.go_back(client)
+        assert not client.details.get_reveal_child() and not client.details_open
+        assert client.selected == "chat"
+    print("Back closes Chat info first in both layouts. Only navigation rows show chevrons.")
+
+
+def check_voice_input(app):
+    """Exercise the composer with synthetic gestures. Never load a microphone or native node."""
+    import tempfile
+    from types import SimpleNamespace
+    from unittest.mock import Mock, patch
+
+    gtk = app["Gtk"]
+    timers, sent = {}, []
+
+    class Recorder:
+        def __init__(self, path, done, level):
+            self.duration_ms = 800
+            self.done = done
+            self.closed = self.finished = False
+            self.file = Path(path)
+            self.file.write_bytes(b"synthetic")
+            level(0.2)
+
+        def finish(self):
+            self.finished = True
+            return True
+
+        def close(self):
+            self.closed = True
+
+    with tempfile.TemporaryDirectory() as directory, patch.object(app["DESKTOP"], "Ringer"), patch.dict(
+        app["Messenger"].start_recording.__globals__,
+        media_module=lambda: SimpleNamespace(Recorder=Recorder),
+        GLib=SimpleNamespace(timeout_add=lambda ms, cb: timers.update({ms: cb}), Error=app["GLib"].Error),
+    ):
+        client = app["Messenger"]()
+        client.window = SimpleNamespace(is_active=lambda: True)
+        client.recordings = SimpleNamespace(name=directory)
+        client.toast, client.dialog = Mock(), Mock()
+        client.send_file = lambda chat, file: sent.append((chat, Path(file)))
+        client.selected = "chat"
+        bar = client.build_composer({"id": "chat"})
+
+        def press():
+            bar.allocate(360, 80, -1, None)
+            mic = client.trail_slot.get_first_child()
+            controllers = list(mic.observe_controllers())
+            click = next(c for c in controllers if isinstance(c, gtk.GestureClick))
+            drag = next(c for c in controllers if isinstance(c, gtk.GestureDrag))
+            click.emit("pressed", 1, 10, 10)
+            assert client.recorder is None
+            return click, drag
+
+        def hold():
+            click, drag = press()
+            timers[350]()
+            assert client.rec_hint.get_visible() and client.recorder
+            assert click.get_widget() == client.trail_slot.get_first_child()
+            return click, drag, client.recorder
+
+        # A short tap or accessible activation requires a separate Send.
+        click, drag = press()
+        with patch.object(click.get_widget(), "contains", return_value=True):
+            click.emit("released", 1, 10, 10)
+        timers[350]()
+        assert client.recorder and not client.recorder.finished and not client.rec_hint.get_visible()
+        client.lead_slot.get_first_child().emit("clicked")
+        assert client.recorder is None
+        client.trail_slot.get_first_child().get_first_child().emit("clicked")
+        assert not client.recorder.finished
+        client.trail_slot.get_first_child().emit("clicked")
+        assert client.recorder.finished
+        client.recorder.done(None)
+        assert len(sent) == 1
+
+        click, drag = press()
+        drag.emit("drag-update", 52, 0)
+        timers[350]()
+        assert client.recorder is None
+        for reason in ("drag", "cancel", "escape", "focus", "back"):
+            click, drag, recorder = hold()
+            if reason == "drag":
+                drag.emit("drag-update", -52, 0)
+            elif reason == "cancel":
+                click.emit("cancel", None)
+            elif reason == "escape":
+                assert client.recording_key(None, app["Gdk"].KEY_Escape)
+            elif reason == "back":
+                client.go_back()
+            else:
+                client.recording_focus(SimpleNamespace(is_active=lambda: False), None)
+            click.emit("released", 1, 10, 10)
+            recorder.done(None)
+            assert recorder.closed and not recorder.finished and not recorder.file.exists()
+
+        click, drag, recorder = hold()
+        recorder.done("input error")
+        assert not client.recording and not recorder.file.exists()
+        for reason in ("short", "empty", "stale", "valid"):
+            click, drag, recorder = hold()
+            client.send()  # Enter must not commit a held gesture.
+            assert not recorder.finished
+            click.emit("released", 1, 10, 10)
+            assert recorder.finished
+            if reason == "short":
+                recorder.duration_ms = 250
+            elif reason == "empty":
+                recorder.file.write_bytes(b"")
+            elif reason == "stale":
+                client.cancel_voice()
+            recorder.done(None)
+            recorder.done(None)
+            if reason != "valid":
+                assert not recorder.file.exists() and len(sent) == 1
+        assert len(sent) == 2 and sent[-1] == ("chat", recorder.file)
+        client.worker.shutdown()
+        client.media_worker.shutdown()
+    print("Voice tap, explicit Send, hold, release, drag, interrupt, short and stale completion passed")
+
+
 def main(path):
     app = runpy.run_path(str(path.resolve()), run_name="mycel_qa")
     app["Gtk"].init()
     check_chat_appearance(app)
+    check_reaction_controls(app)
+    check_navigation(app)
+    check_voice_input(app)
     for dpi in (96, 120):
         check_scale(app, dpi)
 

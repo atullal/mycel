@@ -73,14 +73,20 @@ struct AttachmentView: View {
             .buttonStyle(.plain).accessibilityLabel("Play " + file.name)
         } else if kind == .audio {
             AudioPlayBar(file: file, local: local, showsName: !file.name.lowercased().hasPrefix("voice note"),
-                         downloading: loading, progress: model.transfers[file.blob], tone: isMine ? palette.ink : tone, isMine: isMine) { fetch() }
-            if let error { failureLine(error) }
+                         downloading: loading, progress: model.transfers[file.blob], tone: isMine ? palette.ink : tone,
+                         isMine: isMine, transferTitle: fileActionTitle, transfer: fileAction)
+            if outOfSpace { failureLine(Self.outOfSpaceText) }
+            else if let error { failureLine(error) }
         } else {
             VStack(alignment: .leading, spacing: 6) {
-                FileCard(icon: kind.icon, title: file.name, detail: detail,
-                         progress: loading ? model.transfers[file.blob] : nil, isMine: isMine) { trailing }
-                    .onTapGesture { if let local { preview = local } }
-                    .accessibilityAddTraits(.isButton)
+                Button(action: fileAction) {
+                    FileCard(icon: kind.icon, title: file.name, detail: detail,
+                             progress: loading ? model.transfers[file.blob] : nil, isMine: isMine) { trailing }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(fileActionTitle)
+                .accessibilityValue(Text(detail))
+                .help(fileActionTitle)
                 if outOfSpace { failureLine(Self.outOfSpaceText) }
                 else if let error { failureLine(error) }
             }
@@ -96,21 +102,34 @@ struct AttachmentView: View {
         return [knownSize.map(ByteFormat.string), kind.label].compactMap { $0 }.joined(separator: " · ")
     }
 
-    @ViewBuilder private var trailing: some View {
-        if local != nil {
-            Button { preview = local } label: { Label("Open " + file.name, systemImage: "arrow.up.forward.square") }
-                .buttonStyle(HeaderIconButtonStyle(tint: isMine ? palette.ink : Theme.accent)).help("Open")
-        } else if loading {
-            Button { pause() } label: { ProgressRing(value: model.transfers[file.blob], size: 26, glyph: "pause.fill") }
-                .buttonStyle(.plain).frame(width: 34, height: 34).accessibilityLabel("Pause download").help("Pause")
-        } else {
-            Button { fetch() } label: {
-                Label(outOfSpace ? "Try again" : paused ? "Resume download" : "Download " + file.name,
-                      systemImage: paused || outOfSpace ? "arrow.clockwise" : "arrow.down.to.line")
+    private var fileActionTitle: String {
+        if local != nil { return "Open " + file.name }
+        if loading { return "Pause download of " + file.name }
+        if outOfSpace { return "Retry download of " + file.name }
+        if paused { return "Resume download of " + file.name }
+        return "Download " + file.name
+    }
+
+    // The whole card is one button, including the glyph at its trailing edge.
+    private func fileAction() {
+        guard allowed else { return }
+        if let local { preview = local }
+        else if loading { pause() }
+        else { fetch() }
+    }
+
+    private var trailing: some View {
+        Group {
+            if local == nil && loading {
+                ProgressRing(value: model.transfers[file.blob], size: 26, glyph: "pause.fill")
+            } else {
+                Image(systemName: local != nil ? "arrow.up.forward.square" :
+                      (paused || outOfSpace ? "arrow.clockwise" : "arrow.down.to.line"))
+                    .font(.system(size: 16))
+                    .foregroundStyle(isMine ? palette.ink : Theme.accent)
             }
-            .buttonStyle(HeaderIconButtonStyle(tint: isMine ? palette.ink : Theme.accent))
-            .help(paused ? "Resume" : "Download")
         }
+        .frame(width: 34, height: 34)
     }
 
     @ViewBuilder private func failureLine(_ text: String) -> some View {
@@ -119,7 +138,7 @@ struct AttachmentView: View {
     }
 
     @ViewBuilder private var menu: some View {
-        if let local {
+        if allowed, let local {
             Button { preview = local } label: { Label("Quick Look", systemImage: "eye") }
             ShareLink(item: local) { Label("Share…", systemImage: "square.and.arrow.up") }
             #if os(macOS)
@@ -201,10 +220,10 @@ extension AttachmentView {
                     Text(detail).mycelType(Theme.Typo.meta).foregroundStyle(isMine ? palette.meta : Theme.ink2).lineLimit(1)
                     if let progress { ProgressBar(value: progress).padding(.top, 4) }
                 }
-                Spacer(minLength: Theme.Space.xs)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                 trailing
             }
-            .frame(width: 236)
+            .frame(minWidth: 0, idealWidth: 236, maxWidth: 236, minHeight: pd(44, 40))
             .contentShape(Rectangle())
             .accessibilityElement(children: .combine)
         }
@@ -281,7 +300,8 @@ struct AudioPlayBar: View {
     var progress: Double? = nil
     var tone: Color = Theme.accent
     var isMine = false
-    let download: () -> Void
+    let transferTitle: String
+    let transfer: () -> Void
     @StateObject private var player = AudioPlayback()
 
     /// DESIGN.md §7.3 voice note: a bare play glyph 14 in the bubble's colour with a 32
@@ -294,19 +314,19 @@ struct AudioPlayBar: View {
             }
             HStack(spacing: 6) {
                 Button {
-                    if let local { player.toggle(local) } else { download() }
+                    if let local { player.toggle(local) } else { transfer() }
                 } label: {
                     Group {
-                        if downloading { ProgressRing(value: progress, size: 18) }
+                        if downloading && local == nil { ProgressRing(value: progress, size: 24, glyph: "pause.fill") }
                         else {
                             Image(systemName: local == nil ? "arrow.down" : player.playing ? "pause.fill" : "play.fill")
                                 .font(.system(size: 13, weight: .bold)).foregroundStyle(tone)
                         }
                     }
-                    .frame(width: 32, height: 32).contentShape(Rectangle())
+                    .frame(width: pd(44, 32), height: pd(44, 32)).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(local == nil ? "Download " + file.name : player.playing ? "Pause" : "Play voice message")
+                .accessibilityLabel(local == nil ? transferTitle : player.playing ? "Pause" : "Play voice message")
                 VoiceBars(seed: file.blob,
                           progress: player.duration > 0 ? player.position / player.duration : 0,
                           played: tone, rest: isMine ? Theme.mineWaveRest : Theme.waveRest)
@@ -315,7 +335,7 @@ struct AudioPlayBar: View {
                     .font(.system(size: 12)).foregroundStyle(isMine ? palette.meta : Theme.ink2).monospacedDigit()
             }
         }
-        .frame(width: 232)
+        .frame(minWidth: 0, idealWidth: 232, maxWidth: 232)
         .task(id: local?.path) { if let local { player.measure(local) } }
         .onDisappear { player.stop() }
     }
