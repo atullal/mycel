@@ -4,8 +4,8 @@
 //! - The **path** sets a ceiling, from what its medium typically carries
 //!   (the prior the path selector uses too): video takes at most a quarter
 //!   of it, up to 720p30 on cable, a Wi-Fi network or UWB; 480p30 on
-//!   peer-to-peer Wi-Fi / Wi-Fi Direct (the radio hops channels); 360p via
-//!   a relay; none under 1 Mbit/s (Bluetooth, IEEE 802.15.4) or over the
+//!   peer-to-peer Wi-Fi / Wi-Fi Direct (the radio hops channels); up to 720p
+//!   via a healthy relay; none under 1 Mbit/s (Bluetooth, IEEE 802.15.4) or over the
 //!   multi-hop mesh ("video paused: slow connection", see [`BLUETOOTH`]).
 //! - Under that ceiling a **delay-based controller** sets the bitrate: the
 //!   path's smoothed RTT (QUIC's, which leaves out delayed-ACK time) above
@@ -106,8 +106,9 @@ pub fn budget(path: Option<PathKind>) -> Option<PathBudget> {
     let (best, cap) = match kind {
         // the radio also hops to the Wi-Fi network's channel: steadier at 480p
         PathKind::PeerWifi | PathKind::WifiDirect => (LADDER[1].1, 1_000_000),
-        // a shared server on the internet
-        PathKind::Relay => (LADDER[2].1, 500_000),
+        // Let a healthy relay reach HD after the same acknowledged ramp
+        // as a direct path, with a smaller peak for shared infrastructure.
+        PathKind::Relay => (LADDER[0].1, 2_000_000),
         // cable, Wi-Fi network, UWB, anything else fast
         _ => (LADDER[0].1, 2_500_000),
     };
@@ -272,20 +273,10 @@ impl RateController {
         if path == self.path {
             return;
         }
-        self.path = path;
-        self.budget = budget(path);
-        if let Some(b) = self.budget {
-            // a different path: what we learned about the old one doesn't hold
-            self.target = b.start.min(b.max);
-            self.slow_start = true;
-            self.quality = quality_for(self.target, b.best);
-            self.better_since = None;
-            self.delay = None;
-            self.base = (None, None, None);
-            self.last_decrease = Some(now);
-        } else {
-            self.target = 0;
-        }
+        // Neither late frames nor delivery evidence from the previous
+        // route should drive the new route's initial probe.
+        *self = Self::new(path);
+        self.last_decrease = Some(now);
     }
 
     /// A picture is ready: send it, or skip it? `pending_bytes` is encoded
@@ -325,10 +316,7 @@ impl RateController {
             && let Some(b) = self.budget
             && self.target > b.start
         {
-            self.target = b.start;
-            self.quality = quality_for(self.target, b.best);
-            self.slow_start = true;
-            self.delay = None;
+            *self = Self::new(self.path);
         }
         self.last_send = Some(now);
         let (start, n) = &mut self.sent_window;
@@ -447,7 +435,7 @@ impl RateController {
         // Going up costs a keyframe at the bigger size, a burst: only with
         // room to spare (30% over the rung) and queues near empty.
         let want = quality_for((self.target as f64 / UPGRADE_MARGIN) as u32, b.best);
-        if want.pixels() > self.quality.pixels() && delay < DELAY_LOW {
+        if want.pixels() > self.quality.pixels() && evidence && !congested && delay < DELAY_LOW {
             let hold = if self.slow_start { UPGRADE_AFTER_START } else { UPGRADE_AFTER };
             match self.better_since {
                 Some(t) if now.duration_since(t) >= hold => {
@@ -480,7 +468,7 @@ mod tests {
         assert_eq!(best(PathKind::Other), Some((720, 2_000_000)));
         assert_eq!(best(PathKind::PeerWifi), Some((480, 1_000_000)));
         assert_eq!(best(PathKind::WifiDirect), best(PathKind::PeerWifi), "Wi-Fi Direct like AWDL");
-        assert_eq!(best(PathKind::Relay), Some((360, 500_000)));
+        assert_eq!(best(PathKind::Relay), Some((720, 2_000_000)));
         assert_eq!(best(PathKind::Bluetooth), None, "paused");
         assert_eq!(best(PathKind::Ieee802154), None, "paused");
         assert_eq!(best(PathKind::Mesh), None, "paused: multi-hop");
@@ -499,7 +487,7 @@ mod tests {
         assert_eq!(quality_for(10_000, LADDER[0].1), Quality::new(160, 90, 5));
         assert!(RateController::new(Some(PathKind::Bluetooth)).paused());
         assert!(!RateController::new(Some(PathKind::Relay)).paused());
-        assert_eq!(budget(Some(PathKind::Relay)).unwrap().best.height, 360);
+        assert_eq!(budget(Some(PathKind::Relay)).unwrap().best.height, 720);
     }
 
     /// A clean fast path: the bitrate climbs to the cap and the picture to
@@ -624,6 +612,50 @@ mod tests {
         now += Duration::from_secs(1);
         assert_eq!(c.admit(now, 10_000_000, Some(Duration::from_millis(50)), RTT), Admit::Backlog);
         assert_eq!(c.admit(now, 0, Some(Duration::from_secs(2)), RTT), Admit::Congested, "a frame stuck in flight");
+    }
+
+    #[test]
+    fn relay_reaches_hd_only_on_fresh_delivery_and_backs_off() {
+        let mut c = RateController::new(Some(PathKind::Relay));
+        let mut now = Instant::now();
+        let rtt = Duration::from_millis(85);
+        assert_eq!(c.bitrate(), START);
+        for _ in 0..60 {
+            now += Duration::from_millis(100);
+            let bytes = (c.bitrate() / 80) as usize;
+            c.on_sent(now, bytes);
+            c.on_acked(now, bytes);
+            c.on_rtt(now, rtt);
+            c.tick(now, rtt);
+        }
+        assert_eq!(c.quality(), Quality::new(1280, 720, 30));
+        assert_eq!(c.bitrate(), 2_000_000);
+        for _ in 0..20 {
+            now += Duration::from_millis(100);
+            c.on_acked(now, 1500);
+            c.on_rtt(now, rtt + Duration::from_millis(100));
+            c.tick(now, rtt);
+        }
+        assert!(c.quality().height <= 360);
+        c.set_path(Some(PathKind::Network), now);
+        c.tick(now + Duration::from_millis(100), rtt);
+        assert_eq!(c.bitrate(), START, "previous-route ACKs cannot raise the target");
+        assert_eq!(c.sent_rate(), 0);
+    }
+
+    #[test]
+    fn no_resolution_upgrade_after_acknowledgements_stop() {
+        let mut c = RateController::new(Some(PathKind::Relay));
+        let mut now = Instant::now();
+        c.on_acked(now, 2000);
+        c.on_rtt(now, RTT);
+        c.tick(now, RTT);
+        let initial = c.quality();
+        for _ in 0..10 {
+            now += Duration::from_millis(100);
+            c.tick(now, RTT);
+        }
+        assert_eq!(c.quality(), initial);
     }
 
     #[test]
