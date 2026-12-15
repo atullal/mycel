@@ -367,8 +367,9 @@ final class InvitationTests: XCTestCase {
 
         let start = app.buttons["sharingStart"].firstMatch
         XCTAssertTrue(start.waitForExistence(timeout: 10))
-        capture("Request without a local companion", app: app)
         XCTAssertTrue(start.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        XCTAssertTrue(app.staticTexts["Share chat"].firstMatch.isHittable)
+        capture("Request without a local companion", app: app)
         if !start.isHittable { app.swipeUp() }
         start.tap()
         let cancel = app.buttons["sharingCancelRequest"].firstMatch

@@ -265,7 +265,7 @@ struct ConversationDetails: View {
         case .delivery: "Delivery device"
         case .appearance: String(localized: "Chat color")
         case .safety: "Safety code"
-        case .sharing: String(localized: "Share with my other devices")
+        case .sharing: String(localized: "Share chat")
         }
     }
 

@@ -32,7 +32,7 @@ struct SharedPrivateChat: View {
         } else {
             NavigationStack {
                 content
-                    .navigationTitle("Share with my devices")
+                    .navigationTitle("Share chat")
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
             }
             #if os(macOS)
