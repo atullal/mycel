@@ -1436,8 +1436,7 @@ Vulnerabilities always fail. So do unmaintained and unsound crates, unless
 date. `.cargo/audit.toml` mirrors the list for
 `cargo audit --deny unsound --deny unmaintained`.
 
-As of 2026-12-11 `deny.toml` accepts the following, each on one platform or at
-build time only:
+As of 2026-12-15, `deny.toml` records the following exceptions.
 
 - RUSTSEC-2024-0429, unsound `glib::VariantStrIter` in glib 0.18, which comes
   with Tauri's GTK 3 webview: no Tauri release is on gtk-rs 0.19 yet, and
@@ -1445,11 +1444,11 @@ build time only:
 - RUSTSEC-2026-0370/0371/0372, `zvariant`, `zbus_names` and `zvariant_derive`
   "unmaintained" since zbus 6 absorbed them; zbus 5 still comes with Tauri's
   notification and opener plugins;
-- RUSTSEC-2024-0370 and RUSTSEC-2024-0436, the `proc-macro-error` and `paste`
-  proc macros, which never run in a shipped binary;
-- RUSTSEC-2026-0543, `chrono` "unmaintained": on Windows only, where it comes
-  with `wmi`, which Iroh's network monitor uses. Neither has a release without
-  it, and nothing in this repository uses it.
+- RUSTSEC-2024-0370, `proc-macro-error`, which runs at compile time for
+  Tauri on Linux.
+- RUSTSEC-2026-0543, `chrono` (unmaintained). On Windows, `netwatch` 0.20.3
+  depends on it directly and through the default features of `wmi` 0.18.4.
+  Mycel code does not use it.
 - RUSTSEC-2026-0574 to 0582, unsound types in `heapless` 0.7 (`IndexMap`,
   `Deque`, `Spsc`, `SortedLinkedList`, the pool's Treiber stack, and drops
   during unwinding). It comes with `postcard` 1.2.0, the latest release,

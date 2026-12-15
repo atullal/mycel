@@ -83,6 +83,7 @@ targets:
       - sdk: Security.framework
       # Iroh's network monitor and DNS lookup (netdev, n0-dns-resolver)
       - sdk: SystemConfiguration.framework
+      - sdk: libresolv.tbd
       # Mycel's Rust code (a static library carries no link flags for Xcode):
       # calls (voice processing, audio session, microphone permission),
       # peer-to-peer Wi-Fi (AWDL) and interface watching.

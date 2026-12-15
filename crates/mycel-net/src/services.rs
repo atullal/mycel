@@ -176,7 +176,9 @@ const WATCH_EVERY: Duration = Duration::from_secs(15);
 pub(crate) async fn watch(pkarr: Arc<PkarrDirectory>, mesh: Mesh, endpoint: Endpoint) {
     let mut offered: Option<SocketAddr> = None;
     loop {
-        let uplink = netwatch::interfaces::State::new().await.default_route_interface;
+        // Iroh already monitors interface changes. Read just the default
+        // route here to avoid enumerating every interface twice on Apple.
+        let uplink = netwatch::interfaces::default_route_interface().await;
         mesh.set_metered(uplink.as_deref().is_some_and(is_mobile_data));
         if let Some(dht) = pkarr.dht_status().await {
             mesh.set_online(uplink.is_some() && dht.nodes > 0);

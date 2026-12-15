@@ -30,14 +30,9 @@ ignoreUntil = 2027-01-31
 reason = "proc-macro-error unmaintained: build-time only, via glib-macros 0.18 (Tauri, Linux); not in shipped binaries"
 
 [[IgnoredVulns]]
-id = "RUSTSEC-2024-0436"
-ignoreUntil = 2027-01-31
-reason = "paste unmaintained: build-time only, via netlink-packet-core (Iroh netwatch, Linux/Android); not in shipped binaries"
-
-[[IgnoredVulns]]
 id = "RUSTSEC-2026-0543"
 ignoreUntil = 2027-01-31
-reason = "chrono unmaintained: a default feature of wmi 0.18, via netwatch (Iroh's network monitor) on Windows; no release of either without it; unused by Mycel's own code"
+reason = "chrono unmaintained on the Windows dependency path through netwatch 0.20.3, both directly and via wmi 0.18.4. Mycel code does not use chrono."
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2023-0089"

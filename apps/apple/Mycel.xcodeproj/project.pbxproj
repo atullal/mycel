@@ -31,6 +31,7 @@
 		17192A02F4FD683735168569 /* AttachmentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C21BB4A3604E5DFD7913DE9F /* AttachmentView.swift */; };
 		17BE0C42D5979428BAB2F286 /* DesignSystem+Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BBE3975345D50AB72F4B231 /* DesignSystem+Settings.swift */; };
 		187205A17ECC9A21A93192F0 /* ShareInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A3BE65D37E5AB709399CA21 /* ShareInbox.swift */; };
+		193B4D0D99094F3F44672F35 /* libresolv.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = A49BD4BC50C86845B05A6DA4 /* libresolv.tbd */; };
 		1A15A44337680D9772759E4E /* ConversationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9256F9E92A5B8F6D8BA63416 /* ConversationView.swift */; };
 		1AFF0C8943432F44A3C22C50 /* DesignSystem+Calls.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2E1B34EFAB66A6E229458F3 /* DesignSystem+Calls.swift */; };
 		1C00900893D5DAA755477C94 /* MacToolbarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4AFB65062C39EA889FB2F26 /* MacToolbarTests.swift */; };
@@ -370,6 +371,7 @@
 		9C950D4024D5DD924C366489 /* InvitationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvitationTests.swift; sourceTree = "<group>"; };
 		9FA9807342460248CB56202A /* WatchTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchTheme.swift; sourceTree = "<group>"; };
 		A158C04D9D66E3A475C923FE /* MycelMobileTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MycelMobileTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A49BD4BC50C86845B05A6DA4 /* libresolv.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libresolv.tbd; path = usr/lib/libresolv.tbd; sourceTree = SDKROOT; };
 		A59809FDA1B451B48C9DF725 /* MycelApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MycelApp.swift; sourceTree = "<group>"; };
 		A73CD1B5BA384F209C040723 /* es */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = es; path = es.lproj/Localizable.strings; sourceTree = "<group>"; };
 		A8015AD6539CAD8B5F302596 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
@@ -410,6 +412,17 @@
 		FB876189FE137AEDD4516397 /* BackgroundWork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundWork.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
+/* Begin PBXFrameworksBuildPhase section */
+		4DE69E4BEBB30071221141B6 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				193B4D0D99094F3F44672F35 /* libresolv.tbd in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
 /* Begin PBXGroup section */
 		1DD1BC2361DD20A73F7DA3C2 /* ShareExtension */ = {
 			isa = PBXGroup;
@@ -419,6 +432,14 @@
 				BADD84A02DDBD2BB97E99D01 /* ShareViewController.swift */,
 			);
 			path = ShareExtension;
+			sourceTree = "<group>";
+		};
+		3ED218D708D5C34E2BFBC971 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				A49BD4BC50C86845B05A6DA4 /* libresolv.tbd */,
+			);
+			name = Frameworks;
 			sourceTree = "<group>";
 		};
 		731528638830C84B13D1F9A8 /* drawable-nodpi */ = {
@@ -504,6 +525,7 @@
 				9620DBEDEE30618BFDE10212 /* Tests */,
 				CE78C7E19AF7E71A56D47B84 /* Watch */,
 				FAAE807473E8BCF731390BC2 /* Watch */,
+				3ED218D708D5C34E2BFBC971 /* Frameworks */,
 				DA10DEC11BBF2031FF4F7360 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -679,6 +701,7 @@
 				39EDBABCB7EE6D8779AB35D2 /* Build Mycel messaging core */,
 				DF5EC87A754827E437165650 /* Sources */,
 				5ACAA679430AF8362F45D142 /* Resources */,
+				4DE69E4BEBB30071221141B6 /* Frameworks */,
 				5F1F7EEEADE8214DE49D029C /* Embed Foundation Extensions */,
 				6B2A13AC223798165FDE944C /* Embed Watch Content */,
 			);
