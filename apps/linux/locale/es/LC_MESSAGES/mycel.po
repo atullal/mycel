@@ -403,3 +403,45 @@ msgstr "Menú principal"
 
 msgid "Search chats"
 msgstr "Buscar chats"
+
+msgid "Back to Chats"
+msgstr "Volver a Chats"
+
+msgid "Back to Chats (Alt+Left)"
+msgstr "Volver a Chats (Alt+Izquierda)"
+
+msgid "Close chat info"
+msgstr "Cerrar la información del chat"
+
+msgid "Record a voice message"
+msgstr "Grabar un mensaje de voz"
+
+msgid "Tap to record, or hold and release to send"
+msgstr "Pulsa para grabar o mantén pulsado y suelta para enviar"
+
+msgid "Release to send"
+msgstr "Suelta para enviar"
+
+msgid "Drag to cancel"
+msgstr "Arrastra para cancelar"
+
+msgid "Discard recording"
+msgstr "Descartar grabación"
+
+msgid "Recording discarded"
+msgstr "Grabación descartada"
+
+msgid "Recording too short"
+msgstr "Grabación demasiado corta"
+
+msgid "Couldn’t record"
+msgstr "No se pudo grabar"
+
+msgid "No audio was recorded."
+msgstr "No se grabó audio."
+
+msgid "Can’t reach a microphone"
+msgstr "No se puede acceder al micrófono"
+
+msgid "Voice message"
+msgstr "Mensaje de voz"

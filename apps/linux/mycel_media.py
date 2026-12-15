@@ -62,6 +62,7 @@ class Recorder:
         self.pipeline.get_by_name("file").set_property("location", filename)
         self.finished = finished
         self.level = level
+        self.duration_ms = 0
         self.bus = self.pipeline.get_bus()
         self.bus.add_signal_watch()
         self.handler = self.bus.connect("message", self.on_message)
@@ -73,6 +74,9 @@ class Recorder:
         if message.type == Gst.MessageType.ELEMENT and self.level:
             structure = message.get_structure()
             if structure and structure.get_name() == "level":
+                duration = structure.get_value("duration")
+                if duration and 0 < duration <= Gst.SECOND:
+                    self.duration_ms += duration / Gst.MSECOND
                 rms = structure.get_value("rms")
                 if rms:
                     # dBFS to 0-1 over the last 50 dB.
@@ -84,8 +88,7 @@ class Recorder:
             self.finished(error)
 
     def finish(self):
-        if self.handler:
-            self.pipeline.send_event(Gst.Event.new_eos())
+        return bool(self.handler and self.pipeline.send_event(Gst.Event.new_eos()))
 
     def close(self, wait=True):
         if self.handler:

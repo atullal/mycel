@@ -63,4 +63,16 @@
 
     <!-- A player view keeps its binding alive through this tag; the player holds it weakly. -->
     <item name="media_player_binding" type="id" />
+
+    <string name="media_discard_voice">Discard voice message</string>
+    <string name="media_send_voice">Send voice message</string>
+    <string name="media_record">Record a voice message</string>
+    <string name="media_hold_help">Tap to record hands-free or hold and release to send</string>
+    <string name="media_slide_cancel">Slide away to cancel</string>
+    <string name="media_recording">Recording voice message</string>
+    <string name="media_canceled">Voice message cancelled</string>
+    <string name="media_too_short">Voice message too short</string>
+    <string name="media_record_failed">Couldn’t record a voice message</string>
+    <string name="media_send_failed">Couldn’t send the voice message</string>
+    <string name="media_mic_ready">Microphone ready. Tap or hold to record.</string>
 </resources>

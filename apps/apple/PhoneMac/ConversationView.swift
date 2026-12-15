@@ -148,7 +148,8 @@ struct ConversationView: View {
             }
         }
         .sheet(isPresented: $infoSheet) {
-            ConversationDetails(original: chat, onSearch: openSearchFromDetails, onClose: { infoSheet = false })
+            ConversationDetails(original: chat, onSearch: openSearchFromDetails, onClose: { infoSheet = false },
+                                presentedAsSheet: true)
                 .frame(width: 360, height: 480)
         }
         .inspector(isPresented: $showDetails) {
@@ -415,7 +416,7 @@ struct ConversationView: View {
 
     private func toggleDetails() {
         #if os(macOS)
-        if !showDetails && columnWidth < 700 { infoSheet = true; return }
+        if !showDetails && columnWidth < 701 { infoSheet = true; return }
         #endif
         showDetails.toggle()
     }
@@ -662,6 +663,7 @@ struct ConversationView: View {
                 if recording {
                     VoiceNoteRecorder(recipient: chat.title, use: { sendVoiceNote($0) }, inline: true,
                                       close: { recording = false })
+                        .onChange(of: inCall) { _, active in if active { recording = false } }
                         #if os(macOS)
                         .padding(.horizontal, 20).padding(.top, 2).padding(.bottom, 10)
                         .frame(maxWidth: Theme.threadWidth)
@@ -690,6 +692,7 @@ struct ConversationView: View {
                     ComposerBar(chat: chat, draft: $draft, reply: $reply, editing: editing,
                                 canSend: canSend, busy: sending || importingMedia, inCall: inCall,
                                 send: send, cancelEdit: cancelEdit, add: add,
+                                sendVoiceNote: sendVoiceNote, readingThread: readingThread,
                                 editLast: editLast, escape: escape)
                 }
             } else {
@@ -857,6 +860,12 @@ struct ConversationView: View {
     }
 
     fileprivate func sendVoiceNote(_ file: URL) {
+        guard readingThread, model.appActive, !model.restartRequired, chat.matches(model.selection),
+              chat.canReply, !inCall, !sending, !importingMedia, editing == nil else {
+            ComposerFiles.remove(file)
+            status = "The voice message wasn’t sent. Try again when the chat is active."
+            return
+        }
         let replyID = reply?.id
         sending = true
         Task {

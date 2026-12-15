@@ -52,6 +52,25 @@ final class MacToolbarTests: XCTestCase {
         XCTAssertEqual(title.frame.midY, info.frame.midY, accuracy: 3)
         XCTAssertGreaterThan(title.frame.minX, info.frame.maxX)
         record("Three-column toolbar")
+        let color = window.buttons["chatColor"].firstMatch
+        guard color.waitForExistence(timeout: 5) else { return XCTFail("Missing chat color") }
+        color.click()
+        let choice = window.buttons["chatColor.pine"].firstMatch
+        guard choice.waitForExistence(timeout: 4) else { return XCTFail("Missing palette") }
+        choice.click()
+        let back = window.buttons["chatInfoBack"].firstMatch
+        record("Appearance")
+        guard back.waitForExistence(timeout: 4) else { return XCTFail("Missing Back") }
+        func clickCenter(_ button: XCUIElement) {
+            let offset = CGVector(dx: button.frame.midX - window.frame.minX, dy: button.frame.midY - window.frame.minY)
+            window.coordinate(withNormalizedOffset: .zero).withOffset(offset).click()
+        }
+        XCTAssertGreaterThanOrEqual(back.frame.minY, window.frame.minY + 52)
+        clickCenter(back)
+        record("After back")
+        XCTAssertTrue(color.waitForExistence(timeout: 4), "Back must return to Chat info")
+        XCTAssertFalse(choice.exists)
+        XCTAssertTrue(title.exists)
         app.typeKey("i", modifierFlags: [.option, .command])
         XCTAssertTrue(title.waitForNonExistence(timeout: 5))
         app.typeKey("s", modifierFlags: [.control, .command])

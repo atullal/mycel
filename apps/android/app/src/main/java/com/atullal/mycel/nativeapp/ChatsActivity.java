@@ -195,11 +195,18 @@ public final class ChatsActivity extends Activity {
     @Override
     protected void onPause() {
         resumed = false;
+        cancelVoiceInput();
         NearbyRadios.background(this);
         AttachmentTransfers.observe(null);
         if (events != null) events.background(this);
         main.removeCallbacks(poll);
         super.onPause();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (!focused) cancelVoiceInput();
     }
 
     @Override
@@ -323,6 +330,7 @@ public final class ChatsActivity extends Activity {
                                 || contains(item.optJSONArray("aliases"), id)) chat = item;
                     }
                     if (chat == null) {
+                        cancelVoiceInput();
                         selected = null;
                         if (!rebuild && inboxRows != null && chats.length() > 0) drawRows();
                         else renderInbox();
@@ -341,7 +349,7 @@ public final class ChatsActivity extends Activity {
                         if (rebuild
                                 || timeline == null
                                 || (composer != null) != canWrite
-                                || !status.equals(headerStatusText)) renderChat();
+                                || (!recording && !status.equals(headerStatusText))) renderChat();
                         else fillTimeline();
                         if (resumed
                                 && !later
@@ -1407,7 +1415,9 @@ public final class ChatsActivity extends Activity {
     private LinearLayout fieldBox, quoteSlot, recordLine;
     private FrameLayout leadSlot, trailSlot;
     private String editingId;
-    private boolean recording;
+    private boolean recording, holdingVoice;
+    private VoiceHold voiceHold;
+    private String recordChat, recordReply;
     private File recordFile;
     private long recordStart;
     private LiveBars liveBars;
@@ -1499,7 +1509,7 @@ public final class ChatsActivity extends Activity {
         recordLine.setPadding(dp(16), 0, dp(12), 0);
         recordLine.setMinimumHeight(dp(40));
         recordLine.setVisibility(View.GONE);
-        fieldBox.addView(recordLine, -1, dp(40));
+        fieldBox.addView(recordLine, -1, -2);
         LinearLayout.LayoutParams fieldAt = weight();
         fieldAt.leftMargin = dp(4);
         fieldAt.rightMargin = dp(4);
@@ -1518,7 +1528,7 @@ public final class ChatsActivity extends Activity {
         leadSlot.removeAllViews();
         leadSlot.addView(
                 recording
-                        ? MycelUi.iconButton(this, R.drawable.ic_trash_lg, 22, muted, "Discard voice note", this::discardRecording)
+                        ? MycelUi.iconButton(this, R.drawable.ic_trash_lg, 22, muted, getString(R.string.media_discard_voice), this::cancelVoiceInput)
                         : MycelUi.iconButton(this, R.drawable.ic_plus_lg, 22, muted, "Attach a photo, file or voice note", this::attachmentMenu),
                 new FrameLayout.LayoutParams(dp(44), dp(44)));
     }
@@ -1527,15 +1537,22 @@ public final class ChatsActivity extends Activity {
 
     /** Mic when empty; send on the accent circle with text; check while editing. 150 ms swap. */
     private void updateTrailing() {
-        if (trailSlot == null || composer == null) return;
+        // Replacing the touched mic would cancel the gesture before its release.
+        if (trailSlot == null || composer == null || holdingVoice) return;
         boolean hasText = composer.length() > 0 || (selected != null && attachment(selected) != null);
         String kind = recording ? "send" : editingId != null ? "check" : hasText ? "send" : "mic";
         if (kind.equals(trailingKind)) return;
         boolean first = trailingKind.isEmpty();
         trailingKind = kind;
+        if (voiceHold != null) {
+            voiceHold.cancel();
+            voiceHold = null;
+        }
         View next;
         if (kind.equals("mic")) {
-            next = MycelUi.iconButton(this, R.drawable.ic_mic_lg, 22, muted, "Record a voice note", this::startRecording);
+            next = MycelUi.iconButton(this, R.drawable.ic_mic_lg, 22, muted, getString(R.string.media_record), this::startRecording);
+            next.setTooltipText(getString(R.string.media_hold_help));
+            voiceHold = new VoiceHold(next, () -> beginRecording(true), this::finishRecording);
         } else {
             FrameLayout hit = new FrameLayout(this);
             FrameLayout circle = new FrameLayout(this);
@@ -1546,7 +1563,7 @@ public final class ChatsActivity extends Activity {
                     MycelUi.glyph(this, kind.equals("check") ? R.drawable.ic_check : R.drawable.ic_arrow_up, 20, appearance.accentInk),
                     new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
             hit.addView(circle, new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER));
-            hit.setContentDescription(kind.equals("check") ? "Save the edit" : recording ? "Send voice note" : "Send");
+            hit.setContentDescription(kind.equals("check") ? "Save the edit" : recording ? getString(R.string.media_send_voice) : "Send");
             hit.setClickable(true);
             hit.setOnClickListener(v -> {
                 if (recording) finishRecording(true);
@@ -1554,7 +1571,9 @@ public final class ChatsActivity extends Activity {
             });
             next = hit;
         }
-        View old = trailSlot.getChildCount() > 0 ? trailSlot.getChildAt(0) : null;
+        FrameLayout slot = trailSlot;
+        View old = slot.getChildCount() > 0 ? slot.getChildAt(slot.getChildCount() - 1) : null;
+        if (old != null) old.setEnabled(false);
         trailSlot.addView(next, new FrameLayout.LayoutParams(dp(44), dp(44)));
         if (old == null || first || MycelUi.reducedMotion(this)) {
             if (old != null) trailSlot.removeView(old);
@@ -1562,7 +1581,7 @@ public final class ChatsActivity extends Activity {
         }
         next.setAlpha(0f);
         next.animate().alpha(1f).setDuration(MycelUi.DUR_SWAP);
-        old.animate().alpha(0f).setDuration(MycelUi.DUR_SWAP).withEndAction(() -> trailSlot.removeView(old));
+        old.animate().alpha(0f).setDuration(MycelUi.DUR_SWAP).withEndAction(() -> slot.removeView(old));
         if (android.os.Build.VERSION.SDK_INT >= 31) {
             old.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(dp(4), dp(4), android.graphics.Shader.TileMode.DECAL));
         }
@@ -1642,66 +1661,106 @@ public final class ChatsActivity extends Activity {
         updateReplyBar();
     }
 
-    // Recording (7.6): tap the mic to start. Leading becomes a bin, the field shows an 8 danger
-    // dot, the timer (15/20, tabular) and live bars filling from the right; trailing is send.
-
     private void startRecording() {
+        beginRecording(false);
+    }
+
+    private boolean canRecordHere() {
+        return resumed && !isFinishing() && !isDestroyed() && composer != null && composer.isAttachedToWindow()
+                && selected != null && chat != null && canReply(chat) && editingId == null && !sending
+                && CallCenter.active() == null
+                && (shownCall == null || "joinable".equals(shownCall.optString("state")));
+    }
+
+    private boolean beginRecording(boolean held) {
+        if (recording || !canRecordHere()) return false;
         String id = selected;
-        permission(
-                android.Manifest.permission.RECORD_AUDIO,
-                () -> {
-                    if (recorder != null || !Objects.equals(id, selected)) return;
-                    File file;
-                    try {
-                        file = mediaDraft(".m4a");
-                    } catch (IOException e) {
-                        toast(e.getMessage());
-                        return;
-                    }
-                    android.media.MediaRecorder r = new android.media.MediaRecorder();
-                    try {
-                        r.setAudioSource(android.media.MediaRecorder.AudioSource.MIC);
-                        r.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4);
-                        r.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC);
-                        r.setOutputFile(file.getPath());
-                        r.prepare();
-                        r.start();
-                    } catch (Exception e) {
-                        r.release();
-                        file.delete();
-                        toast("Couldn’t start recording");
-                        return;
-                    }
-                    recorder = r;
-                    recordFile = file;
-                    recordStart = SystemClock.elapsedRealtime();
-                    recording = true;
-                    composer.setVisibility(View.GONE);
-                    quoteSlot.setVisibility(View.GONE);
-                    recordLine.removeAllViews();
-                    recordLine.setVisibility(View.VISIBLE);
-                    View dot = new View(this);
-                    dot.setBackground(MycelUi.circle(tok(R.color.mycel_danger)));
-                    recordLine.addView(dot, dp(8), dp(8));
-                    recordTimer = MycelUi.tabular(ink("0:00", MycelUi.Type.PREVIEW));
-                    LinearLayout.LayoutParams tAt = new LinearLayout.LayoutParams(-2, -2);
-                    tAt.leftMargin = dp(8);
-                    recordLine.addView(recordTimer, tAt);
-                    liveBars = new LiveBars(this, faint);
-                    LinearLayout.LayoutParams bAt = new LinearLayout.LayoutParams(0, dp(24), 1);
-                    bAt.leftMargin = dp(12);
-                    recordLine.addView(liveBars, bAt);
-                    recordLine.setContentDescription("Recording voice note");
-                    updateLeading();
-                    updateTrailing();
-                    main.post(recordTick);
-                });
+        if (held && (composer.length() != 0 || attachment(id) != null)) return false;
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            // A permission dialog ends the gesture. A grant must never start the mic by itself.
+            permission(android.Manifest.permission.RECORD_AUDIO, () -> {
+                if (id.equals(selected)) toast(getString(R.string.media_mic_ready));
+            });
+            return false;
+        }
+        File file;
+        try {
+            file = mediaDraft(".m4a");
+        } catch (IOException e) {
+            toast(e.getMessage());
+            return false;
+        }
+        android.media.MediaRecorder r = null;
+        try {
+            VoiceNotes.stop();
+            stopPlayer();
+            r = new android.media.MediaRecorder();
+            r.setAudioSource(android.media.MediaRecorder.AudioSource.MIC);
+            r.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4);
+            r.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC);
+            r.setOutputFile(file.getPath());
+            r.setOnErrorListener((source, what, extra) -> {
+                if (source == recorder) {
+                    cancelVoiceInput();
+                    toast(getString(R.string.media_record_failed));
+                }
+            });
+            r.prepare();
+            r.start();
+        } catch (Exception e) {
+            if (r != null) r.release();
+            file.delete();
+            toast(getString(R.string.media_record_failed));
+            return false;
+        }
+        recorder = r;
+        recordFile = file;
+        recordChat = id;
+        recordReply = saved("reply", id);
+        recordStart = SystemClock.elapsedRealtime();
+        showRecordingControls(held);
+        main.post(recordTick);
+        return true;
+    }
+
+    private void showRecordingControls(boolean held) {
+        recording = true;
+        holdingVoice = held;
+        composer.setVisibility(View.GONE);
+        quoteSlot.setVisibility(View.GONE);
+        recordLine.removeAllViews();
+        recordLine.setVisibility(View.VISIBLE);
+        View dot = new View(this);
+        dot.setBackground(MycelUi.circle(tok(R.color.mycel_danger)));
+        recordLine.addView(dot, dp(8), dp(8));
+        recordTimer = MycelUi.tabular(ink("0:00", MycelUi.Type.PREVIEW));
+        LinearLayout.LayoutParams tAt = new LinearLayout.LayoutParams(-2, -2);
+        tAt.setMarginStart(dp(8));
+        recordLine.addView(recordTimer, tAt);
+        LinearLayout.LayoutParams bAt = new LinearLayout.LayoutParams(0, held ? -2 : dp(24), 1);
+        bAt.setMarginStart(dp(12));
+        if (held) {
+            TextView hint = tone(getString(R.string.media_slide_cancel), MycelUi.Type.META, muted);
+            hint.setGravity(Gravity.CENTER);
+            recordLine.addView(hint, bAt);
+        } else {
+            liveBars = new LiveBars(this, faint);
+            recordLine.addView(liveBars, bAt);
+        }
+        recordLine.setContentDescription(getString(R.string.media_recording));
+        updateLeading();
+        updateTrailing();
     }
 
     private final Runnable recordTick =
             new Runnable() {
                 public void run() {
                     if (!recording || recorder == null) return;
+                    if (!recordChat.equals(selected) || !canRecordHere()) {
+                        cancelVoiceInput();
+                        return;
+                    }
                     if (recordTimer != null)
                         recordTimer.setText(MycelUi.duration(SystemClock.elapsedRealtime() - recordStart));
                     try {
@@ -1712,48 +1771,75 @@ public final class ChatsActivity extends Activity {
                 }
             };
 
-    private void discardRecording() {
-        finishRecording(false);
+    private void cancelVoiceInput() {
+        if (voiceHold != null) voiceHold.cancel();
+        if (recording) finishRecording(false);
     }
 
     private void finishRecording(boolean send) {
+        if (!recording) return;
         main.removeCallbacks(recordTick);
         android.media.MediaRecorder r = recorder;
         File file = recordFile;
+        String id = recordChat, reply = recordReply;
+        boolean held = holdingVoice;
+        boolean valid = SystemClock.elapsedRealtime() - recordStart >= 400;
         recorder = null;
         recordFile = null;
-        recording = false;
-        boolean ok = true;
-        if (r != null) {
-            try {
-                r.stop();
-            } catch (RuntimeException e) {
-                ok = false;
-            } finally {
-                r.release();
-            }
+        recordChat = recordReply = null;
+        recording = holdingVoice = false;
+        liveBars = null;
+        recordTimer = null;
+        try {
+            r.stop();
+        } catch (RuntimeException e) {
+            valid = false;
+        } finally {
+            r.release();
         }
         if (recordLine != null) recordLine.setVisibility(View.GONE);
         if (composer != null) composer.setVisibility(View.VISIBLE);
         if (quoteSlot != null) quoteSlot.setVisibility(View.VISIBLE);
-        trailingKind = "";
+        if (!held) trailingKind = "";
         updateLeading();
         updateTrailing();
-        if (file == null) return;
-        if (!send || !ok || file.length() == 0) {
+        if (!send || !id.equals(selected) || !canRecordHere() || !reply.equals(saved("reply", id))) {
             file.delete();
+            if (held && resumed && id.equals(selected) && composer != null) toast(getString(R.string.media_canceled));
             return;
         }
-        String id = selected, reply = saved("reply", id);
+        if (!valid || file.length() == 0) {
+            file.delete();
+            toast(getString(R.string.media_too_short));
+            return;
+        }
         sending = true;
-        submit(
-                () -> sendContent(id, "", Uri.fromFile(file), reply),
-                value -> {
-                    sending = false;
-                    if (reply.equals(saved("reply", id))) saveText("reply", id, "");
-                    updateReplyBar();
-                    refresh(false);
-                });
+        Core.worker.execute(() -> {
+            try {
+                sendContent(id, "", Uri.fromFile(file), reply);
+            } catch (Exception e) {
+                runOnUiThread(() -> voiceSent(id, reply, file, false));
+                return;
+            }
+            runOnUiThread(() -> voiceSent(id, reply, file, true));
+        });
+    }
+
+    private void voiceSent(String id, String reply, File file, boolean sent) {
+        sending = false;
+        // Check and restore on the UI thread so new edits cannot race a failed upload.
+        boolean sameReply = reply.equals(saved("reply", id));
+        boolean empty = saved("draft", id).isEmpty() && attachment(id) == null;
+        if (!sent && sameReply && empty) {
+            saveText("attachment", id, Uri.fromFile(file).toString());
+        } else {
+            file.delete();
+        }
+        if (sent && sameReply && empty) saveText("reply", id, "");
+        if (isDestroyed() || isFinishing()) return;
+        if (id.equals(selected)) updateReplyBar();
+        if (sent) refresh(false);
+        else toast(getString(R.string.media_send_failed));
     }
 
     /** Live recording bars: 2 wide, 2 apart, ink-3, filling from the right. */
@@ -1842,6 +1928,7 @@ public final class ChatsActivity extends Activity {
     }
 
     private void videoCall(String id) {
+        cancelVoiceInput();
         if (shownCall != null && !"ended".equals(shownCall.optString("state"))) {
             videoPanel(shownCall.optString("id"));
             return;
@@ -2503,7 +2590,7 @@ public final class ChatsActivity extends Activity {
         String id = selected, body = composer.getText().toString();
         Uri file = attachment(id);
         String reply = saved("reply", id);
-        if (sending || (body.trim().isEmpty() && file == null)) return;
+        if (recording || sending || (body.trim().isEmpty() && file == null)) return;
         sending = true;
         submit(
                 () -> sendContent(id, body, file, reply),
@@ -3516,7 +3603,7 @@ public final class ChatsActivity extends Activity {
     /** Whether back stays inside the app, and where it goes. */
     private boolean goBack() {
         if (recording) {
-            discardRecording();
+            cancelVoiceInput();
             return true;
         }
         if (editingId != null) {
@@ -4199,7 +4286,7 @@ public final class ChatsActivity extends Activity {
                     startActivityForResult(i, 41);
                 });
         options.put("Camera", this::takePhoto);
-        options.put("Voice note", this::voiceNote);
+        options.put(getString(R.string.media_record), this::startRecording);
         options.put("Original file · keep metadata", this::pickFile);
         menu("Attach", options);
     }
@@ -4296,10 +4383,6 @@ public final class ChatsActivity extends Activity {
                         toast("Camera unavailable");
                     }
                 });
-    }
-
-    private void voiceNote() {
-        startRecording();
     }
 
     private void playAudio(String path, String name) {
@@ -4734,6 +4817,7 @@ public final class ChatsActivity extends Activity {
     }
 
     private void callWithPermission(String target, boolean answering) {
+        cancelVoiceInput();
         permission(
                 android.Manifest.permission.RECORD_AUDIO,
                 () ->
@@ -4777,6 +4861,7 @@ public final class ChatsActivity extends Activity {
             return;
         }
         if (!resumed || id.equals(dismissedCall)) return;
+        cancelVoiceInput();
         boolean incoming = "incoming".equals(c.optString("direction")) && "ringing".equals(state);
         boolean joinable = "joinable".equals(state);
         if (shownCall != null
@@ -5007,14 +5092,7 @@ public final class ChatsActivity extends Activity {
         main.removeCallbacks(clearStatus);
         if (events != null) events.background(this);
         stopPlayer();
-        if (recorder != null) {
-            try {
-                recorder.stop();
-            } catch (RuntimeException ignored) {
-            }
-            recorder.release();
-            recorder = null;
-        }
+        cancelVoiceInput();
         super.onDestroy();
     }
 
@@ -5138,7 +5216,8 @@ public final class ChatsActivity extends Activity {
             transientStatus = null;
             headerStatus = null;
             mineBubbles.clear();
-            if (recording) finishRecording(false);
+            cancelVoiceInput();
+            voiceHold = null;
             editingId = null;
         }
         if (title != null) {
