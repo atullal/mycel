@@ -56,8 +56,11 @@ pub(super) struct Pending(BTreeMap<Hash32, Open>);
 
 impl Pending {
     fn prune(&mut self) {
-        let now = now_ms();
-        self.0.retain(|_, v| v.expires > now && v.issued.elapsed() < TTL && v.approved.len() < LIMIT);
+        self.prune_at(now_ms(), Instant::now());
+    }
+
+    fn prune_at(&mut self, wall_ms: u64, now: Instant) {
+        self.0.retain(|_, v| v.expires > wall_ms && now.duration_since(v.issued) < TTL && v.approved.len() < LIMIT);
     }
 }
 
@@ -249,27 +252,33 @@ mod tests {
 
     #[test]
     fn expiry_enforced_on_wall_and_monotonic_clocks_and_after_last_approval() {
+        // Advance the clock instead of assuming the host has been up for ten minutes.
+        let issued = Instant::now();
+        let wall_ms = 1_000_000;
         let mut pending = Pending::default();
         for i in 0..4 {
             let group = Hash32([i; 32]);
             let mut open = Open {
                 group,
                 title: "Group".into(),
-                expires: now_ms() + 600_000,
-                issued: Instant::now(),
+                expires: wall_ms + 1,
+                issued: issued + Duration::from_millis(1),
                 approved: BTreeSet::new(),
             };
             match i {
-                0 => open.expires = now_ms(),
-                1 => open.issued -= TTL,
+                0 => open.expires = wall_ms,
+                1 => open.issued = issued,
                 2 => open.approved.extend((0..LIMIT).map(|n| SignPk([n as u8; 32]))),
                 _ => (),
             }
             pending.0.insert(group, open);
         }
-        pending.prune();
+        pending.prune_at(wall_ms, issued + TTL);
         assert_eq!(pending.0.len(), 1);
         assert!(pending.0.contains_key(&Hash32([3; 32])));
+        // Rolling the wall clock back cannot prolong the remaining grant.
+        pending.prune_at(wall_ms - 1, issued + TTL + Duration::from_millis(1));
+        assert!(pending.0.is_empty());
     }
 
     #[test]
