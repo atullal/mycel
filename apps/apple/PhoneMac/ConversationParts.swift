@@ -184,6 +184,10 @@ struct MessageRow: View {
         return MessageActionArea(mine: mine, count: message.deleted ? 0 : count)
     }
     private var toolsWidth: CGFloat { actionArea.reservedWidth }
+    private var actionsPresented: Bool { picking || showingActions }
+    private var actionTracker: some View {
+        MessageActionTracker(area: actionArea, suspended: actionsPresented, hovering: $hovering)
+    }
     #else
     private var toolsWidth: CGFloat { 0 }
     #endif
@@ -198,12 +202,17 @@ struct MessageRow: View {
         .background {
             #if DEBUG
             if !DebugHooks.snapshotting {
-                MessageActionTracker(area: actionArea, hovering: $hovering)
+                actionTracker
             }
             #else
-            MessageActionTracker(area: actionArea, hovering: $hovering)
+            actionTracker
             #endif
         }
+        // The popover keeps its anchor visible while it owns the pointer.
+        // Closing it or resizing the strip requires a fresh bubble entry.
+        .onChange(of: actionsPresented) { _, open in if open { hovering = false } }
+        .onChange(of: actionArea) { hovering = false }
+        .onDisappear { hovering = false }
         #else
         interactiveBubble
         #endif
@@ -215,7 +224,7 @@ struct MessageRow: View {
             Color.clear
                 .frame(width: toolsWidth, height: MessageActionArea.height)
                 .overlay {
-                    if hovering || picking || showingActions {
+                    if hovering || actionsPresented {
                         hoverTools
                             .fixedSize()
                             .padding(mine ? .trailing : .leading, MessageActionArea.bridge)

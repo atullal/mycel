@@ -57,6 +57,22 @@ struct MessageActionAreaTest {
             view.move(to: button, visible: .zero)
             precondition(changes == [true, false])
         }
+        // Open a popover over the active strip, miss the exit event and
+        // dismiss with the pointer over the controls. Re-entry is required.
+        let bubble = CGPoint(x: 84.5, y: 16.5)
+        changes.removeAll()
+        view.move(to: bubble, visible: view.bounds)
+        view.tracker?.suspended = true
+        view.move(to: bubble, visible: view.bounds)
+        view.tracker?.suspended = false
+        view.move(to: button, visible: view.bounds)
+        precondition(!view.revealed && changes == [true])
+        view.move(to: bubble, visible: view.bounds)
+        precondition(view.revealed && changes == [true, true])
+        view.tracker = MessageActionTracker(area: MessageActionArea(mine: true, count: 4),
+                                           hovering: .constant(false))
+        view.move(to: button, visible: view.bounds)
+        precondition(!view.revealed)
         print("Message action areas passed for both sides and directions, compact and expanded strips, and tall bubbles")
     }
 }

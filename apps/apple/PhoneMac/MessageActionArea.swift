@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Only the bubble reveals actions. A visible strip also keeps the six-point
 /// bridge to the buttons active, even for a tall message.
-struct MessageActionArea {
+struct MessageActionArea: Equatable {
     static let button: CGFloat = 28
     static let spacing: CGFloat = 1
     static let inset: CGFloat = 2
@@ -31,10 +31,19 @@ struct MessageActionArea {
 /// transitions. Pointer events use the current bounds, never a cached frame.
 struct MessageActionTracker: NSViewRepresentable {
     let area: MessageActionArea
+    var suspended = false
     @Binding var hovering: Bool
 
     final class TrackingView: NSView {
-        var tracker: MessageActionTracker?
+        var tracker: MessageActionTracker? {
+            didSet {
+                // A popover can consume the exit event. Never carry the
+                // old bridge into a new slot or a newly dismissed menu.
+                if tracker?.suspended == true || oldValue?.area != tracker?.area {
+                    revealed = false
+                }
+            }
+        }
         var direction = LayoutDirection.leftToRight
         // AppKit may deliver several movements before SwiftUI updates the
         // binding. The very first move off the bubble needs the current state.
@@ -58,7 +67,7 @@ struct MessageActionTracker: NSViewRepresentable {
         }
 
         func move(to point: NSPoint, visible: CGRect) {
-            guard let tracker else { return }
+            guard let tracker, !tracker.suspended else { return }
             let inside = visible.contains(point) && tracker.area.contains(
                 point, in: bounds, direction: direction, revealed: revealed
             )
@@ -70,7 +79,6 @@ struct MessageActionTracker: NSViewRepresentable {
 
     func makeNSView(context: Context) -> TrackingView {
         let view = TrackingView()
-        view.revealed = hovering
         view.addTrackingArea(NSTrackingArea(rect: .zero, options: [
             .inVisibleRect, .activeInActiveApp, .mouseEnteredAndExited, .mouseMoved
         ], owner: view, userInfo: nil))

@@ -68,7 +68,10 @@ final class MacMessagePointerTests: XCTestCase {
             // In a narrow thread the reserved slot can overlap the left edge
             // of the composer. Start in the margin, beyond that slot.
             point(composer.frame.minX - 20, label.frame.midY).hover()
-            XCTAssertTrue(more.waitForNonExistence(timeout: 2), "Empty space must not reveal controls")
+            guard more.waitForNonExistence(timeout: 2) else {
+                record("Stale actions in margin")
+                return XCTFail("Empty space revealed controls at step \(index). More \(more.frame), text \(label.frame), pointer \(pointerPosition())")
+            }
             // The empty strip itself must not start a hover. It is part of the
             // path to More only after the pointer first enters the bubble.
             point(label.frame.minX - 24, label.frame.midY).hover()
@@ -99,6 +102,7 @@ final class MacMessagePointerTests: XCTestCase {
             record("Actions")
             close.click()
             XCTAssertTrue(close.waitForNonExistence(timeout: 3), "Message actions stayed open")
+            record("After closing actions")
             if text == long && compact {
                 XCTAssertGreaterThan(frame.height, 38, "The fixture must exercise a tall bubble")
                 point(frame.midX, frame.midY).hover()
