@@ -1608,12 +1608,32 @@ name. The December download predates this change.
 
 ### Linking, revocation and recovery
 
-Each installation has its own keys. Linking two existing profiles preserves
-their separate identities, private histories and notes. An administrator
-may grant access to selected groups, including past messages. Continuing
-a private chat on more devices requires both people's approval and starts
-a separate conversation. Revocation affects future access once membership
-updates arrive. It cannot recall data already copied.
+Each installation has its own keys. Group-only links, including all
+0.1.1 links, grant membership only in selected groups. The separate shared
+chat flow still requires both people's approval for a new conversation.
+
+**Read and send as me** is a separate, bilateral grant. Its invitation
+uses a distinct signing domain. The response commits to the signed offer,
+and the final receipt commits to the signed response. Both installations
+must confirm this scope. A previous link cannot acquire it by upgrading.
+A linked device can read past and future admitted chat text, names,
+timestamps, notes and attachment labels. It can send plain text through
+the original device as the original author. Treat a lost device as a
+compromise of these capabilities. Never send pairing codes to others.
+
+Each session verifies the transport peer and fresh proofs bound to the
+pair and receipt. Copies are encrypted locally and published only after
+a complete authenticated snapshot. They do not establish original author
+identity, supply attachment keys, confer membership or propagate to another
+device. For queued sends, the source checks the active link, signed grant,
+chat membership and blocks again before committing with a retry identifier.
+Independent device keys are never combined. Existing contacts who knew
+both keys can still see separate conversations.
+
+Revoke on the retained device to stop future transfers through that link.
+It drops its own imported history and pending queue for that pairing.
+Separate group revocations take effect as membership updates arrive.
+Revocation cannot recall data already copied or messages already sent.
 
 A group invitation is a signed request for an exchange, valid for up to
 ten minutes. The issuing device must still be running, have authority and

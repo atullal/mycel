@@ -178,6 +178,7 @@ pub struct RateController {
     better_since: Option<Instant>,
     /// Smoothed queueing delay of acknowledged frames.
     delay: Option<Duration>,
+    fresh_rtt: bool,
     /// Lowest delivery time this period and last: (current, previous, period start).
     base: (Option<Duration>, Option<Duration>, Option<Instant>),
     last_decrease: Option<Instant>,
@@ -210,6 +211,7 @@ impl RateController {
             quality,
             better_since: None,
             delay: None,
+            fresh_rtt: false,
             base: (None, None, None),
             last_decrease: None,
             last_increase: None,
@@ -353,6 +355,7 @@ impl RateController {
         if rtt.is_zero() {
             return;
         }
+        self.fresh_rtt = true;
         // the base: min over the last 5–10 s (so it follows a path change)
         let (cur, prev, since) = &mut self.base;
         if since.is_none_or(|t| now.duration_since(t) > BASE_PERIOD) {
@@ -391,7 +394,10 @@ impl RateController {
         let congested = std::mem::take(&mut self.congested);
         // raising the rate needs evidence: frames getting through right now
         let evidence = since(self.last_ack) < Duration::from_millis(500);
-        if delay > DELAY_HIGH || congested {
+        // Consume each measurement once. The independent outstanding-frame
+        // deadline still cuts the rate when the path stops acknowledging.
+        let fresh = std::mem::take(&mut self.fresh_rtt);
+        if (fresh && delay > DELAY_HIGH) || congested {
             if since(self.last_decrease) > (rtt * 2).max(Duration::from_millis(300)) {
                 self.slow_start = false;
                 let mut t = self.target as f64 * 0.75;
@@ -517,6 +523,30 @@ mod tests {
     }
 
     /// Queueing builds: back off quickly, and drop resolution with it.
+    #[test]
+    fn one_late_ack_does_not_keep_cutting_the_rate_on_idle_ticks() {
+        let mut c = RateController::new(Some(PathKind::Network));
+        let mut now = Instant::now();
+        c.on_rtt(now, RTT);
+        c.tick(now, RTT);
+        let before = c.bitrate();
+        now += Duration::from_millis(100);
+        let spike = RTT + Duration::from_millis(400);
+        c.on_rtt(now, spike);
+        c.tick(now, spike);
+        let reduced = c.bitrate();
+        assert!(reduced < before);
+        for _ in 0..40 {
+            now += Duration::from_millis(50);
+            c.tick(now, spike);
+        }
+        assert_eq!(c.bitrate(), reduced);
+        // A fresh delayed ACK with the same RTT is still congestion.
+        c.on_rtt(now, spike);
+        c.tick(now, spike);
+        assert!(c.bitrate() < reduced);
+    }
+
     #[test]
     fn backs_off_when_frames_queue() {
         let mut c = RateController::new(Some(PathKind::Network));

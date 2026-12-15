@@ -270,15 +270,15 @@ pub async fn dispatch(rt: &Runtime, cmd: &str, a: Value) -> Result<Value> {
         "dismiss_notice" => ok(rt.dismiss_notice(args::<DismissNotice>(a)?.notice)?),
         "set_network_mode" => ok(rt.set_network_mode(args::<Mode>(a)?.mode)?),
         "self_chat" => ok(rt.self_chat()?),
-        "list_conversations" => ok(rt.conversations()),
-        "get_conversation" => ok(rt.conversation(args::<Id>(a)?.id)?),
+        "list_conversations" => ok(rt.combined_chats()?),
+        "get_conversation" => ok(rt.combined_chat(args::<Id>(a)?.id)?),
         "create_conversation" => {
             let c: Create = args(a)?;
             ok(rt.create_conversation(c.title, c.members)?)
         }
         "list_messages" => {
             let l: ListMessages = args(a)?;
-            ok(rt.messages(l.id, l.limit, l.before)?)
+            ok(rt.combined_messages(l.id, l.limit, l.before)?)
         }
         "message_delivery_details" => {
             let m: MessagesAround = args(a)?;
@@ -286,11 +286,11 @@ pub async fn dispatch(rt: &Runtime, cmd: &str, a: Value) -> Result<Value> {
         }
         "messages_around" => {
             let m: MessagesAround = args(a)?;
-            ok(rt.messages_around(m.id, m.message, m.before, m.after)?)
+            ok(rt.combined_window(m.id, m.message, m.before, m.after)?)
         }
         "search_messages" => {
             let s: SearchMessages = args(a)?;
-            ok(rt.search_messages(s.id, s.query, s.limit)?)
+            ok(rt.combined_search(s.id, s.query, s.limit)?)
         }
         "send_text_once" => {
             let s = args::<TextOnce>(a)?;
@@ -300,6 +300,11 @@ pub async fn dispatch(rt: &Runtime, cmd: &str, a: Value) -> Result<Value> {
         "send_message" => {
             let s: Send = args(a)?;
             let (files, public) = (s.attachments.unwrap_or_default(), s.public_attachments.unwrap_or_default());
+            if let Some(message) =
+                rt.linked_send(&s.id, &s.body, s.reply_to.is_none() && files.is_empty() && public.is_empty())?
+            {
+                return ok(message);
+            }
             ok(rt.send_message_with(s.id, s.body, s.reply_to, files, public).await?)
         }
         "edit_message" => {
@@ -351,7 +356,7 @@ pub async fn dispatch(rt: &Runtime, cmd: &str, a: Value) -> Result<Value> {
             let s: Settings = args(a)?;
             ok(rt.set_chat_privacy(s.read_receipts, s.typing)?)
         }
-        "mark_read" => ok(rt.mark_read(args::<Id>(a)?.id)?),
+        "mark_read" => ok(rt.combined_read(args::<Id>(a)?.id)?),
         "set_typing" => ok(rt.set_typing(args::<Id>(a)?.id)?),
         "group_invite_create" => rt.create_group_invite(&args::<Id>(a)?.id),
         "group_invite_revoke" => ok(rt.revoke_group_invite(&args::<Id>(a)?.id)?),

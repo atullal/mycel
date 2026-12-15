@@ -64,9 +64,10 @@ struct MessageAbilities {
     var allowFiles: Bool
     var showsDelivery: Bool
     var myID: String?
+    var copyOnly = false
 
     func canEdit(_ message: ChatMessage) -> Bool {
-        canReply && message.isMine && !message.deleted && !message.body.isEmpty && !message.isSharingCode
+        !copyOnly && canReply && message.isMine && !message.deleted && !message.body.isEmpty && !message.isSharingCode
     }
 }
 
@@ -151,7 +152,7 @@ struct MessageRow: View {
                         .lineLimit(1).padding(.leading, Self.padX).padding(.bottom, Theme.Space.xs)
                 }
                 line
-                if !message.deleted && !message.reactions.isEmpty {
+                if !abilities.copyOnly && !message.deleted && !message.reactions.isEmpty {
                     ReactionChips(reactions: message.reactions, myID: abilities.myID, enabled: abilities.canReply) {
                         handlers.react(message, $0)
                     }
@@ -250,7 +251,7 @@ struct MessageRow: View {
     }
 
     @ViewBuilder private var content: some View {
-        if chat.direct && !chat.isSelfChat && !message.deleted && message.isSharingCode {
+        if !abilities.copyOnly && chat.direct && !chat.isSelfChat && !message.deleted && message.isSharingCode {
             Button { handlers.openSharing(message) } label: {
                 Label(mine ? "Shared chat offer sent" : "Review the shared chat offer",
                       systemImage: "laptopcomputer.and.iphone")
@@ -291,9 +292,9 @@ struct MessageRow: View {
     private var metaTint: Color { mine ? palette.meta : (tinted ? Theme.ink2 : Theme.ink3) }
 
     @ViewBuilder private var bubble: some View {
-        if mediaOnly {
+        if !abilities.copyOnly && mediaOnly {
             VStack(alignment: .trailing, spacing: Theme.Space.xxs) {
-                ForEach(Array(message.attachments.enumerated()), id: \.offset) { _, file in
+                ForEach(Array((abilities.copyOnly ? [] : message.attachments).enumerated()), id: \.offset) { _, file in
                     AttachmentView(file: file, engine: model.engine, allowed: abilities.allowFiles,
                                    size: extras[file.blob]?.size, isMine: mine, tone: bubbleTone, corner: 0)
                 }
@@ -317,7 +318,7 @@ struct MessageRow: View {
             // Measure the quote, content and timestamp together. Even a one-word
             // reply keeps its time at the trailing edge of the whole bubble.
             BubbleStack(trailingLast: showsMeta) {
-                if let replyID = message.replyTo {
+                if !abilities.copyOnly, let replyID = message.replyTo {
                     Button { handlers.openQuote(replyID) } label: {
                         BubbleQuote(author: quoted.map { $0.isMine ? "You" : $0.authorName } ?? "Reply",
                                     text: quoted.map(\.text) ?? "Earlier message", mine: mine)
@@ -328,7 +329,7 @@ struct MessageRow: View {
                     .padding(Theme.Space.xs)
                 }
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(message.attachments.enumerated()), id: \.offset) { _, file in
+                    ForEach(Array((abilities.copyOnly ? [] : message.attachments).enumerated()), id: \.offset) { _, file in
                         AttachmentView(file: file, engine: model.engine, allowed: abilities.allowFiles,
                                        size: extras[file.blob]?.size, isMine: mine, tone: bubbleTone)
                             .padding(.bottom, message.body.isEmpty ? 0 : Theme.Space.xs)
@@ -389,7 +390,10 @@ struct MessageRow: View {
             Text(ThreadTime.clock(message.date)).monospacedDigit()
                 .accessibilityIdentifier("messageTimestamp")
                 .help(message.date.formatted(date: .complete, time: .shortened))
-            if mine && abilities.showsDelivery {
+            if mine && abilities.copyOnly && message.delivery == "local" {
+                Image(systemName: "clock").accessibilityLabel("Waiting for linked device")
+                    .help("Waiting for linked device")
+            } else if mine && abilities.showsDelivery {
                 Button { handlers.info(message, message.delivery == "local") } label: {
                     DeliveryTick(delivery: message.delivery, tint: tint, onMine: !onGround).contentShape(Rectangle())
                 }
@@ -427,8 +431,12 @@ struct MessageRow: View {
                 tool("arrowshape.turn.up.left", "Reply") { handlers.reply(message) }
                 if abilities.canEdit(message) { tool("pencil", "Edit") { handlers.edit(message) } }
             }
-            tool("ellipsis", "More actions") { showingActions = true }
-                .help("Copy, forward, delete…")
+            if abilities.copyOnly {
+                tool("doc.on.doc", "Copy") { Clipboard.copy(message.body) }
+            } else {
+                tool("ellipsis", "More actions") { showingActions = true }
+                    .help("Copy, forward, delete…")
+            }
         }
         .padding(2)
         .background(Theme.raised, in: RoundedRectangle(cornerRadius: Theme.Radius.field, style: .continuous))
@@ -514,6 +522,7 @@ private struct ReactionPickStyle: ButtonStyle {
 
 enum MessageText {
     static func styled(_ message: ChatMessage, members: [Chat.Member], mine: Bool) -> AttributedString {
+        if message.linkedCopy == true { return AttributedString(message.body) }
         let raw = message.displayBody ?? message.body
         var text = AttributedString(raw)
         for member in members where !member.name.isEmpty {
@@ -596,7 +605,7 @@ struct MessageMenu: View {
                 Button { handlers.reply(message) } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") }
             }
             if !message.text.isEmpty {
-                Button { Clipboard.copy(message.displayBody ?? message.text) } label: { Label("Copy", systemImage: "doc.on.doc") }
+                Button { Clipboard.copy(abilities.copyOnly ? message.body : (message.displayBody ?? message.text)) } label: { Label("Copy", systemImage: "doc.on.doc") }
             }
             if abilities.canForward {
                 Button { handlers.forward(message) } label: { Label("Forward…", systemImage: "arrowshape.turn.up.right") }
@@ -608,8 +617,10 @@ struct MessageMenu: View {
         if abilities.canEdit(message) {
             Button { handlers.edit(message) } label: { Label("Edit", systemImage: "pencil") }
         }
-        Divider()
-        Button(role: .destructive) { handlers.delete(message) } label: { Label("Delete…", systemImage: "trash") }
+        if !abilities.copyOnly {
+            Divider()
+            Button(role: .destructive) { handlers.delete(message) } label: { Label("Delete…", systemImage: "trash") }
+        }
     }
 }
 
@@ -657,7 +668,7 @@ struct MessageActionsPanel: View {
                         PanelRow(icon: "arrowshape.turn.up.left", title: "Reply") { run { handlers.reply(message) } }
                     }
                     if !message.text.isEmpty {
-                        PanelRow(icon: "doc.on.doc", title: "Copy") { run { Clipboard.copy(message.displayBody ?? message.text) } }
+                        PanelRow(icon: "doc.on.doc", title: "Copy") { run { Clipboard.copy(abilities.copyOnly ? message.body : (message.displayBody ?? message.text)) } }
                     }
                     if abilities.canForward {
                         PanelRow(icon: "arrowshape.turn.up.right", title: "Forward") { run { handlers.forward(message) } }
@@ -669,7 +680,9 @@ struct MessageActionsPanel: View {
                 if abilities.canEdit(message) {
                     PanelRow(icon: "pencil", title: "Edit") { run { handlers.edit(message) } }
                 }
-                PanelRow(icon: "trash", title: "Delete", destructive: true, showsDivider: false) { run { handlers.delete(message) } }
+                if !abilities.copyOnly {
+                    PanelRow(icon: "trash", title: "Delete", destructive: true, showsDivider: false) { run { handlers.delete(message) } }
+                }
             }
         }
     }
@@ -720,7 +733,7 @@ struct OriginNote: View {
     let chat: Chat
     var body: some View {
         if chat.isSelfChat {
-            ChatNotice(symbol: "bookmark", text: "Saved in your profile on this device.")
+            ChatNotice(symbol: "bookmark", text: String(localized: "Notes can sync with devices you approve."))
                 .padding(.top, Theme.Space.s)
         } else {
             ChatNotice(symbol: "lock", text: chat.direct

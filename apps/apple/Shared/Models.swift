@@ -37,7 +37,7 @@ struct Chat: Decodable, Identifiable {
         return selection == id || selection == stableID || aliases?.contains(selection) == true
     }
     private enum CodingKeys: String, CodingKey {
-        case id, members, threadKey, aliases, unread, direct, selfChat, canInviteByCode, request, active, myRole, lastMessage
+        case id, members, threadKey, aliases, linkedCopy, unread, direct, selfChat, canInviteByCode, request, active, myRole, lastMessage
         case storedTitle = "title"
     }
     private let storedTitle: String
@@ -55,7 +55,11 @@ struct Chat: Decodable, Identifiable {
     let active: Bool
     let myRole: String?
     let lastMessage: ChatMessage?
-    var canReply: Bool { active && !request && (myRole == "admin" || myRole == "member") }
+    let linkedCopy: Bool?
+    var canSendText: Bool { active && !request && (myRole == "admin" || myRole == "member") }
+    /// Replies, media and calls require a local chat membership.
+    var canReply: Bool { linkedCopy != true && canSendText }
+    var canCall: Bool { canReply && !isSelfChat && members.contains { !$0.isMe && $0.role != "keeper" } }
 }
 
 struct ChatMessage: Decodable, Identifiable {
@@ -78,13 +82,15 @@ struct ChatMessage: Decodable, Identifiable {
     let deleted: Bool
     let isMine: Bool
     let sentAt: Double
+    let linkedCopy: Bool?
     let delivery: String
     let attachments: [Attachment]
 
     var date: Date { Date(timeIntervalSince1970: sentAt / 1000) }
-    var isSharingCode: Bool { body.hasPrefix("MD1-") && body.utf8.count <= 32768 && !body.contains(" ") }
+    var isSharingCode: Bool { linkedCopy != true && body.hasPrefix("MD1-") && body.utf8.count <= 32768 && !body.contains(" ") }
     var text: String {
         if deleted { return "Message deleted" }
+        if linkedCopy == true { return body }
         if isSharingCode { return "Private chat sharing" }
         return ([displayBody ?? body] + attachments.map(\.name)).filter { !$0.isEmpty }.joined(separator: "\n")
     }

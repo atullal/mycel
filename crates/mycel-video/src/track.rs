@@ -871,14 +871,19 @@ async fn tick(sh: Arc<Shared>) {
     let mut ticker = tokio::time::interval(TICK);
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut was_paused = sh.ctl.lock().paused();
+    let mut sampled = None;
     let mut ticks: u64 = 0;
     loop {
         ticker.tick().await;
         ticks += 1;
         let now = Instant::now();
-        let (path, rtt) = match mycel_net::path_in_use(&sh.conn.paths()) {
-            Some(p) => (Some(PathKind::of(p.remote_addr())), p.rtt()),
-            None => (None, Duration::ZERO),
+        let (path, rtt, sample) = match mycel_net::path_in_use(&sh.conn.paths()) {
+            Some(p) => {
+                let stats = p.stats();
+                let sample = (p.id(), stats.frame_rx.acks, stats.frame_rx.path_acks);
+                (Some(PathKind::of(p.remote_addr())), stats.rtt, Some(sample))
+            }
+            None => (None, Duration::ZERO, None),
         };
         if !rtt.is_zero() {
             *sh.rtt.lock() = rtt;
@@ -888,7 +893,13 @@ async fn tick(sh: Arc<Shared>) {
             if path.is_some() {
                 ctl.set_path(path, now);
             }
-            ctl.on_rtt(now, rtt);
+            // A 50 ms timer can see the same smoothed RTT many times,
+            // especially at low frame rates. A repeated estimate is not
+            // another delayed acknowledgement. Include multipath ACKs.
+            if sample != sampled {
+                ctl.on_rtt(now, rtt);
+                sampled = sample;
+            }
             (ctl.tick(now, rtt), ctl.paused())
         };
         // (a source that encodes itself sends a keyframe when its size really

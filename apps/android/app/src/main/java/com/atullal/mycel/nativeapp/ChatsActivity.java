@@ -344,7 +344,7 @@ public final class ChatsActivity extends Activity {
                         messages = result.optJSONArray("messages");
                         earlier = result.optBoolean("earlier");
                         later = result.optBoolean("later");
-                        boolean canWrite = canReply(chat);
+                        boolean canWrite = canSendText(chat);
                         String status = chatSubtitle(chat, MycelUi.directPresence(chat, friends));
                         if (rebuild
                                 || timeline == null
@@ -1034,7 +1034,7 @@ public final class ChatsActivity extends Activity {
         bottomAt.topMargin = dp(2);
         boolean mine = last != null && last.optBoolean("isMine") && !last.optBoolean("deleted");
         String draft = saved("draft", item.optString("id"));
-        if (mine && !item.optBoolean("selfChat") && draft.isEmpty()) {
+        if (mine && !last.optBoolean("linkedCopy") && !item.optBoolean("selfChat") && draft.isEmpty()) {
             View tick = deliveryGlyph(last.optString("delivery"), faint, 16);
             if (tick != null) {
                 LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(16), dp(16));
@@ -1296,6 +1296,7 @@ public final class ChatsActivity extends Activity {
 
     /** The status under the name: "Nearby", "Online" (after an 8 dot), or "4 people". */
     private String chatSubtitle(JSONObject c, String presence) {
+        if (c.optBoolean("linkedCopy")) return getString(canSendText(c) ? R.string.linked_text : R.string.linked_read);
         if (c.optBoolean("selfChat")) return getString(R.string.self_chat_subtitle);
         int people = othersIn(c) + 1;
         if (!c.optBoolean("active")) return "You’re no longer in this group";
@@ -1337,7 +1338,7 @@ public final class ChatsActivity extends Activity {
         screenHeading = chatTitle;
         heading.addView(chatTitle);
         LinearLayout statusLine = MycelUi.row(this);
-        if (!group && (MycelUi.NEARBY.equals(presence) || MycelUi.ONLINE.equals(presence))) {
+        if (!chat.optBoolean("linkedCopy") && !group && (MycelUi.NEARBY.equals(presence) || MycelUi.ONLINE.equals(presence))) {
             View dot = new View(this);
             dot.setBackground(MycelUi.circle(MycelUi.presenceColor(this, presence)));
             LinearLayout.LayoutParams dotAt = new LinearLayout.LayoutParams(dp(8), dp(8));
@@ -1386,8 +1387,8 @@ public final class ChatsActivity extends Activity {
             LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(-1, -2);
             at.setMargins(dp(12), dp(4), dp(12), dp(12));
             content.addView(requestBanner(), at);
-        } else if (canReply(chat)) {
-            if (!group && !chat.optBoolean("selfChat") && (presence == null || MycelUi.OFFLINE.equals(presence))) {
+        } else if (canSendText(chat)) {
+            if (!chat.optBoolean("linkedCopy") && !group && !chat.optBoolean("selfChat") && (presence == null || MycelUi.OFFLINE.equals(presence))) {
                 JSONObject other = MycelUi.otherMember(chat);
                 String first = firstName(other == null ? chat.optString("title") : other.optString("name", chat.optString("title")));
                 View away = notice(R.drawable.ic_clock,
@@ -1399,6 +1400,7 @@ public final class ChatsActivity extends Activity {
         } else {
             TextView off =
                     tone(
+                            chat.optBoolean("linkedCopy") ? getString(R.string.linked_read) :
                             chat.optBoolean("active") ? "This chat is read-only." : "You’re no longer in this group.",
                             MycelUi.Type.META,
                             faint);
@@ -1456,7 +1458,7 @@ public final class ChatsActivity extends Activity {
         composer.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         composer.setPadding(dp(16), dp(9), dp(16), dp(9));
         String draftId = selected;
-        boolean selfChat = chat.optBoolean("selfChat");
+        boolean showTyping = !chat.optBoolean("selfChat") && !chat.optBoolean("linkedCopy");
         composer.setText(saved("draft", draftId));
         composer.setSelection(composer.length());
         composer.addTextChangedListener(
@@ -1469,7 +1471,7 @@ public final class ChatsActivity extends Activity {
                         if (editingId == null) saveText("draft", draftId, s.toString());
                         updateTrailing();
                         long now = SystemClock.elapsedRealtime();
-                        if (!selfChat && s.length() > 0 && now - lastTyping > 2400 && resumed && editingId == null) {
+                        if (showTyping && s.length() > 0 && now - lastTyping > 2400 && resumed && editingId == null) {
                             lastTyping = now;
                             Core.worker.execute(
                                     () -> {
@@ -1526,6 +1528,10 @@ public final class ChatsActivity extends Activity {
     private void updateLeading() {
         if (leadSlot == null) return;
         leadSlot.removeAllViews();
+        if (chat != null && chat.optBoolean("linkedCopy")) {
+            leadSlot.setVisibility(View.GONE);
+            return;
+        }
         leadSlot.addView(
                 recording
                         ? MycelUi.iconButton(this, R.drawable.ic_trash_lg, 22, muted, getString(R.string.media_discard_voice), this::cancelVoiceInput)
@@ -1539,7 +1545,11 @@ public final class ChatsActivity extends Activity {
     private void updateTrailing() {
         // Replacing the touched mic would cancel the gesture before its release.
         if (trailSlot == null || composer == null || holdingVoice) return;
-        boolean hasText = composer.length() > 0 || (selected != null && attachment(selected) != null);
+        boolean linked = chat != null && chat.optBoolean("linkedCopy");
+        boolean hasText = linked ? !composer.getText().toString().trim().isEmpty()
+                : composer.length() > 0 || (selected != null && attachment(selected) != null);
+        trailSlot.setVisibility(linked && !hasText ? View.INVISIBLE : View.VISIBLE);
+        if (linked && !hasText) return;
         String kind = recording ? "send" : editingId != null ? "check" : hasText ? "send" : "mic";
         if (kind.equals(trailingKind)) return;
         boolean first = trailingKind.isEmpty();
@@ -1983,8 +1993,10 @@ public final class ChatsActivity extends Activity {
     private View meta(JSONObject item, boolean mine, int color) {
         LinearLayout line = MycelUi.row(this);
         line.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        boolean showDelivery = mine && !chat.optBoolean("selfChat") && !item.optBoolean("deleted");
         String delivery = item.optString("delivery");
+        boolean waiting = item.optBoolean("linkedCopy") && "local".equals(delivery);
+        boolean showDelivery = mine && !item.optBoolean("deleted")
+                && (waiting || (!item.optBoolean("linkedCopy") && !chat.optBoolean("selfChat")));
         String stamp =
                 (item.optBoolean("edited") && !item.optBoolean("deleted") ? "Edited · " : "")
                         + MycelUi.clock(this, item.optLong("sentAt"));
@@ -2001,7 +2013,7 @@ public final class ChatsActivity extends Activity {
         line.setContentDescription(
                 (item.optBoolean("edited") ? "Edited, " : "")
                         + MycelUi.clock(this, item.optLong("sentAt"))
-                        + (showDelivery ? ", " + tickLabel(delivery) : ""));
+                        + (showDelivery ? ", " + (waiting ? getString(R.string.linked_wait) : tickLabel(delivery)) : ""));
         line.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         return line;
     }
@@ -2135,7 +2147,7 @@ public final class ChatsActivity extends Activity {
                 row.addView(gone, -2, -2);
             } else {
                 List<JSONObject> photos = new ArrayList<>(), voices = new ArrayList<>(), files = new ArrayList<>(), pending = new ArrayList<>();
-                for (JSONObject f : objects(item.optJSONArray("attachments"))) {
+                for (JSONObject f : objects(item.optBoolean("linkedCopy") ? null : item.optJSONArray("attachments"))) {
                     if (f.isNull("localPath")) pending.add(f);
                     else if (f.optString("mime").startsWith("image/")) photos.add(f);
                     else if (VoiceNotes.isVoice(f)) voices.add(f);
@@ -2160,7 +2172,7 @@ public final class ChatsActivity extends Activity {
                         int fill = tinted ? MycelUi.tint(this, item.optString("author")) : tok(R.color.mycel_theirs);
                         bubble.setBackground(MycelUi.corners(fill, left, right, br, bl));
                     }
-                    boolean quoted = !item.isNull("replyTo");
+                    boolean quoted = !item.optBoolean("linkedCopy") && !item.isNull("replyTo");
                     int padX = quoted ? 4 : 14;
                     bubble.setPadding(dp(padX), dp(quoted ? 4 : 10), dp(padX), dp(showMeta ? 8 : 10));
                     if (quoted) addBubbleControl(bubble, bubbleQuote(item, mine, widest), openActions);
@@ -2213,7 +2225,7 @@ public final class ChatsActivity extends Activity {
                 }
             }
             List<JSONObject> reactionList = objects(item.optJSONArray("reactions"));
-            if (!reactionList.isEmpty()) row.addView(reactions(item, reactionList, mine));
+            if (!item.optBoolean("linkedCopy") && !reactionList.isEmpty()) row.addView(reactions(item, reactionList, mine));
             // The row includes empty space beside the bubble. Leave it available for scrolling.
             View holder = row;
             if (group && !mine) {
@@ -2587,9 +2599,10 @@ public final class ChatsActivity extends Activity {
     }
 
     private void send() {
+        if (chat == null || !canSendText(chat)) return;
         String id = selected, body = composer.getText().toString();
-        Uri file = attachment(id);
-        String reply = saved("reply", id);
+        Uri file = chat.optBoolean("linkedCopy") ? null : attachment(id);
+        String reply = chat.optBoolean("linkedCopy") ? "" : saved("reply", id);
         if (recording || sending || (body.trim().isEmpty() && file == null)) return;
         sending = true;
         submit(
@@ -3231,6 +3244,15 @@ public final class ChatsActivity extends Activity {
                 }).show()), -1, -2);
         MycelUi.sectionGap(this, body);
 
+        // Appearance and search are local. Copied chats have no authority
+        // to change membership or act on the other device's contacts.
+        if (item.optBoolean("linkedCopy")) {
+            body.addView(tone(getString(canSendText(item) ? R.string.linked_detail : R.string.linked_read),
+                    MycelUi.Type.META, muted));
+            updateBack();
+            return;
+        }
+
         // 3. People, for a group chat.
         if (!direct) {
             List<JSONObject> people = new ArrayList<>();
@@ -3242,7 +3264,7 @@ public final class ChatsActivity extends Activity {
             if (admin && !item.optBoolean("selfChat") && !item.optBoolean("request") && item.optBoolean("canInviteByCode"))
                 rows.add(MycelUi.listRow(this, R.drawable.ic_qr, getString(R.string.group_codes),
                         null, null, () -> new GroupInvitations(this).open(id)));
-            if (admin) rows.add(MycelUi.listRow(this, R.drawable.ic_user_plus, "Add people", null, null, () -> chooseMembers(item)));
+            if (admin && item.optBoolean("canInviteByCode")) rows.add(MycelUi.listRow(this, R.drawable.ic_user_plus, "Add people", null, null, () -> chooseMembers(item)));
             for (int i = 0; i < people.size() && i < 5; i++) rows.add(memberRow(item, people.get(i), admin));
             if (people.size() > 5)
                 rows.add(MycelUi.listRow(this, R.drawable.ic_users, "See all people", null, null, () -> members(item)));
@@ -4028,6 +4050,15 @@ public final class ChatsActivity extends Activity {
     private void messageActions(JSONObject msg) {
         String id = selected, mid = msg.optString("id");
         Map<String, Runnable> options = new LinkedHashMap<>();
+        if (msg.optBoolean("linkedCopy") || chat.optBoolean("linkedCopy")) {
+            if (!msg.optBoolean("deleted") && !msg.optString("body").isEmpty()) {
+                options.put(getString(R.string.linked_copy), () ->
+                        getSystemService(ClipboardManager.class).setPrimaryClip(
+                                ClipData.newPlainText("Message", msg.optString("body"))));
+                menu("Message actions", options);
+            }
+            return;
+        }
         if (msg.optBoolean("isMine") && !chat.optBoolean("selfChat")) options.put("Message info", () -> messageInfo(msg));
         if (!msg.optBoolean("deleted")) {
             if (canReply(chat)) {
@@ -4216,6 +4247,7 @@ public final class ChatsActivity extends Activity {
     private void updateReplyBar() {
         if (quoteSlot == null || selected == null) return;
         quoteSlot.removeAllViews();
+        if (chat != null && chat.optBoolean("linkedCopy")) return;
         String reply = saved("reply", selected);
         Uri file = attachment(selected);
         if (editingId != null) {
@@ -5361,6 +5393,10 @@ public final class ChatsActivity extends Activity {
     }
 
     private static boolean canReply(JSONObject c) {
+        return !c.optBoolean("linkedCopy") && canSendText(c);
+    }
+
+    private static boolean canSendText(JSONObject c) {
         String role = c.optString("myRole");
         return c.optBoolean("active")
                 && !c.optBoolean("request")
@@ -5368,11 +5404,12 @@ public final class ChatsActivity extends Activity {
     }
 
     private static boolean isShareCode(JSONObject m) {
-        return m.optString("body").startsWith("MD1-")
+        return !m.optBoolean("linkedCopy") && m.optString("body").startsWith("MD1-")
                 && m.optString("body").matches("MD1-[A-Z2-7]+");
     }
 
     private static String displayBody(JSONObject m) {
+        if (m.optBoolean("linkedCopy")) return m.optString("body");
         if (isShareCode(m)) return "Sharing code for this chat";
         return m.isNull("displayBody") ? m.optString("body") : m.optString("displayBody");
     }

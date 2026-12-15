@@ -184,11 +184,16 @@ multipath throughput with the original thresholds.
 
 ```bash
 export CARGO_PROFILE_DEV_OPT_LEVEL=2  # Use 1 on Windows.
-set -o pipefail
+export CARGO_PROFILE_DEV_DEBUG=0
 read -r -a packages <<< "$(python3 scripts/ci/retry-failed.py --packages)"
-cargo test --locked --no-fail-fast --timings "${packages[@]}" 2>&1 | tee test.log ||
-  python3 scripts/ci/retry-failed.py test.log
+python3 scripts/ci/run-runtime.py "${packages[@]}"
 ```
+
+Cargo first builds the full selection once with compiler timings enabled.
+The scheduler then runs network integration tests alongside unit and
+correctness tests. Audio and video integration tests run separately, followed
+by doctests. If the workspace adds an unfamiliar test target, the scheduler
+falls back to Cargo's default selection. Each invocation keeps its own log.
 
 Even in an optimised build, a different timing test can miss its deadline in
 each run on the small CI machines. When the test command fails,
@@ -302,9 +307,12 @@ zizmor .github/workflows .github/dependabot.yml
 
 ### The project's own macOS runner
 
-The macOS Clippy and Tests jobs can run on the project's own Mac, a
-self-hosted runner, in place of GitHub's hosted macOS runner. A job named
-Runners decides where they go.
+The Runners job can select the project's own Mac for macOS Clippy.
+Runtime tests always use GitHub-hosted runners so pull requests can
+reuse dependencies built on protected `main`. Only a protected push to
+`main` can save these test caches. Native Apple archives use separate
+dependency caches by platform, Xcode version, SDK and deployment targets.
+CI checks the architectures in the resulting app before upload.
 
 The project Mac is eligible only for a push to protected `main` when the
 repository variable `MACOS_RUNNER` is `self-hosted`. Pull requests,

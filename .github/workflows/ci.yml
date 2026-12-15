@@ -151,9 +151,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os == 'macos-latest' && fromJSON(needs.runners.outputs.macos) || matrix.os }}
+    # Use the same standard runner on protected main and on PRs so the
+    # dependency cache written by main is usable by every hosted test job.
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
       # Spend less time optimizing each Windows test executable. The
       # per-package crypto, codec and media overrides in Cargo.toml still
       # apply. Setting this before cache restore separates the profiles.
@@ -168,16 +171,10 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev libasound2-dev pkg-config
       - run: rustup toolchain install --no-self-update
-      # The project's own runner keeps its build between runs, outside the
-      # workspace (which the checkout cleans); GitHub's runners start empty
-      # and restore a cache instead.
-      - name: Build directory (own runner)
-        if: runner.environment == 'self-hosted'
-        run: echo "CARGO_TARGET_DIR=$RUNNER_WORKSPACE/target-$GITHUB_JOB" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: runner.environment == 'github-hosted'
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-bin: false
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected }}
       # How late this runner wakes a sleeping process. The hosted macOS
       # runner behaved as if its jobs ran at utility QoS (timers coalesced:
       # a 3 ms sleep took ~15-25 ms), which the media threads' real-time
@@ -198,22 +195,12 @@ jobs:
       # suites also run in the "Security regressions" job, without retries.
       - name: Test
         run: |
-          set -o pipefail
-          # macOS asks before a process may use the local network, and a CI
-          # runner can't answer: these LAN discovery tests run on Linux and
-          # Windows only.
-          skip=()
-          if [ "$RUNNER_OS" = macOS ]; then
-            skip=(--skip lan_discovery_via_mdns --skip one_path_per_interface --skip sync_over_an_interface_with_ip_off)
-          fi
           python=$(command -v python3 || command -v python)
+          "$python" scripts/ci/test_run_runtime.py
           package_flags=$("$python" scripts/ci/retry-failed.py --packages)
           # Native Python can print CRLF when Bash runs on Windows.
           read -r -a packages <<< "${package_flags%$'\r'}"
-          cargo test --locked --no-fail-fast --timings "${packages[@]}" \
-            -- "${skip[@]}" 2>&1 | tee "$RUNNER_TEMP/test.log" && exit 0
-          echo "== retrying the failed tests"
-          "$python" scripts/ci/retry-failed.py "$RUNNER_TEMP/test.log"
+          "$python" scripts/ci/run-runtime.py "${packages[@]}"
       - name: Retain compiler timings
         if: always() && runner.environment == 'github-hosted'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

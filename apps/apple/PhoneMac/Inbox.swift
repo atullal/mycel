@@ -763,7 +763,7 @@ struct ChatRow: View {
                 + Text(line).font(style.font).foregroundColor(Theme.ink2))
         } else if let message = chat.lastMessage, chat.active {
             HStack(spacing: 4) {
-                if !chat.isSelfChat && message.isMine && !message.deleted && !message.isSharingCode {
+                if !chat.isSelfChat && message.isMine && !message.deleted && !message.isSharingCode && message.linkedCopy != true {
                     DeliveryTick(delivery: message.delivery, tint: quiet, onMine: false, size: 16)
                 }
                 previewText(message, loud: loud)

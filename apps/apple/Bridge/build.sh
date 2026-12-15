@@ -25,6 +25,7 @@ if [[ "$CONFIGURATION" == Release ]]; then
     export CFLAGS="${CFLAGS:+$CFLAGS }-ffile-prefix-map=$HOME=/home"
     export CXXFLAGS="${CXXFLAGS:+$CXXFLAGS }-ffile-prefix-map=$HOME=/home"
 fi
+targets=()
 libraries=()
 for arch in $ARCHS; do
     case "$PLATFORM_NAME/$arch" in
@@ -35,9 +36,13 @@ for arch in $ARCHS; do
         iphonesimulator/x86_64) triple=x86_64-apple-ios ;;
         *) echo "Unsupported platform $PLATFORM_NAME/$arch" >&2; exit 1 ;;
     esac
-    cargo build --locked -p mycel-native --target "$triple" ${flags[@]+"${flags[@]}"}
+    targets+=(--target "$triple")
     libraries+=("${CARGO_TARGET_DIR:-target}/$triple/$mode/libmycel_native.a")
 done
+# Give Cargo both slices together so it can schedule independent codegen
+# and links under one job limit, sharing host build scripts and proc macros.
+if [[ ${#targets[@]} -eq 0 ]]; then echo "No Apple architectures requested" >&2; exit 1; fi
+cargo build --locked -p mycel-native "${targets[@]}" ${flags[@]+"${flags[@]}"}
 out="$DERIVED_FILE_DIR/libmycel_native.a"
 if [[ "${#libraries[@]}" == 1 ]]; then ln -sf "$(cd "$(dirname "${libraries[0]}")" && pwd)/libmycel_native.a" "$out"
 else /usr/bin/lipo -create "${libraries[@]}" -output "$out"; fi

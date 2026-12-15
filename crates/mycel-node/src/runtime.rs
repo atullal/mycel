@@ -33,6 +33,7 @@ mod device_link;
 mod downloads;
 mod group_invites;
 mod keeper;
+mod linked_view;
 mod mentions;
 pub mod privacy;
 #[cfg(test)]
@@ -208,7 +209,11 @@ pub struct Runtime {
     direct_chat_creation: Mutex<()>,
     self_chat_id: Mutex<Option<SpaceId>>,
     device_link_lock: Mutex<()>,
+    /// A hint only. The durable outbox is authoritative after a missed wake or restart.
+    linked_outgoing: broadcast::Sender<(SignPk, Hash32)>,
+    linked_cache: Mutex<linked_view::Cache>,
     group_invites: Mutex<group_invites::Pending>,
+    reserved_rooms: Mutex<Option<BTreeSet<SpaceId>>>,
     continuation_people_cache: Mutex<device_link::PeopleCache>,
     call_wake_receipts: Mutex<()>,
     /// Names people announced (Profile ops), across all conversations.
@@ -786,7 +791,11 @@ impl Runtime {
         // Live calls share the endpoint (and so every path). Keepers relay
         // ciphertext only: no calls.
         let (call_tx, call_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (history_tx, history_rx) = tokio::sync::mpsc::unbounded_channel();
         if !opts.keeper {
+            nopts
+                .extra_protocols
+                .push(ExtraProtocol { alpn: device_link::replication::ALPN_HISTORY.to_vec(), incoming: history_tx });
             nopts.extra_protocols.push(ExtraProtocol { alpn: ALPN_CALL.to_vec(), incoming: call_tx });
         }
         let engine =
@@ -885,7 +894,10 @@ impl Runtime {
             direct_chat_creation: Mutex::new(()),
             self_chat_id: Mutex::new(self_chat_id),
             device_link_lock: Mutex::new(()),
+            linked_outgoing: broadcast::channel(64).0,
+            linked_cache: Mutex::default(),
             group_invites: Mutex::default(),
+            reserved_rooms: Mutex::new(None),
             continuation_people_cache: Mutex::default(),
             call_wake_receipts: Mutex::new(()),
             announced: Mutex::default(),
@@ -908,6 +920,7 @@ impl Runtime {
         });
         if !rt.keeper {
             rt.calls.serve(call_rx);
+            rt.serve_history(history_rx);
             if let Err(error) = rt.publish_previous_continuations() {
                 eprintln!("mycel: private chat receipt upgrade will retry on next launch: {error}");
             }
@@ -1588,6 +1601,7 @@ impl Runtime {
         let inviter = self.requests.lock().get(space).copied();
         let direct = self_chat || view.direct || (view.title.is_none() && people.len() == 1);
         Ok(ConversationSummary {
+            linked_copy: false,
             id: space.to_string(),
             aliases: vec![space.to_string()],
             thread_key: space.to_string(),
@@ -1597,7 +1611,8 @@ impl Runtime {
                 && !direct
                 && !private_room
                 && inviter.is_none()
-                && my_role == Some(Role::Admin),
+                && my_role == Some(Role::Admin)
+                && !self.reserved_private_room(*space)?,
             self_chat,
             members,
             last_message: last,
@@ -1621,6 +1636,7 @@ impl Runtime {
         let delivery = if is_mine { self.delivery(space, view, m) } else { Delivery::Delivered };
         let (display_body, mentions) = mentions::display(&m.body);
         MessageView {
+            linked_copy: false,
             display_body,
             mentions,
             id: m.id.to_string(),
@@ -2189,15 +2205,30 @@ impl Runtime {
         }
         let space = self.posting_space(&requested);
         self.require_member(&space)?;
+        let id = self.commit_text_once(space, body, &slot, fingerprint, |_| Ok(()))?;
+        Ok((id, true))
+    }
+
+    // The caller serializes receipt lookup and append under text_send_lock.
+    // Validate any delegation against the same locked graph used for writing.
+    fn commit_text_once(
+        &self,
+        space: SpaceId,
+        body: String,
+        slot: &str,
+        fingerprint: Hash32,
+        check: impl FnOnce(&Replica) -> Result<()>,
+    ) -> Result<Hash32> {
         self.store.check_writable()?;
         let op = ChatOp::Text { body, reply_to: None, attachments: Vec::new() };
-        let (_, envelope) = self.node.with_space(&space, |r| {
-            r.append_with_commit(messages_feed(), op.encode(), |space, env| {
-                self.store.record_text_send(space, env, &slot, fingerprint).map_err(|e| format!("{e:#}"))
-            })
+        let (_, envelope) = self.node.with_space(&space, |r| -> Result<_> {
+            check(r)?;
+            Ok(r.append_with_commit(messages_feed(), op.encode(), |space, env| {
+                self.store.record_text_send(space, env, slot, fingerprint).map_err(|e| format!("{e:#}"))
+            })?)
         })??;
         self.touch(space);
-        Ok((envelope.id(), true))
+        Ok(envelope.id())
     }
 
     pub async fn send_message(
@@ -2642,6 +2673,16 @@ impl Runtime {
     // - leave: leaves every alias, all or nothing;
     // - add a keeper: to every alias you administer (keepers aren't people).
 
+    // Call with the replica locked, immediately before adding a reader.
+    // Local approval can precede the founder's signed roster on the wire.
+    fn require_ordinary_group(&self, r: &Replica) -> Result<()> {
+        anyhow::ensure!(
+            !Self::has_private_roster(r) && !self.reserved_private_room(r.space_id())?,
+            "Both people must approve devices for this private chat"
+        );
+        Ok(())
+    }
+
     /// Add people to a group. In a direct chat this starts a new group with
     /// both of you and them instead (announced by `conversationAdded`).
     pub fn add_members(&self, id: ConversationId, members: Vec<PeerId>) -> Result<()> {
@@ -2664,6 +2705,7 @@ impl Runtime {
         }
         self.require_admin(&space)?;
         self.node.with_space(&space, |r| -> Result<()> {
+            self.require_ordinary_group(r)?;
             for k in keys {
                 if !r.is_member(&k.sign_pk) {
                     r.add_member(k, Role::Writer)?;

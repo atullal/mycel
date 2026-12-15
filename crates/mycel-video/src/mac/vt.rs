@@ -451,9 +451,11 @@ impl Session {
             let set = |k: CFStringRef, v: CFTypeRef| VTSessionSetProperty(raw, k, v);
             set(kVTCompressionPropertyKey_RealTime, cf_bool(true));
             set(kVTCompressionPropertyKey_AllowFrameReordering, cf_bool(false));
-            if mode != EncoderMode::LowLatency {
-                // (low-latency mode picks its own profile)
-                set(kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_High_AutoLevel);
+            // The low-latency default can be High profile. Fedora's OpenH264
+            // decoder accepts those streams but can show frozen or corrupt
+            // frames. Use Baseline for every mode, including fallback sessions.
+            if set(kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_Baseline_AutoLevel) != 0 {
+                return None;
             }
             // Keyframes when asked for (loss, a new viewer), plus one every
             // 10 s as a backstop.
@@ -533,6 +535,8 @@ pub struct H264Encoder {
     pub fallbacks: u32,
     /// A frame timed out: drain the session before encoding another.
     stale: bool,
+    /// A requested keyframe stays due until the encoder produces one.
+    keyframe_pending: bool,
     /// Frames produced by the current session.
     made: u32,
     /// Consecutive frames without output, and how many of them timed out.
@@ -567,6 +571,7 @@ impl H264Encoder {
             timed_out: 0,
             fallbacks: 0,
             stale: false,
+            keyframe_pending: false,
             made: 0,
             silent: 0,
             silent_timeouts: 0,
@@ -660,8 +665,14 @@ impl H264Encoder {
     /// encoder chose to drop it or didn't answer in time. `seq` and
     /// `capture_us` are left for the caller.
     pub fn encode(&mut self, pb: &PixelBuffer, pts_us: i64, force_key: bool) -> Result<Option<EncodedFrame>> {
-        let out = self.encode_once(pb, pts_us, force_key)?;
-        if out.is_some() {
+        // VideoToolbox can drop even a forced frame under load. Retry on
+        // the next picture instead of waiting for the peer to ask again.
+        self.keyframe_pending |= force_key;
+        let out = self.encode_once(pb, pts_us, self.keyframe_pending)?;
+        if let Some(frame) = &out {
+            if frame.keyframe {
+                self.keyframe_pending = false;
+            }
             self.made += 1;
             self.silent = 0;
             self.silent_timeouts = 0;
@@ -944,6 +955,12 @@ mod tests {
             }
             first = false;
             assert_eq!(f.config.is_some(), f.keyframe);
+            if let Some(config) = &f.config {
+                // VideoToolbox can decode High too. Check the actual SPS sent
+                // to OpenH264, including after switching to a fallback encoder.
+                let (sps, _) = avcc_parameter_sets(config).unwrap();
+                assert_eq!(sps[1], 66, "expected H.264 Baseline from {:?}", enc.mode());
+            }
             bytes += f.data.len();
             made += 1;
             let pic = dec.decode(&f).unwrap();
@@ -953,6 +970,18 @@ mod tests {
         }
         assert_eq!(made + enc.dropped as usize + enc.timed_out as usize, frames as usize, "one answer per frame");
         (made, key_bytes, bytes)
+    }
+
+    #[test]
+    fn dropped_keyframe_request_survives_until_the_next_picture() {
+        let mut enc = H264Encoder::new(320, 180, 30, 2_000_000).unwrap();
+        let pb = PixelBuffer::from_nv12(&draw(0, 320, 180)).unwrap();
+        assert!(enc.encode(&pb, 0, false).unwrap().unwrap().keyframe);
+        enc.dropping = vec![enc.mode()];
+        assert!(enc.encode(&pb, 33_333, true).unwrap().is_none());
+        enc.dropping.clear();
+        assert!(enc.encode(&pb, 66_666, false).unwrap().unwrap().keyframe);
+        assert!(!enc.encode(&pb, 99_999, false).unwrap().unwrap().keyframe);
     }
 
     #[test]

@@ -32,10 +32,7 @@ final class DeviceLinks {
                                     String step = pending.optString("step", "none");
                                     Map<String, Runnable> choices = new LinkedHashMap<>();
                                     if ("none".equals(step))
-                                        choices.put("Link a device", () -> app.confirm(
-                                                app.getString(R.string.link_preview_title),
-                                                app.getString(R.string.link_preview_body),
-                                                app.getString(R.string.link_choose), () -> offer(conversations)));
+                                        choices.put(app.getString(R.string.link_offer_title), () -> chooseScope(conversations));
                                     else {
                                         boolean offer = "offer".equals(step);
                                         choices.put(
@@ -60,8 +57,8 @@ final class DeviceLinks {
                                                 () ->
                                                         app.confirm(
                                                                 "Cancel this link?",
-                                                                "The unfinished code will no longer"
-                                                                        + " work on this device.",
+                                                                offer ? "The unfinished code will no longer work on this device."
+                                                                        : app.getString(R.string.link_cleared),
                                                                 "Cancel link",
                                                                 () ->
                                                                         app.command(
@@ -71,19 +68,21 @@ final class DeviceLinks {
                                                                                                 conversations))));
                                     }
                                     choices.put(
-                                            "Enter a linking code",
+                                            app.getString(R.string.link_enter),
                                             () ->
                                                     app.askCode(
                                                             "Enter linking code",
                                                             "",
                                                             "Review",
                                                             this::preview));
-                                    choices.put("Scan linking QR", app::scanLinkCode);
+                                    choices.put(app.getString(R.string.link_scan), app::scanLinkCode);
                                     for (JSONObject d :
                                             ChatsActivity.objects((JSONArray) records)) {
                                         String id = d.optString("id");
                                         choices.put(
                                                 d.optString("name")
+                                                        + " · "
+                                                        + scope(d)
                                                         + " · "
                                                         + d.optString("role")
                                                         + " · "
@@ -92,30 +91,61 @@ final class DeviceLinks {
                                                         + id.substring(0, Math.min(6, id.length())),
                                                 () -> device(d));
                                     }
-                                    app.menu("Linked devices", choices);
+                                    app.menu(app.getString(R.string.settings_links), choices);
                                 }));
     }
 
-    private void offer(JSONArray conversations) {
+    private String scope(JSONObject device) {
+        return app.getString(device.optBoolean("fullHistory") ? R.string.link_history : R.string.link_groups);
+    }
+
+    private String notice(boolean fullHistory) {
+        if (!fullHistory) return app.getString(R.string.link_preview_body);
+        return app.getString(R.string.link_history_notice) + "\n\n" + app.getString(R.string.link_membership);
+    }
+
+    private void chooseScope(JSONArray conversations) {
+        MycelSheet sheet = new MycelSheet(app, app.getString(R.string.link_preview_title), "Cancel", null, null);
+        sheet.note(app.getString(R.string.link_scope_note));
+        sheet.action(0, app.getString(R.string.link_groups), false, () -> reviewScope(conversations, false));
+        sheet.action(0, app.getString(R.string.link_history_toggle), false, () -> reviewScope(conversations, true));
+        sheet.show();
+    }
+
+    private void reviewScope(JSONArray conversations, boolean fullHistory) {
+        app.confirm(
+                app.getString(fullHistory ? R.string.link_history : R.string.link_groups),
+                notice(fullHistory) + "\n\n" + app.getString(R.string.link_choose_limit),
+                app.getString(R.string.link_choose),
+                () -> offer(conversations, fullHistory));
+    }
+
+    private void offer(JSONArray conversations, boolean fullHistory) {
         List<JSONObject> eligible = new ArrayList<>();
         for (JSONObject c : ChatsActivity.objects(conversations))
-            if (!c.optBoolean("direct")
-                    && c.optBoolean("active")
-                    && !c.optBoolean("request")
-                    && "admin".equals(c.optString("myRole"))) eligible.add(c);
+            if (c.optBoolean("canInviteByCode")) eligible.add(c);
         String[] names = new String[eligible.size()];
         boolean[] selected = new boolean[names.length];
         for (int i = 0; i < names.length; i++) names[i] = eligible.get(i).optString("title");
         AlertDialog.Builder dialog =
-                new AlertDialog.Builder(app).setTitle("Groups for this device");
-        if (names.length > 0)
-            dialog.setMultiChoiceItems(names, selected, (d, i, on) -> selected[i] = on);
-        else
-            dialog.setMessage(
-                    "You have no groups to share yet. A linked device has its own direct chats.");
+                new AlertDialog.Builder(app).setTitle(app.getString(R.string.link_group_title));
+        if (names.length > 0) {
+            dialog.setMultiChoiceItems(names, selected, (d, i, on) -> {
+                selected[i] = on;
+                int count = 0;
+                for (boolean checked : selected) if (checked) count++;
+                if (count > 12) {
+                    selected[i] = false;
+                    ((AlertDialog) d).getListView().setItemChecked(i, false);
+                    app.toast(app.getString(R.string.link_group_limit));
+                }
+            });
+        } else {
+            dialog.setMessage(app.getString(R.string.link_empty));
+        }
         dialog.setNegativeButton("Cancel", null)
                 .setPositiveButton(
-                        "Create offer",
+                        app.getString(R.string.link_create),
                         (d, w) -> {
                             JSONArray groups = new JSONArray();
                             for (int i = 0; i < selected.length; i++)
@@ -129,7 +159,9 @@ final class DeviceLinks {
                                                     "Open this code on the device you want to"
                                                             + " link."),
                                     "groups",
-                                    groups);
+                                    groups,
+                                    "fullHistory",
+                                    fullHistory);
                         })
                 .show();
     }
@@ -142,25 +174,29 @@ final class DeviceLinks {
                 out -> {
                     JSONObject p = (JSONObject) out;
                     String step = p.optString("step");
-                    String action =
-                            step.equals("authorize")
-                                    ? "Authorize"
-                                    : step.equals("finish") ? "Finish" : "Accept";
+                    boolean fullHistory = p.optBoolean("fullHistory", false);
+                    String action = app.getString(
+                            step.equals("authorize") ? R.string.link_authorize
+                                    : step.equals("finish") ? R.string.link_finish : R.string.link_accept);
                     String details =
-                            p.optString("name")
+                            notice(fullHistory)
+                                    + "\n\n"
+                                    + p.optString("name")
                                     + "\nDevice ID: "
                                     + p.optString("id")
-                                    + "\nGroups: "
+                                    + "\n"
+                                    + app.getString(R.string.link_group_title)
+                                    + ": "
                                     + groupNames(p.optJSONArray("groups"))
                                     + "\n"
-                                    + app.getString(R.string.link_preview_body) + "\n"
-                                    + "Expires "
+                                    + app.getString(R.string.link_expiry)
+                                    + " "
                                     + java.text.DateFormat.getTimeInstance()
                                             .format(new Date(p.optLong("expiresAt")));
                     app.confirm(
-                            action + " device link?",
-                            details,
                             action,
+                            details,
+                            fullHistory ? app.getString(R.string.link_history_confirm) : action,
                             () ->
                                     app.command(
                                             "link_confirm",
@@ -168,7 +204,7 @@ final class DeviceLinks {
                                                 JSONObject r = (JSONObject) done;
                                                 String next = r.optString("step");
                                                 if (next.equals("linked"))
-                                                    app.toast("Device linked");
+                                                    app.toast(app.getString(R.string.link_accepted));
                                                 else if (!r.isNull("code"))
                                                     code(
                                                             next.equals("receipt")
@@ -183,7 +219,9 @@ final class DeviceLinks {
                                                                           + " authorizing device.");
                                             },
                                             "code",
-                                            value));
+                                            value,
+                                            "fullHistory",
+                                            fullHistory));
                 },
                 "code",
                 value);
@@ -198,7 +236,8 @@ final class DeviceLinks {
     private void device(JSONObject d) {
         String name = d.optString("name", "Device");
         String info =
-                "Device ID: "
+                scope(d)
+                        + "\nDevice ID: "
                         + d.optString("id")
                         + "\nGroups: "
                         + groupNames(d.optJSONArray("groups"));
@@ -246,9 +285,7 @@ final class DeviceLinks {
                     (v, i) ->
                             app.confirm(
                                     action + " " + name + "?",
-                                    "This ends the companion device’s membership in the linked"
-                                            + " groups. Previously received messages remain on that"
-                                            + " device.",
+                                    app.getString(R.string.link_revoke_note),
                                     action,
                                     () ->
                                             app.command(

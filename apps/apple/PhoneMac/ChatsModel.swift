@@ -91,7 +91,7 @@ final class ChatsModel: ObservableObject {
     }
 
     func startCall(_ chat: Chat, video: Bool = false) {
-        guard !chat.isSelfChat else { return }
+        guard chat.canCall else { return }
         #if os(iOS)
         systemCalls.start(chat, video: video)
         #else

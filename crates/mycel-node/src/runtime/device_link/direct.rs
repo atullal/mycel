@@ -131,10 +131,23 @@ impl Runtime {
     }
     // The room can exist before both signed roster entries have synced.
     pub(in crate::runtime) fn reserved_private_room(&self, space: mycel_trust::SpaceId) -> Result<bool> {
-        Ok(self.shares()?.rows.values().any(|s| s.offer.body.genesis.id() == space))
+        // Summaries query this for every group we administer. Load the
+        // reservation set once rather than flushing storage for every row.
+        let mut cache = self.reserved_rooms.lock();
+        if let Some(rooms) = cache.as_ref() {
+            return Ok(rooms.contains(&space));
+        }
+        let rooms: BTreeSet<_> = self.shares()?.rows.values().map(|s| s.offer.body.genesis.id()).collect();
+        let reserved = rooms.contains(&space);
+        *cache = Some(rooms);
+        Ok(reserved)
     }
 
     fn save_shares(&self, value: &Shares) -> Result<()> {
+        // Serialize reads with the durable write. Even an ambiguous write
+        // error forces the next caller to reload the authoritative registry.
+        let mut cache = self.reserved_rooms.lock();
+        *cache = None;
         self.store.kv_batch_durable(vec![(SLOT.into(), Some(postcard::to_allocvec(value)?))])
     }
 
@@ -458,5 +471,35 @@ impl Runtime {
         self.apply_share(&mut shares, &key, links)?;
         self.save_shares(&shares)?;
         self.share_status(shares.rows.get(&key))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::NetworkMode;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn local_reservation_protects_the_room_before_its_roster_arrives() {
+        let home = tempfile::tempdir().unwrap();
+        let open = |name: &str| Runtime::open(home.path().join(name), NetworkMode::Local, None);
+        let (a, b, c) = (open("a").await.unwrap(), open("b").await.unwrap(), open("c").await.unwrap());
+        a.add_contact(b.profile().contact_code_full).unwrap();
+        a.add_contact(c.profile().contact_code_full).unwrap();
+        let source = a.create_conversation(None, vec![b.profile().id]).unwrap().id;
+        // Preload the inbox's negative cache before the reservation is saved.
+        assert!(!a.reserved_private_room(parse_space(&source).unwrap()).unwrap());
+        a.device_link_command("direct_share_offer", json!({"id":source,"devices":[]})).unwrap();
+        let genesis = a.shares().unwrap().rows[&b.profile().id].offer.body.genesis.clone();
+        let room = a.node.join_space(genesis).unwrap();
+        assert!(a.reserved_private_room(room).unwrap());
+        assert!(!a.conversation(room.to_string()).unwrap().can_invite_by_code);
+        assert!(!a.node.with_space(&room, |r| Runtime::has_private_roster(r)).unwrap());
+        assert!(a.add_members(room.to_string(), vec![c.profile().id]).is_err());
+        assert!(a.device_link_command("link_offer", json!({"groups":[room.to_string()]})).is_err());
+        assert!(!a.node.with_space(&room, |r| r.is_member(&c.keys.sign_pk())).unwrap());
+        for rt in [a, b, c] {
+            rt.shutdown().await.unwrap();
+        }
     }
 }

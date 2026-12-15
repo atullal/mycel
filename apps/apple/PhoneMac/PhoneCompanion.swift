@@ -70,7 +70,7 @@ final class PhoneCompanion: NSObject, WCSessionDelegate {
                 guard !chat.request else { throw MycelError("Review this chat on your iPhone.") }
                 let rows: [AuthoredMessage] = try await engine.call("list_messages", ["id": id, "limit": 10])
                 if chat.unread > 0 { try? await engine.markRead(id) }
-                let lines = rows.map { WatchLine($0.message, author: $0.author, showsDelivery: !chat.isSelfChat) }
+                let lines = rows.map { WatchLine($0.message, author: $0.author, showsDelivery: !chat.isSelfChat && $0.message.linkedCopy != true) }
                 return ["rows": try JSONEncoder().encode(lines), "profile": account.id]
             case "send":
                 struct Receipt: Decodable { let messageId: String }

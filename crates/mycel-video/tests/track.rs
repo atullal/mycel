@@ -261,6 +261,16 @@ async fn recovers_from_lost_frames_with_keyframes() {
     // gaps: how long the picture froze after each loss
     let freezes: Vec<f64> = {
         let s = at_bob.lock();
+        for pair in s.frames.windows(2) {
+            let [(a, before_us, before_size, before), (b, after_us, after_size, after)] = pair else { continue };
+            let gap = after.duration_since(*before);
+            if gap >= Duration::from_millis(400) {
+                eprintln!(
+                    "stall {gap:?} at pattern frames {a} → {b}, sizes {before_size:?} → {after_size:?}, \
+                     capture-to-decode {before_us} → {after_us} µs"
+                );
+            }
+        }
         s.frames
             .windows(2)
             .map(|w| w[1].3.duration_since(w[0].3).as_secs_f64() * 1000.0)

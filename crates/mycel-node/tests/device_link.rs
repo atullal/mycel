@@ -111,7 +111,12 @@ async fn both_people_consent_to_separate_forward_only_private_continuation_and_r
     pair(b, d);
     let source = a.create_conversation(None, vec![b.profile().id]).unwrap().id;
     let old = a.send_message(source.clone(), "Original private message".into(), None, vec![]).await.unwrap();
-    eventually(|| b.messages(source.clone(), None, None).is_ok_and(|v| v.iter().any(|m| m.id == old.id))).await;
+    // The timeline can arrive before invitation processing exposes the chat.
+    eventually(|| {
+        b.conversation(source.clone()).is_ok_and(|chat| chat.active && chat.direct)
+            && b.messages(source.clone(), None, None).is_ok_and(|v| v.iter().any(|m| m.id == old.id))
+    })
+    .await;
     if b.conversation(source.clone()).unwrap().request {
         b.allow_request(source.clone(), false).unwrap();
     }
@@ -131,7 +136,17 @@ async fn both_people_consent_to_separate_forward_only_private_continuation_and_r
     assert_ne!(room, source);
     // Never expose a new private continuation as an ordinary group, including
     // before the second owner's roster has arrived.
-    assert!(!a.conversation(room.clone()).unwrap().can_invite_by_code);
+    let outsider = Runtime::open(home.path().join("Other"), NetworkMode::Local, None).await.unwrap();
+    let forbid_extra_readers = |admin: &Runtime| {
+        assert!(!admin.conversation(room.clone()).unwrap().can_invite_by_code);
+        for history in [false, true] {
+            assert!(admin.device_link_command("link_offer", json!({"groups":[room],"fullHistory":history})).is_err());
+        }
+        admin.add_contact(outsider.profile().contact_code_full).unwrap();
+        assert!(admin.add_members(room.clone(), vec![outsider.profile().id]).is_err());
+        assert!(!admin.conversation(room.clone()).unwrap().members.iter().any(|m| m.id == outsider.profile().id));
+    };
+    forbid_extra_readers(a);
     assert!(mycel_node::dispatch::dispatch(a, "group_invite_create", json!({"id":room})).await.is_err());
     assert_eq!(command(a, "direct_share_confirm", json!({"id":source,"code":reply}))["conversation"], room);
     eventually(|| b.conversation(room.clone()).is_ok_and(|v| v.my_role == Some(mycel_node::api::MemberRole::Admin)))
@@ -140,6 +155,11 @@ async fn both_people_consent_to_separate_forward_only_private_continuation_and_r
     assert_eq!(consent["conversation"], room);
     assert!(!b.conversation(room.clone()).unwrap().request);
     assert_eq!(consent["title"], approved["title"]);
+    for admin in [a, b] {
+        eventually(|| admin.conversation(room.clone()).is_ok_and(|v| v.members.len() == 4)).await;
+        forbid_extra_readers(admin);
+    }
+    outsider.shutdown().await.unwrap();
     let post = a.send_message(room.clone(), "From here on".into(), None, vec![]).await.unwrap();
     for companion in [c, d] {
         eventually(|| companion.messages(room.clone(), None, None).is_ok_and(|v| v.iter().any(|m| m.id == post.id)))
@@ -201,7 +221,12 @@ async fn another_persons_one_linked_recipient_satisfies_delivery_and_read_across
     pair(&b, &d);
     let source = a.create_conversation(None, vec![b.profile().id]).unwrap().id;
     let old = a.send_message(source.clone(), "Only the original pair".into(), None, vec![]).await.unwrap();
-    eventually(|| b.messages(source.clone(), None, None).is_ok_and(|v| v.iter().any(|m| m.id == old.id))).await;
+    // The timeline can arrive before invitation processing exposes the chat.
+    eventually(|| {
+        b.conversation(source.clone()).is_ok_and(|chat| chat.active && chat.direct && !chat.request)
+            && b.messages(source.clone(), None, None).is_ok_and(|v| v.iter().any(|m| m.id == old.id))
+    })
+    .await;
     let offer = code(&command(&a, "direct_share_offer", json!({"id":source,"devices":[c.profile().id]})));
     let response =
         code(&command(&b, "direct_share_confirm", json!({"id":source,"code":offer,"devices":[d.profile().id]})));
@@ -332,5 +357,178 @@ async fn link_two_existing_profiles_without_merging_their_private_history() {
     }
     for app in [phone, laptop, friend] {
         app.shutdown().await.unwrap();
+    }
+}
+
+fn connect_devices(a: &Runtime, b: &Runtime) {
+    a.node().add_peer_addr(b.node().addr());
+    b.node().add_peer_addr(a.node().addr());
+}
+
+fn history_pair(a: &Runtime, b: &Runtime) {
+    let mut token = code(&command(a, "link_offer", json!({"groups":[],"fullHistory":true})));
+    for (rt, stage) in [(b, "accept"), (a, "approve"), (b, "finish")] {
+        let preview = command(rt, "link_preview", json!({"code":token}));
+        assert_eq!(preview["fullHistory"], true, "{stage}");
+        assert!(rt.device_link_command("link_confirm", json!({"code":token})).is_err());
+        let result = command(rt, "link_confirm", json!({"code":token,"fullHistory":true}));
+        if stage == "finish" {
+            assert_eq!(result["step"], "linked");
+        } else {
+            token = code(&result);
+        }
+    }
+}
+
+async fn ui(rt: &Runtime, action: &str, args: Value) -> Value {
+    mycel_node::dispatch::dispatch(rt, action, args).await.unwrap()
+}
+
+async fn wait_for_text(rt: &Runtime, body: &str) -> String {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let chats = ui(rt, "list_conversations", json!({})).await;
+            for row in chats.as_array().unwrap() {
+                let messages = ui(rt, "list_messages", json!({"id":row["id"]})).await;
+                if messages.as_array().unwrap().iter().any(|m| m["body"] == body) {
+                    return row["id"].as_str().unwrap().to_string();
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(150)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("missing {body}"))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn linked_devices_continue_one_original_contact_thread_and_merge_existing_notes() {
+    let root = tempfile::tempdir().unwrap();
+    let open = |name: &str| Runtime::open(root.path().join(name), NetworkMode::Local, Some(name.into()));
+    let (phone, laptop, contact) =
+        (open("phone").await.unwrap(), open("laptop").await.unwrap(), open("friend").await.unwrap());
+    connect_devices(&phone, &contact);
+    phone.add_contact(contact.profile().contact_code_full).unwrap();
+    contact.add_contact(phone.profile().contact_code_full).unwrap();
+    let original = phone.create_conversation(None, vec![contact.profile().id]).unwrap().id;
+    phone.send_message(original.clone(), "Before linking".into(), None, vec![]).await.unwrap();
+    assert_eq!(wait_for_text(&contact, "Before linking").await, original);
+    let a = phone.self_chat().unwrap().id;
+    let b = laptop.self_chat().unwrap().id;
+    phone.send_message(a.clone(), "phone note".into(), None, vec![]).await.unwrap();
+    laptop.send_message(b.clone(), "laptop note".into(), None, vec![]).await.unwrap();
+    connect_devices(&phone, &laptop);
+    history_pair(&phone, &laptop);
+    let mirror = wait_for_text(&laptop, "Before linking").await;
+    assert_eq!(phone.contacts().len(), 1);
+    assert_eq!(contact.contacts().len(), 1);
+    assert!(laptop.contacts().is_empty());
+    assert_ne!(mirror, original);
+    assert_eq!(ui(&laptop, "get_conversation", json!({"id":mirror})).await["linkedCopy"], true);
+    assert_eq!(wait_for_text(&phone, "laptop note").await, a);
+    assert_eq!(wait_for_text(&laptop, "phone note").await, b);
+    contact.send_message(original.clone(), "Only addressed to phone".into(), None, vec![]).await.unwrap();
+    assert_eq!(wait_for_text(&laptop, "Only addressed to phone").await, mirror);
+    assert_eq!(ui(&laptop, "get_conversation", json!({"id":mirror})).await["unread"], 1);
+    ui(&laptop, "mark_read", json!({"id":mirror})).await;
+    assert_eq!(ui(&laptop, "get_conversation", json!({"id":mirror})).await["unread"], 0);
+    phone.shutdown().await.unwrap();
+    drop(phone);
+    let draft = json!({"id":mirror,"body":"Sent offline"});
+    ui(&laptop, "send_message", draft).await;
+    assert_eq!(wait_for_text(&laptop, "Sent offline").await, mirror);
+    laptop.shutdown().await.unwrap();
+    drop(laptop);
+    let laptop = open("laptop").await.unwrap();
+    assert_eq!(wait_for_text(&laptop, "Sent offline").await, mirror);
+    let phone = open("phone").await.unwrap();
+    connect_devices(&phone, &contact);
+    connect_devices(&phone, &laptop);
+    assert_eq!(wait_for_text(&contact, "Sent offline").await, original);
+    let sent = contact
+        .messages(original.clone(), None, None)
+        .unwrap()
+        .into_iter()
+        .filter(|m| m.body == "Sent offline")
+        .collect::<Vec<_>>();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].author, phone.profile().id);
+    assert_eq!(contact.conversation(original).unwrap().members.len(), 2);
+    command(&laptop, "link_revoke", json!({"id":phone.profile().id}));
+    for action in ["list_messages", "send_message"] {
+        assert!(mycel_node::dispatch::dispatch(&laptop, action, json!({"id":mirror,"body":"Denied"})).await.is_err());
+    }
+    assert_eq!(ui(&laptop, "list_messages", json!({"id":b})).await.as_array().unwrap().len(), 1);
+    for rt in [phone, laptop, contact] {
+        rt.shutdown().await.unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_previous_chats_with_one_peer_merge_by_key_with_stable_pagination() {
+    let root = tempfile::tempdir().unwrap();
+    let open = |name: &str| Runtime::open(root.path().join(name), NetworkMode::Local, Some(name.into()));
+    let (a, b, c) = (open("phone").await.unwrap(), open("laptop").await.unwrap(), open("friend").await.unwrap());
+    for (app, text) in [(&a, "old phone"), (&b, "old laptop")] {
+        app.add_contact(c.profile().contact_code_full).unwrap();
+        let id = app.create_conversation(None, vec![c.profile().id]).unwrap().id;
+        app.send_message(id, text.into(), None, vec![]).await.unwrap();
+    }
+    connect_devices(&a, &b);
+    history_pair(&a, &b);
+    for (app, expected) in [(&a, "old laptop"), (&b, "old phone")] {
+        let id = wait_for_text(app, expected).await;
+        let chats = ui(app, "list_conversations", json!({})).await;
+        assert_eq!(
+            chats.as_array().unwrap().iter().filter(|r| r["direct"] == true && r["selfChat"] != true).count(),
+            1
+        );
+        let last = ui(app, "list_messages", json!({"id":id,"limit":1})).await;
+        let before = ui(app, "list_messages", json!({"id":id,"before":last[0]["id"]})).await;
+        assert_eq!(before.as_array().unwrap().len(), 1);
+        assert_ne!(before[0]["id"], last[0]["id"]);
+        let results = ui(app, "search_messages", json!({"id":id,"query":"old"})).await;
+        assert_eq!(results.as_array().unwrap().len(), 2);
+    }
+    for rt in [a, b, c] {
+        rt.shutdown().await.unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelled_history_receipt_cannot_upgrade_a_new_group_only_pairing() {
+    let root = tempfile::tempdir().unwrap();
+    let open = |name: &str| Runtime::open(root.path().join(name), NetworkMode::Local, None);
+    let (a, b) = (open("a").await.unwrap(), open("b").await.unwrap());
+    let approve = |rt: &Runtime, token: &str, history: bool| {
+        let preview = command(rt, "link_preview", json!({"code":token}));
+        assert_eq!(preview["fullHistory"], history);
+        assert!(rt.device_link_command("link_confirm", json!({"code":token, "fullHistory":!history})).is_err());
+        command(rt, "link_confirm", json!({"code":token, "fullHistory":history}))
+    };
+    let offer = code(&command(&a, "link_offer", json!({"groups":[],"fullHistory":true})));
+    let reply = code(&approve(&b, &offer, true));
+    let cancelled = code(&approve(&a, &reply, true));
+    // Owner approval alone cannot make the companion read or send as the owner.
+    assert_eq!(command(&b, "link_devices", json!({})), json!([]));
+    command(&b, "link_cancel", json!({}));
+    command(&a, "link_revoke", json!({"id":b.profile().id}));
+    b.shutdown().await.unwrap();
+    drop(b);
+    let b = open("b").await.unwrap();
+    assert!(b.device_link_command("link_confirm", json!({"code":offer,"fullHistory":true})).is_err());
+    let groups = code(&command(&a, "link_offer", json!({"groups":[]})));
+    let response = code(&approve(&b, &groups, false));
+    let receipt = code(&approve(&a, &response, false));
+    for consent in [false, true] {
+        assert!(b.device_link_command("link_confirm", json!({"code":cancelled,"fullHistory":consent})).is_err());
+        assert!(a.device_link_command("link_confirm", json!({"code":reply,"fullHistory":consent})).is_err());
+    }
+    assert_eq!(approve(&b, &receipt, false)["step"], "linked");
+    for rt in [a, b] {
+        let devices = command(&rt, "link_devices", json!({}));
+        assert_eq!(devices.as_array().unwrap().len(), 1);
+        assert_eq!(devices[0]["fullHistory"], false);
+        rt.shutdown().await.unwrap();
     }
 }
