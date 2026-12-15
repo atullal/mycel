@@ -1860,7 +1860,7 @@ mod tests {
         let manager = CallManager::new(Arc::new(Host));
         let mgr = &manager.inner;
         let peer = SignPk([2; 32]);
-        let cref = CallRef::new(Hash32([3; 32]), mgr.me(), [4; 16]);
+        let cref = CallRef::new(Hash32([3; 32]), mgr.me(), mycel_crypto::random());
         let call = new_call(mgr, cref, false, Direction::Outgoing, peer, CallPhase::Connecting, |call, core| {
             // Observe the publication boundary directly, without racing the scheduler.
             assert!(!mgr.calls.lock().contains_key(&call.id()));
