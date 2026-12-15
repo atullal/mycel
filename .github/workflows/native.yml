@@ -149,10 +149,10 @@ jobs:
         run: |
           app="dist-release/native/Mycel-$PLATFORM.xcarchive/Products/Applications/Mycel.app"
           if [[ "$PLATFORM" == mac ]]; then
-            xcrun lipo -verify_arch arm64 "$app/Contents/MacOS/Mycel"
-            xcrun lipo -verify_arch x86_64 "$app/Contents/MacOS/Mycel"
+            xcrun lipo "$app/Contents/MacOS/Mycel" -verify_arch arm64
+            xcrun lipo "$app/Contents/MacOS/Mycel" -verify_arch x86_64
           else
-            xcrun lipo -verify_arch arm64 "$app/Mycel"
+            xcrun lipo "$app/Mycel" -verify_arch arm64
           fi
       - run: ditto -c -k --keepParent "dist-release/native/Mycel-${{ matrix.platform }}.xcarchive" "dist-release/native/archive.zip"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
