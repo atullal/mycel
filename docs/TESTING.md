@@ -118,10 +118,31 @@ cargo run --release -p mycel-sim -- all
 `.github/workflows/ci.yml` runs on every pull request, merge-queue entry and
 push to `main`. A new push to a pull request cancels the previous run.
 The required **CI result** fails on failures, cancellations and unexpected
-skips. Dependency review and sign-off apply to pull requests only. The
-native workflow runs for code changes and every integration build. A pull
-request limited to Markdown, `docs/` or `site/` skips native packaging.
-Branch protection also requires each CodeQL analysis and the findings check.
+skips. Every PR runs security regressions without retries, dependency checks,
+formatting, design, web and workflow checks, spelling and sign-off.
+The three CodeQL analyses and the findings check remain separate requirements.
+
+[Job selection](../scripts/ci/scope.py) compares the test merge with its first
+parent. Renames count as a deletion and an addition. All paths participate
+even when a PR changes hundreds of files.
+
+| Pull request changes | Additional builds and tests |
+| --- | --- |
+| Site, documentation, templates or designated web sources only | No Rust workspace matrix or native packages |
+| Android, Apple or Linux app files | Each affected platform, including both Mac and iOS for Apple |
+| Wake service | Linux, including the wake tests |
+| Rust, shared assets, CI, dependencies or unknown inputs | Full Rust matrix, Rustdoc, rules tests and every native build |
+
+Mixed changes combine the selections. Updating a workflow that controls the
+builds exercises the full matrix. Pushes to main, manual CI runs and merge
+queue checks always run the full matrix. Pull requests use hosted runners.
+
+Aim for a five-minute feedback cycle on small changes. Measure from the push
+to the final required check, including queue time and retries. Cold compiles,
+native archives, CodeQL and runner contention can exceed that target.
+The **Runners** summary records the selection. Hosted test jobs retain Cargo
+timing reports for three days so compiler time can be distinguished from
+test execution.
 
 ### CI jobs and their local commands
 
@@ -158,19 +179,20 @@ such as sync ingest and multipath throughput, and a debug build on a small
 runner misses their bars.
 
 ```sh
-export CARGO_PROFILE_DEV_OPT_LEVEL=2
-cargo test --locked --no-fail-fast \
-  -p mycel-crypto -p mycel-trust -p mycel-sync -p mycel-rules -p mycel-kit-chat \
-  -p mycel-net -p mycel-link-iface -p mycel-link-ble -p mycel-call -p mycel-video -p mycel-node \
-  2>&1 | tee test.log
-python3 scripts/ci/retry-failed.py test.log   # only if the tests failed
+export CARGO_PROFILE_DEV_OPT_LEVEL=2 CARGO_PROFILE_DEV_DEBUG=line-tables-only
+set -o pipefail
+read -r -a packages <<< "$(python3 scripts/ci/retry-failed.py --packages)"
+cargo test --locked --no-fail-fast --timings "${packages[@]}" 2>&1 | tee test.log ||
+  python3 scripts/ci/retry-failed.py test.log
 ```
 
 Even in an optimised build, a different timing test can miss its deadline in
 each run on the small CI machines. When the test command fails,
 `scripts/ci/retry-failed.py` reruns each failed test, up to twice. A test that
 passes on a retry is reported as a "Flaky test" warning on the run. A test
-that fails three times fails the job.
+that fails three times fails the job. The retry retains the full package
+selection and checks the original executable and exact test name. A build
+error, incomplete failure log or retry matching zero tests fails the job.
 
 On macOS, a CI runner cannot answer the Local Network prompt, so CI skips the
 three LAN discovery tests there. They run on Linux and Windows only. CI
