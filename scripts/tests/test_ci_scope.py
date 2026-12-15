@@ -34,6 +34,14 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(self.select(["apps/apple/MobileIcons.xcassets/AppIcon.appiconset/Mycel.png"]),
                          {"apple"})
 
+    def test_spelling_dictionary_preserves_affected_builds(self):
+        paths = ["_typos.toml"]
+        self.assertEqual(self.classify(paths), (set(), False))
+        paths.append("apps/linux/locale/es/LC_MESSAGES/mycel.po")
+        self.assertEqual(self.classify(paths), ({"linux"}, False))
+        self.assertEqual(self.select(paths + ["Cargo.lock"]), ALL)
+        self.assertEqual(self.select(paths, event="push"), ALL)
+
     def test_readme_and_its_screenshots(self):
         paths = ["README.md", "docs/screenshots/mac-chat-info-dark.png", "docs/store/screenshots.md"]
         for event in ("pull_request", "merge_group", "push"):
