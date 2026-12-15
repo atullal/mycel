@@ -13,6 +13,7 @@
 		0474C545B05BCC3BE8E0C078 /* portrait4.png in Resources */ = {isa = PBXBuildFile; fileRef = A890DB53F18267F47EE4C67C /* portrait4.png */; };
 		0502889D8C6EB59D26539BE6 /* NetworkViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0701B5623D435ABA63BCE9A7 /* NetworkViews.swift */; };
 		051DE6FA8FF13E734A78BA7A /* Inter-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 7428BA91C1FA4988D8164DFC /* Inter-SemiBold.ttf */; };
+		062FB7D4A2327205441A79AE /* MessageActionArea.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC9F37A5C7E3A8ED7DF34651 /* MessageActionArea.swift */; };
 		07DC82950BA02E8109D23483 /* DesignSystem+Privacy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900F290FEFF8CF9EEF07B2D4 /* DesignSystem+Privacy.swift */; };
 		08555D00B007B44514C2BEE5 /* InterDisplay-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 074D29050EBE90A4533EC8F5 /* InterDisplay-Bold.ttf */; };
 		097C6D0949B631ECCA380D2A /* RecoveryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0A0591071E11FCDCDE23AF3 /* RecoveryView.swift */; };
@@ -45,6 +46,7 @@
 		24D6BF372964845FAC0F4F1E /* portrait5.png in Resources */ = {isa = PBXBuildFile; fileRef = DACE084DEDE20EF69AA0ADA5 /* portrait5.png */; };
 		250FDFD4E2C10F77A562F585 /* ConversationAppearanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 396948A93F86AB3E1CC105C4 /* ConversationAppearanceTests.swift */; };
 		2527D42912A64A5B22D7FFDA /* portrait4.png in Resources */ = {isa = PBXBuildFile; fileRef = A890DB53F18267F47EE4C67C /* portrait4.png */; };
+		260AF57FB777CED9D9F37EC1 /* MessageActionArea.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC9F37A5C7E3A8ED7DF34651 /* MessageActionArea.swift */; };
 		26BE590CAD1A9F1B937A60F2 /* SharingConsent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BAA2F7246256F29F1A16FA0 /* SharingConsent.swift */; };
 		276A1CE6805409543E45B34F /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = BADD84A02DDBD2BB97E99D01 /* ShareViewController.swift */; };
 		276BEDF700F9B77CA10DF0B5 /* Haptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AB0F0D0CE7F0BEAA7A936C2 /* Haptics.swift */; };
@@ -408,6 +410,7 @@
 		D151C1B85301DBEBC30532F4 /* DesignSystem+Conversation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DesignSystem+Conversation.swift"; sourceTree = "<group>"; };
 		D99171F387B604B9CAEC3BD0 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		DACE084DEDE20EF69AA0ADA5 /* portrait5.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = portrait5.png; sourceTree = "<group>"; };
+		DC9F37A5C7E3A8ED7DF34651 /* MessageActionArea.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageActionArea.swift; sourceTree = "<group>"; };
 		DD4D927D6732E8A3B13FDE4B /* Inbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Inbox.swift; sourceTree = "<group>"; };
 		E1A8DC1439A8374F46986054 /* DesignSystem+Details.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DesignSystem+Details.swift"; sourceTree = "<group>"; };
 		E2E1B34EFAB66A6E229458F3 /* DesignSystem+Calls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DesignSystem+Calls.swift"; sourceTree = "<group>"; };
@@ -593,6 +596,7 @@
 				3F1D9EB6BBE7826534E83879 /* LocalDiagnostics.swift */,
 				A1A0AC43A3BDCC6B85750D47 /* Localizable.strings */,
 				19463A5AA27081731A90DFC0 /* LocalNetworkAccess.swift */,
+				DC9F37A5C7E3A8ED7DF34651 /* MessageActionArea.swift */,
 				A59809FDA1B451B48C9DF725 /* MycelApp.swift */,
 				3BE25C086AE84BCB5EBBED57 /* MycelChatColors.swift */,
 				B4AE6C1BCB3A32541B95B8C1 /* NearbyPermissions.swift */,
@@ -1109,6 +1113,7 @@
 				3ECF2051BDBCFEAC3AA21240 /* LinkedDevicesView.swift in Sources */,
 				69C70C5314CD1501256E0B70 /* LocalDiagnostics.swift in Sources */,
 				3CA933A34CAB2230B0331AFD /* LocalNetworkAccess.swift in Sources */,
+				260AF57FB777CED9D9F37EC1 /* MessageActionArea.swift in Sources */,
 				8B7EEC32945EE939011DF778 /* Models.swift in Sources */,
 				712E2D6E72B3D23CAA59B6D8 /* MycelApp.swift in Sources */,
 				B59C97F94326A38D71A3FA82 /* MycelChatColors.swift in Sources */,
@@ -1184,6 +1189,7 @@
 				AF94EB76CD24A30936F3A5AF /* LinkedDevicesView.swift in Sources */,
 				98D6F4190E2DAFEEA1587E93 /* LocalDiagnostics.swift in Sources */,
 				DEAE8AB6FA67CAD512EC4434 /* LocalNetworkAccess.swift in Sources */,
+				062FB7D4A2327205441A79AE /* MessageActionArea.swift in Sources */,
 				FD3C97C1B03A1E44783B3ABB /* Models.swift in Sources */,
 				F4744C87E0A58CE20782D05F /* MycelApp.swift in Sources */,
 				9A5022FF67E5CF085978F8CE /* MycelChatColors.swift in Sources */,

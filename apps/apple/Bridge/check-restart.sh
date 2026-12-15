@@ -11,3 +11,6 @@ MYCEL_NET=local MYCEL_DATA_DIR="$tmp/profile" "$tmp/restart"
 # The Apple CI job runs these standalone Swift tests without starting an app.
 xcrun swiftc -parse-as-library -swift-version 5 PhoneMac/SharingConsent.swift Bridge/SharingConsentTest.swift -o "$tmp/consent"
 "$tmp/consent"
+
+xcrun swiftc -parse-as-library -swift-version 5 PhoneMac/MessageActionArea.swift Bridge/MessageActionAreaTest.swift -o "$tmp/actions"
+"$tmp/actions"
