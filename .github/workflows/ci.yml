@@ -12,7 +12,9 @@ on:
 permissions: {}
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  # Each main push checks its own diff. A narrower push must not displace
+  # an earlier queued build with different inputs.
+  group: ci-${{ github.event_name == 'push' && github.run_id || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -37,6 +39,7 @@ jobs:
       contents: read
     outputs:
       docs_only: ${{ steps.scope.outputs.docs_only }}
+      apple_push: ${{ steps.scope.outputs.apple_push }}
       rust: ${{ steps.scope.outputs.rust }}
       native: ${{ steps.scope.outputs.native }}
       macos: ${{ steps.pick.outputs.macos }}
@@ -497,7 +500,12 @@ jobs:
           docs = docs_only == 'true'
           if docs and (selected or rust == 'true' or os.environ['EVENT'] not in ('push', 'pull_request', 'merge_group')):
               sys.exit('Inconsistent documentation selection')
-          if (not pr and not docs and rust != 'true') or (rust == 'true' and selected != platforms):
+          apple_push = jobs['runners']['outputs'].get('apple_push') == 'true'
+          if apple_push and (os.environ['EVENT'] != 'push' or os.environ.get('GITHUB_REF') != 'refs/heads/main'
+                             or os.environ.get('GITHUB_REF_PROTECTED') != 'true'
+                             or docs or rust != 'false' or scope != 'apple'):
+              sys.exit('Inconsistent Apple UI selection')
+          if (not pr and not docs and not apple_push and rust != 'true') or (rust == 'true' and selected != platforms):
               sys.exit('Incomplete integration build selection')
           skipped = set() if pr else {'dependency-review', 'dco'}
           if docs:

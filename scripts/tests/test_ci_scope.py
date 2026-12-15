@@ -14,16 +14,18 @@ ALL = SCOPE["ALL"]
 
 
 class SelectionTests(unittest.TestCase):
-    def classify(self, paths, *, event="pull_request", base="base", parents=b"base head"):
+    def classify(self, paths, *, event="pull_request", base="base", parents=b"base head",
+                 protected_main=False, change=b":100644 100644 12abc34 56fed78 M"):
         def git(*args):
             if args[0] == "rev-list":
                 return b"commit " + parents
             self.assertIn("--no-renames", args)
             self.assertIn("-z", args)
             self.assertEqual(args[-3:], ("HEAD^1", "HEAD", "--"))
-            return b"".join(os.fsencode(p) + b"\0" for p in paths)
+            prefix = change + b"\0" if "--raw" in args else b""
+            return b"".join(prefix + os.fsencode(p) + b"\0" for p in paths)
 
-        return SCOPE["selection"](event, base, git)
+        return SCOPE["selection"](event, base, git, protected_main=protected_main)
 
     def select(self, paths, **opts):
         return self.classify(paths, **opts)[0]
@@ -33,6 +35,30 @@ class SelectionTests(unittest.TestCase):
                          {"apple", "linux"})
         self.assertEqual(self.select(["apps/apple/MobileIcons.xcassets/AppIcon.appiconset/Mycel.png"]),
                          {"apple"})
+
+    def test_protected_main_apple_edits(self):
+        ui = ["apps/apple/PhoneMac/ConversationParts.swift", "apps/apple/Tests/InvitationTests.swift",
+              "apps/apple/PhoneMac/es.lproj/Localizable.strings"]
+        opts = dict(event="push", protected_main=True)
+        for parents in (b"base", b"base head"):
+            self.assertEqual(self.classify(ui, parents=parents, **opts), ({"apple"}, False))
+        # No PR policy change, and no exception for manual, merge queue or unverified pushes.
+        self.assertEqual(self.select(ui), {"apple"})
+        for override in ({"event": "merge_group"}, {"event": "workflow_dispatch"},
+                         {"protected_main": False}, {"base": ""}, {"parents": b"foreign head"},
+                         {"parents": b"base head another"}):
+            self.assertEqual(self.select(ui, **{**opts, **override}), ALL)
+        for extra in ("README.md", "Cargo.lock", "apps/apple/Bridge/build.sh",
+                      "apps/apple/Mycel.xcodeproj/project.pbxproj", "apps/apple/Shared/Models.swift",
+                      "apps/apple/PhoneMac/MycelChatColors.swift", "apps/apple/PhoneMac/../Other.swift",
+                      "apps/apple/MacIcons.xcassets/mac.png", "apps/apple/PhoneMac/test\nfile.swift",
+                      "apps/apple/PhoneMac/new/View.swift", "apps/android/app/build.gradle",
+                      "apps/apple/PhoneMac/notes.md", ".github/workflows/apps.yml", "new/input"):
+            self.assertEqual(self.select(ui + [extra], **opts), ALL, extra)
+        for change in (b":000000 100644 0000000 123abcd A", b":100644 000000 123abcd 0000000 D",
+                       b":120000 120000 123abcd 567efab M", b":100644 100755 123abcd 567efab M",
+                       b":100644 120000 123abcd 567efab T", b""):
+            self.assertEqual(self.select(ui, change=change, **opts), ALL, change)
 
     def test_spelling_dictionary_preserves_affected_builds(self):
         paths = ["_typos.toml"]
@@ -123,6 +149,51 @@ class GateTests(unittest.TestCase):
             jobs["runners"]["outputs"] = bad
             with self.assertRaises(SystemExit):
                 self.gate("ci.yml", jobs)
+
+    def test_protected_apple_push_still_requires_native_and_policy_checks(self):
+        env = {"GITHUB_REF": "refs/heads/main", "GITHUB_REF_PROTECTED": "true"}
+        skipped = ("test", "clippy", "docs", "rules", "dco", "dependency-review")
+        required = ("native", "fmt", "security", "design", "deny", "web", "workflows", "gradle-wrapper", "typos")
+        jobs = {name: {"result": "skipped"} for name in skipped}
+        jobs.update({name: {"result": "success"} for name in required})
+        outputs = {"docs_only": "false", "apple_push": "true", "rust": "false", "native": "apple"}
+        jobs["runners"] = {"result": "success", "outputs": outputs}
+        self.gate("ci.yml", jobs, "push", **env)
+        for job in required:
+            with self.assertRaises(SystemExit):
+                self.gate("ci.yml", {**jobs, job: {"result": "skipped"}}, "push", **env)
+        for wrong in ({"apple_push": "false"}, {"docs_only": "true"}, {"native": "none"},
+                      {"native": "linux"}, {"native": "android,apple"}, {"rust": "true"}):
+            with patch.dict(outputs, wrong), self.assertRaises(SystemExit):
+                self.gate("ci.yml", jobs, "push", **env)
+        for event in ("merge_group", "workflow_dispatch"):
+            with self.assertRaises(SystemExit):
+                self.gate("ci.yml", jobs, event, **env)
+        for wrong in ({"GITHUB_REF": "refs/tags/v1"}, {"GITHUB_REF_PROTECTED": "false"}):
+            with self.assertRaises(SystemExit):
+                self.gate("ci.yml", jobs, "push", **{**env, **wrong})
+        # An equivalent PR must have DCO and dependency review, never the push exception.
+        with patch.dict(outputs, {"apple_push": "false"}):
+            with self.assertRaises(SystemExit):
+                self.gate("ci.yml", jobs)
+            jobs["dco"] = jobs["dependency-review"] = {"result": "success"}
+            self.gate("ci.yml", jobs)
+
+    def test_legacy_packages_skip_only_for_scoped_main_pushes(self):
+        workflow = (ROOT / ".github/workflows/apps.yml").read_text()
+        changes, builds = workflow.split("\n  linux:\n", 1)
+        self.assertIn("if: github.event_name == 'push' && github.ref == 'refs/heads/main'", changes)
+        self.assertIn("steps.scope.outputs.docs_only == 'true' || steps.scope.outputs.apple_push == 'true'", changes)
+        self.assertEqual(builds.count("if: needs.changes.outputs.skip_legacy != 'true'"), 3)
+
+    def test_main_pushes_keep_independent_builds(self):
+        for name in ("ci", "apps", "native"):
+            workflow = (ROOT / f".github/workflows/{name}.yml").read_text()
+            group = workflow.split("\nconcurrency:\n", 1)[1].split("group: ", 1)[1].splitlines()[0]
+            self.assertIn("github.event_name == 'push'", group, name)
+            self.assertIn("&& github.run_id ||", group, name)
+            if name == "apps":
+                self.assertIn("github.ref == 'refs/heads/main'", group)
 
     def test_docs_push_and_pr(self):
         skipped = ("test", "clippy", "docs", "rules", "native", "fmt", "security", "design",

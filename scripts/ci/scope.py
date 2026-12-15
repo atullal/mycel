@@ -4,6 +4,7 @@ Manual runs, releases and unrecognized inputs take the full path. Output
 contains only fixed identifiers, never text supplied by a contributor.
 """
 import os
+import re
 import subprocess
 from pathlib import PurePosixPath
 
@@ -61,7 +62,27 @@ def docs_only(paths):
     )
 
 
-def selection(event, base, git):
+# Only UI sources consumed by the two Apple archives. The Mac icon catalog
+# is a Linux input, and shared files, build tools and project changes stay full.
+APPLE_UI = re.compile(
+    r"apps/apple/(?:(?:PhoneMac|Tests)/[A-Za-z][A-Za-z0-9+_]*\.swift"
+    r"|PhoneMac/(?:en|es)\.lproj/Localizable\.strings)"
+)
+
+
+def apple_ui_edits(paths, git):
+    if not paths or not all(APPLE_UI.fullmatch(p) and p != "apps/apple/PhoneMac/MycelChatColors.swift"
+                            for p in paths):
+        return False
+    # New sources need project membership review. Limit this exception to
+    # in-place edits of regular files. Include both sides of any rename.
+    raw = git("diff", "--raw", "--no-renames", "-z", "HEAD^1", "HEAD", "--").split(b"\0")
+    return (raw[-1] == b"" and raw[1::2] == [os.fsencode(p) for p in paths]
+            and all(re.fullmatch(rb":100644 100644 [a-f0-9]+ [a-f0-9]+ M", item)
+                    for item in raw[:-1:2]))
+
+
+def selection(event, base, git, *, protected_main=False):
     if event not in ("pull_request", "push", "merge_group") or not base:
         return ALL, False
     # A PR checkout must be the test merge. For pushes we can compare only
@@ -77,6 +98,8 @@ def selection(event, base, git):
     paths = [os.fsdecode(name) for name in raw[:-1].split(b"\0")]
     if docs_only(paths):
         return frozenset(), True
+    if event == "push" and protected_main and len(parents) <= 2 and apple_ui_edits(paths, git):
+        return frozenset({"apple"}), False
     if event != "pull_request":
         return ALL, False
     return affected(paths), False
@@ -86,9 +109,14 @@ def main():
     def git(*args):
         return subprocess.check_output(["git", *args])
 
-    jobs, docs = selection(os.environ["GITHUB_EVENT_NAME"], os.environ.get("BASE"), git)
+    event = os.environ["GITHUB_EVENT_NAME"]
+    protected = (os.environ.get("GITHUB_REF") == "refs/heads/main"
+                 and os.environ.get("GITHUB_REF_PROTECTED") == "true")
+    jobs, docs = selection(event, os.environ.get("BASE"), git, protected_main=protected)
+    apple_push = event == "push" and jobs == {"apple"}
     platforms = ",".join(p for p in PLATFORMS if p in jobs)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+        print("apple_push=" + str(apple_push).lower(), file=out)
         print("docs_only=" + str(docs).lower(), file=out)
         print("rust=" + str("rust" in jobs).lower(), file=out)
         print("native=" + (platforms or "none"), file=out)
@@ -96,6 +124,8 @@ def main():
         print("### Build selection", file=out)
         if docs:
             print("Documentation only. Check README assets, spelling and PR policy.", file=out)
+        if apple_push:
+            print("Apple UI edits on protected main. Build both Apple apps and skip legacy desktop packages.", file=out)
         print("Rust workspace tests and lint:", "selected" if "rust" in jobs else "unchanged", file=out)
         print("\nNative builds:", platforms or "unchanged", file=out)
 

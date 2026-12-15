@@ -23,7 +23,8 @@ on:
 permissions: {}
 
 concurrency:
-  group: apps-${{ github.ref }}
+  # Classifying a main push must not cancel an earlier packaging run.
+  group: apps-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   # Never cancel a release half-way.
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
@@ -41,7 +42,7 @@ jobs:
       contents: read
     timeout-minutes: 5
     outputs:
-      docs_only: ${{ steps.scope.outputs.docs_only }}
+      skip_legacy: ${{ steps.scope.outputs.docs_only == 'true' || steps.scope.outputs.apple_push == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -55,7 +56,7 @@ jobs:
 
   linux:
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true' && (github.event_name != 'workflow_dispatch' || inputs.platform != 'macos')
+    if: needs.changes.outputs.skip_legacy != 'true' && (github.event_name != 'workflow_dispatch' || inputs.platform != 'macos')
     name: Linux app (deb, rpm, AppImage)
     runs-on: ubuntu-22.04
     timeout-minutes: 90
@@ -161,7 +162,7 @@ jobs:
 
   windows:
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true' && (github.event_name != 'workflow_dispatch' || inputs.platform != 'macos')
+    if: needs.changes.outputs.skip_legacy != 'true' && (github.event_name != 'workflow_dispatch' || inputs.platform != 'macos')
     name: Windows app (installer, MSI)
     runs-on: windows-latest
     timeout-minutes: 90
@@ -234,7 +235,7 @@ jobs:
   # MACOS_RUNNER may select the project's own Mac for branch-push builds.
   macos:
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true'
+    if: needs.changes.outputs.skip_legacy != 'true'
     name: macOS app (universal)
     env:
       SIGN_MAC: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'workflow_dispatch' && inputs.platform == 'macos' && github.ref == 'refs/heads/main') }}
