@@ -58,11 +58,10 @@ and confirmation getting back from the recipient.
 
 [Download the native beta](https://mycel-chat.com/#download) for macOS 14+
 (Intel or Apple silicon), Android 8+ (arm64) or Ubuntu 24.04 (x86-64).
-Compare your file with `SHA256SUMS` on the
-[0.1.0 release](https://github.com/mycel-org/mycel/releases/tag/native-beta-2026-12-12.2).
+Compare your file with the **SHA-256 checksums** linked below the installers.
 
-The beta may show your name to people nearby. Choose a nickname you are
-comfortable sharing. Start with the [user guide](docs/USER_GUIDE.md) or
+Version 0.1.0 may show your name to nearby devices. In 0.1.1, nearby name
+sharing starts off. Start with the [user guide](docs/USER_GUIDE.md) or
 [get help](https://mycel-chat.com/support/) with setup, linking and recovery.
 
 There is no public iPhone, iPad or Apple Watch install link yet. Windows
@@ -131,14 +130,14 @@ Start with the [documentation index](docs/README.md) or one of these guides.
 
 ## Status
 
-The public native beta is **0.1.0**. Version **0.1.1** is a private release
-candidate. The Mac disk image was notarised and the iOS package was signed
-locally. Neither candidate has been published.
+Check the version on the [download page](https://mycel-chat.com/#download)
+before comparing features. The Mac disk image is notarised. The iOS
+package remains private.
 
 - In 0.1.1, **Message yourself** saves notes and files in one profile.
   Nearby name sharing starts off. **Help deliver messages for others**
-  starts on where supported and respects saved choices. In the public
-  beta, carrying messages is opt-in.
+  starts on where supported and respects saved choices. In 0.1.0,
+  carrying messages is opt-in.
 - Mixed-version tests covered text and group membership. Creating and
   accepting a group invitation code both require 0.1.1. See the
   [roadmap](docs/NATIVE_PRODUCTION_ROADMAP.md) for test limits.

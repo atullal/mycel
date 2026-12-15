@@ -28,7 +28,15 @@ const installers = [...home.matchAll(/<a class="file-button" href="([^"]+)"/g)].
 const offers = [...home.matchAll(/<a class="button" data-system="(mac|linux|android|windows)" href="([^"]+)"/g)];
 if (process.env.MYCEL_NATIVE_BETA_TAG) {
   assert.deepEqual(offers.map(match => match[1]).sort(), ['android', 'linux', 'mac']);
+  const match = home.match(/class="release-meta">(?:Beta|Version) (\d+\.\d+\.\d+) ·/);
+  assert.ok(match, 'Missing native download version');
+  if (home.includes('class="release-meta">Beta ')) {
+    assert.ok(home.includes(`href="#status">Beta ${match[1]}</a>`), 'Hero version mismatch');
+  }
+  assert.equal(installers.length, 3);
   for (const url of installers) {
+    assert.ok(new URL(url).pathname.split('/').pop().startsWith('mycel-native_' + match[1] + '_'));
+    assert.ok(invite.includes(url), 'Missing invitation download ' + url);
     assert.ok(new URL(url).pathname.includes('/releases/download/' + process.env.MYCEL_NATIVE_BETA_TAG + '/'));
   }
 }

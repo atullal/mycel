@@ -3,7 +3,7 @@ title: Features
 headline: What you can do with Mycel
 description: See how to start a chat, share files, call a group and send messages when the internet is down. Check which features your version supports.
 lede: Swap codes with someone you know and start a chat. You can send messages over the internet, on a shared Wi-Fi network or through other Mycel devices.
-note: **Trying the beta?** The [December beta](../#download) runs on Mac, Linux and Android. The screens here also show features in development, including private notes. Use the same release as your contacts and stick to non-sensitive conversations.
+note: **Trying the beta?** Check the [download version](../#download) for Mac, Linux and Android. Some features, including private notes, require 0.1.1. Use the same release as your contacts and stick to non-sensitive conversations.
 ---
 
 ## Chats
@@ -26,7 +26,7 @@ Hide a message on your own device or delete one of yours for everyone. Other dev
 
 ### Message yourself
 
-This feature is in development. **New chat → Message yourself** opens a private space for lists, links and files. Notes stay with your profile, even when you link another device.
+In 0.1.1, **New chat → Message yourself** opens a private space for lists, links and files. Notes stay with your profile, even when you link another device.
 
 ## Group chats
 
@@ -154,7 +154,7 @@ A spare computer configured as a delivery device can hold encrypted chat history
 
 ### Help deliver messages for others
 
-In the December beta, you can turn this on under **Settings → Delivery**. In development builds, it’s on by default unless you’ve already opted out. Switching it off clears the messages you’re holding for others.
+In 0.1.1, this is on by default unless you’ve already opted out. In 0.1.0, it starts off. You can change it under **Settings → Delivery**. Switching it off clears the messages you’re holding for others.
 
 ### When the app is closed
 
@@ -168,7 +168,7 @@ Messages, files and calls are encrypted end to end. For details about what trave
 
 ### Choose a display name
 
-The December beta can show your name to nearby devices automatically. Choose a nickname you’re comfortable sharing. In versions with **Show my name to people nearby**, sharing is off by default.
+In 0.1.1, **Show my name to people nearby** is off by default. Version 0.1.0 can show your name automatically, so choose a nickname you’re comfortable sharing.
 
 ### Review requests
 

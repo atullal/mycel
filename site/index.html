@@ -190,7 +190,7 @@
       <div class="privacy-col">
         <h3>Visible on the network</h3>
         <p>Devices that forward messages can see identifiers, timing and approximate message sizes. Internet discovery can also reveal your network address.</p>
-        <p>In the downloadable beta, people nearby may see your display name. Choose a nickname you’re comfortable sharing.</p>
+        <p>In 0.1.1, sharing your name with nearby devices is off by default. Version 0.1.0 can share it automatically.</p>
       </div>
     </div>
     <p class="paper-links"><span>Read the white papers</span><a href="papers/security-model/">Security model</a><a href="papers/how-a-message-finds-its-way/">How a message finds its way</a></p>
@@ -218,7 +218,7 @@
   </div>
   <ul class="status-list">
     <li class="warn"><strong>Keep sensitive conversations elsewhere.</strong> Mycel’s encryption and identity checks haven’t had an independent security audit.</li>
-    <li><strong>Choose a nickname.</strong> The beta can broadcast your name to nearby devices, including people outside your contacts.</li>
+    <li><strong>Check your version.</strong> If you use 0.1.0, choose a nickname you’re comfortable sharing with people nearby.</li>
     <li><strong>Open Mycel on both devices.</strong> Background delivery varies by platform. A message may have to wait until the recipient reopens the app.</li>
   </ul>
 </section>
@@ -231,9 +231,9 @@
   <div class="question-list">
     <details class="question"><summary>Is Mycel free?</summary><p>Yes. Mycel is free and open source. You can <a href="{{SOURCE_TREE}}">read the code on GitHub</a> and build the apps yourself.</p></details>
     <details class="question"><summary>How far can a message travel without internet?</summary><p>There’s no fixed distance. On a shared network, your devices need to be able to reach each other. Beyond that, other Mycel devices can bridge the gap one hop at a time. Without a route, delivery may be delayed or fail.</p></details>
-    <details class="question"><summary>Can my device help deliver other people’s messages?</summary><p>Yes. The downloadable beta lets you opt in. Development builds enable this by default unless you’ve already turned it off. You can change it under Settings → Delivery. <a href="app-privacy/">What a forwarding device can see</a></p></details>
-    <details class="question"><summary>Can I link devices that already have chats?</summary><p>Yes. Both devices keep their profiles and earlier private chats. You can share selected groups and their available history. The Mac beta has a known issue completing the link. <a href="support/#link-devices">See the linking steps</a></p></details>
-    <details class="question"><summary>Can I send myself a message?</summary><p>The beta doesn’t include this yet. In development builds, choose <strong>New chat → Message yourself</strong> for a private chat where you can save notes and files. It stays with the profile where you created it.</p></details>
+    <details class="question"><summary>Can my device help deliver other people’s messages?</summary><p>Yes. Open <strong>Settings → Delivery</strong> to change this. In 0.1.1, it starts on unless you’ve already opted out. In 0.1.0, it starts off. <a href="app-privacy/">What a forwarding device can see</a></p></details>
+    <details class="question"><summary>Can I link devices that already have chats?</summary><p>Yes. Both devices keep their profiles and earlier private chats. You can share selected groups and their available history. On Mac, 0.1.0 can hide a code field. <a href="support/#link-devices">See the linking steps</a></p></details>
+    <details class="question"><summary>Can I send myself a message?</summary><p>In 0.1.1, choose <strong>New chat → Message yourself</strong> for a private chat where you can save notes and files. It stays with the profile where you created it.</p></details>
     <details class="question"><summary>What happens if I lose my phone?</summary><p>You can restore your profile and chats from an encrypted backup with its recovery key. Mycel can’t recover your identity without both. <a href="support/">Get help with recovery</a></p></details>
     <details class="question"><summary>Does Mycel use servers?</summary><p>Mycel can use public services to find devices and relay encrypted traffic over the internet. There’s no central inbox. Choose <strong>Local only</strong> to keep connections on nearby networks.</p></details>
   </div>

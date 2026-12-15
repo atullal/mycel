@@ -19,12 +19,12 @@ Set `MYCEL_NATIVE_BETA_TAG` to the exact native prerelease to offer it.
 When pinned, the build stops before replacing the site if the Mac, Linux or
 Android installer or the checksum file is missing or points to a different tag.
 To preview the public downloads locally, use the same release data as the site.
-The example tag below identifies the December 2026 beta.
+Read the pinned tag from the repository to match the deployed release.
 
 ```sh
 mycel_releases="$(mktemp)"
 gh api 'repos/mycel-org/mycel/releases?per_page=30' > "$mycel_releases"
-export SITE_RELEASE_JSON="$mycel_releases" MYCEL_NATIVE_BETA_TAG=native-beta-2026-12-12.2
+export SITE_RELEASE_JSON="$mycel_releases" MYCEL_NATIVE_BETA_TAG="$(gh variable get MYCEL_NATIVE_BETA_TAG --repo mycel-org/mycel)"
 node site/build.mjs && node site/check-release.mjs
 python3 -m http.server --bind 127.0.0.1 --directory site/dist 8000
 ```
