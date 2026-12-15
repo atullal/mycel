@@ -57,19 +57,12 @@ ignore = [
   { id = "RUSTSEC-2026-0370", reason = "zvariant: merged into zbus 6; zbus 5 still required by notify-rust and tauri-plugin-opener (Linux)" },
   { id = "RUSTSEC-2026-0371", reason = "zbus_names: merged into zbus 6; zbus 5 still required by notify-rust and tauri-plugin-opener (Linux)" },
   { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: merged into zbus 6; zbus 5 still required by notify-rust and tauri-plugin-opener (Linux)" },
-  # Compile-time only: proc macros of glib-macros 0.18 (Tauri on Linux) and
-  # of netlink-packet-core (Iroh's network monitor on Linux and Android).
-  # Neither runs in the shipped binaries. No maintained drop-in release yet.
+  # glib-macros 0.18 runs at compile time for Tauri on Linux.
   { id = "RUSTSEC-2024-0370", reason = "proc-macro-error: build-time only, via glib-macros 0.18 (Tauri, Linux)" },
-  { id = "RUSTSEC-2024-0436", reason = "paste: build-time only, via netlink-packet-core (Iroh netwatch, Linux/Android)" },
-  # An "unmaintained" notice, not a vulnerability. Windows only: chrono is
-  # a default feature of wmi 0.18, which netwatch (Iroh's network monitor)
-  # uses there. wmi 0.18.4 is its latest release, and netwatch 0.20 still
-  # asks for wmi with chrono (crates.io, 2026-11-17). No code in this
-  # repository uses chrono (grep, 2026-11-17).
-  # Review by 2027-01-31, or when wmi or netwatch has a release without it.
-  { id = "RUSTSEC-2026-0543", reason = "chrono: a default feature of wmi 0.18, via netwatch (Iroh's network monitor) on Windows; no release of either without it" },
-  # Unsoundness advisories in heapless 0.7.17, pulled in via postcard 1.1.3
+  # On Windows, netwatch depends on chrono directly and through the default
+  # features of wmi. Review both paths by 2027-01-31 or on a netwatch update.
+  { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained on the Windows dependency path through netwatch 0.20.3, both directly and via wmi 0.18.4. Mycel code does not use chrono." },
+  # Unsoundness advisories in heapless 0.7.17, pulled in via postcard 1.2.0
   # (`heapless` / `heapless-cas` / `serde` features, also via iroh-relay 1.3).
   # Neither Mycel nor postcard uses FindMutView, Spsc, IndexMap,
   # SortedLinkedList, Deque, or Treiber stack (postcard uses only Vec/String).
@@ -103,7 +96,6 @@ confidence-threshold = 0.93
 exceptions = [
   # MPL-2.0 is file-level copyleft: MPL files used unmodified can ship inside
   # an MIT/Apache work, and their source stays available on crates.io.
-  { allow = ["MPL-2.0"], crate = "attohttpc" },        # Iroh's portmapper (UPnP)
   { allow = ["MPL-2.0"], crate = "option-ext" },       # dirs-sys, via Tauri
   { allow = ["MPL-2.0"], crate = "cssparser" },        # build time only: tauri-build
   { allow = ["MPL-2.0"], crate = "cssparser-macros" }, # build time only: tauri-build

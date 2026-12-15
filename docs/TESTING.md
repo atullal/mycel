@@ -405,8 +405,8 @@ A change merges to `main` when:
 - `cargo fmt --all --check` passes;
 - `npm run build` passes, if TypeScript changed.
 
-Iroh, noq, swarm-discovery, swift-rs and the notification plugin are vendored
-under `vendor/` with small patches. Read the `MYCEL_PATCH.md` beside each
+Iroh, noq, swarm-discovery and the notification plugin are vendored under
+`vendor/` with small patches. Read the `MYCEL_PATCH.md` beside each
 before touching them; [CONTRIBUTING.md](../CONTRIBUTING.md) has the rules.
 Built apps (`dist-release/`) and contact-trace data (`bench/data/`) are never
 committed.

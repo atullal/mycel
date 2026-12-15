@@ -107,3 +107,14 @@ Packaging: the crate's own `Cargo.lock` from the published package is not
 kept. Iroh has no `[workspace]` table here, so it is a member of Mycel's
 workspace and builds from the workspace's `Cargo.lock`; the stale copy only
 made vulnerability scanners report versions Mycel never builds.
+
+## Network dependencies
+
+The packaged `Cargo.toml` takes `netwatch` and `portmapper` 0.20.3 together.
+This keeps Iroh, its port mapper and Mycel's metered-route snapshot on one
+network stack. The upstream `Cargo.toml.orig` is unchanged. Drop these two
+overrides when the next Iroh snapshot uses matching versions.
+
+The iOS apps link `libresolv.tbd` for netdev's DNS lookup. A Rust static
+archive cannot tell Xcode to link that system library. Verify both the
+native device link and a simulated interface handoff before release.

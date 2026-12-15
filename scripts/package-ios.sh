@@ -36,8 +36,7 @@ esac
 command -v xcodebuild >/dev/null || { echo "Xcode not found: install it from the App Store" >&2; exit 1; }
 command -v cargo >/dev/null || { echo "cargo not found: install Rust from https://rustup.rs" >&2; exit 1; }
 cargo tauri --version >/dev/null 2>&1 || { echo "cargo-tauri not found: cargo install tauri-cli --version '^2' --locked" >&2; exit 1; }
-# swift-rs needs llvm-objcopy to link Tauri's Swift code with Xcode 27+
-# (vendor/swift-rs/MYCEL_PATCH.md).
+# On Xcode 27, swift-rs uses llvm-objcopy to expose Swift symbols to Rust.
 rustup component add llvm-tools >/dev/null 2>&1 || true
 
 cd "$ROOT"

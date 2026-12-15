@@ -42,6 +42,11 @@ confirm that the solid background keeps the entire header legible.
 
 ### Message actions
 
+On macOS, run `python3 apps/apple/Bridge/check-ui-tests.py mac` and repeat
+with `ios` to verify scheme membership and type-check the tests without
+opening the app. To exercise the pointer in a dedicated Mac session, run
+`xcodebuild test -project apps/apple/Mycel.xcodeproj -scheme MycelMac -destination 'platform=macOS' -only-testing:MycelMacTests/MacMessagePointerTests`.
+
 Use an interactive session with disposable profiles. Snapshot mode hides
 hover controls. Run `MacToolbarTests`, `MacMessagePointerTests` and
 `ConversationAppearanceTests` in their Xcode schemes. On an Android emulator,

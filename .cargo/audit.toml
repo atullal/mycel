@@ -12,25 +12,22 @@ ignore = [
   # glib 0.18 via Tauri's GTK 3 webview (Linux): VariantStrIter unused, no
   # fixed version Tauri can use. Review by 2027-01-31.
   "RUSTSEC-2024-0429",
-  # Build-time only proc macros: proc-macro-error (glib-macros 0.18, Tauri on
-  # Linux) and paste (netlink-packet-core, Iroh on Linux and Android).
+  # proc-macro-error runs at compile time via glib-macros 0.18 (Tauri on Linux).
   "RUSTSEC-2024-0370",
-  "RUSTSEC-2024-0436",
   # zvariant, zbus_names, zvariant_derive: merged into zbus 6; zbus 5 still
   # comes with notify-rust and tauri-plugin-opener (Linux). Review by
   # 2027-01-31.
   "RUSTSEC-2026-0370",
   "RUSTSEC-2026-0371",
   "RUSTSEC-2026-0372",
-  # chrono: a default feature of wmi 0.18, which netwatch (Iroh's network
-  # monitor) uses on Windows; no release of either without it. Review by
-  # 2027-01-31.
+  # On Windows, netwatch 0.20.3 depends on chrono directly and through
+  # the default features of wmi 0.18.4. Review by 2027-01-31.
   "RUSTSEC-2026-0543",
   # atomic-polyfill: heapless 0.7 (via postcard) uses it only on AVR or with
   # its `cas` feature, neither of which Mycel builds; cargo-deny, limited to
   # the shipping targets, doesn't see it at all.
   "RUSTSEC-2023-0089",
-  # heapless 0.7.17 (via postcard 1.1.3): none of FindMutView, Spsc, IndexMap,
+  # heapless 0.7.17 (via postcard 1.2.0): none of FindMutView, Spsc, IndexMap,
   # SortedLinkedList, Deque, or Treiber stack are used. Review by 2027-01-31.
   "RUSTSEC-2026-0574",
   "RUSTSEC-2026-0575",

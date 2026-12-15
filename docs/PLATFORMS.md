@@ -472,12 +472,12 @@ xcodebuild test -project MycelUITests.xcodeproj -scheme MycelUITests \
 
 ## Platform notes for contributors
 
-- `libc` is held to a narrow range (`>=0.2.189, <0.2.191`) in
-  `apps/host/src-tauri/Cargo.toml`. The comment beside it gives the reason:
-  a `libc` release that declares Apple's routing-socket items for macOS only
-  breaks Iroh's `netwatch` and `netdev` on iOS.
-- `vendor/swift-rs` fixes linking Tauri's Swift code with Xcode 27
-  (`vendor/swift-rs/MYCEL_PATCH.md`).
+- Both iOS apps link `libresolv.tbd` for netdev's system DNS lookup.
+  Netdev 0.48.1 only uses `libc::in6_ifreq` on macOS. When updating netdev
+  or libc, build and link both the native and Tauri apps for an iOS device.
+- With Xcode 27, Tauri's `swift-rs` dependency uses `llvm-objcopy` to expose
+  Swift symbols to Rust. Run `rustup component add llvm-tools` if you
+  build the host without the iOS packaging script.
 - `vendor/tauri-plugin-notification` fixes iOS notification taps after a
   restart, including a tap that launches the app
   (`vendor/tauri-plugin-notification/MYCEL_PATCH.md`).

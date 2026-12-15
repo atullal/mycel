@@ -115,6 +115,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {persist-credentials: false}
+      - name: Check shared Apple UI test schemes and sources
+        run: python3 apps/apple/Bridge/check-ui-tests.py "${{ matrix.platform }}"
       - name: Prepare release targets and identify the Apple SDK
         id: apple-sdk
         env:

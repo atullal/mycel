@@ -509,7 +509,9 @@ impl DbStore {
                 bail!("can't back up unknown table {}", table.name());
             }
             let file = std::fs::File::options().read(true).write(true).create_new(true).open(destination)?;
-            let copy = Database::builder().create_file(file).context("create backup database")?;
+            let copy = Database::builder()
+                .create_with_backend(redb::backends::FileBackend::new(file))
+                .context("create backup database")?;
             let write = copy.begin_write()?;
             copy_table(&read, &write, OPS)?;
             copy_table(&read, &write, ENVS)?;
