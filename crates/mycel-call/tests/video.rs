@@ -20,6 +20,7 @@ use mycel_net::{ExtraProtocol, NetMode, Node, NodeOptions};
 use mycel_trust::Role;
 use mycel_video::pattern::read_counter;
 use mycel_video::platform::H264Decoder;
+use mycel_video::track::STALE;
 use mycel_video::{CameraState, TestPattern, UiFrame, UiSource, VideoSource};
 use parking_lot::Mutex;
 use tokio::sync::{broadcast, mpsc};
@@ -403,7 +404,9 @@ async fn video_pauses_on_bluetooth() {
     .await;
     assert!(!a.video.sending);
     eventually("bob sees it paused", 10, || bob.call(&id)?.video.remote_paused.then_some(())).await;
-    tokio::time::sleep(Duration::from_secs(1)).await;
+    // Frames Alice queued before the pause can still arrive until she gives
+    // up on them, `STALE` after queueing. Count from when none are left.
+    tokio::time::sleep(STALE + Duration::from_secs(1)).await;
     let n = bob_sees.lock().len();
     let (rate, _) = audio_rate(&bob, &id, 4).await;
     assert_eq!(bob_sees.lock().len(), n, "no video over Bluetooth");
