@@ -733,7 +733,7 @@ struct OriginNote: View {
     let chat: Chat
     var body: some View {
         if chat.isSelfChat {
-            ChatNotice(symbol: "bookmark", text: "Saved in your profile on this device.")
+            ChatNotice(symbol: "bookmark", text: String(localized: "Notes can sync with devices you approve."))
                 .padding(.top, Theme.Space.s)
         } else {
             ChatNotice(symbol: "lock", text: chat.direct

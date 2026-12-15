@@ -309,6 +309,7 @@ struct ConversationDetails: View {
                 .padding(.top, Theme.Space.s)
                 quickActions
                 if chat.linkedCopy == true {
+                    Card(title: "This chat") { colorRow }
                     if chat.canSendText {
                         Text("Your linked device sends the text when it connects. Use the original device for calls and files.")
                             .font(Theme.body).foregroundStyle(Theme.ink2).fixedSize(horizontal: false, vertical: true)
@@ -412,8 +413,12 @@ struct ConversationDetails: View {
                 set: { value in model.update(chat) { $0[keyPath: key] = value } })
     }
 
-    /// "This chat": Pin to top, Mute notifications, Shared media and files, Archive; group
-    /// admins also Rename group chat and Delivery device.
+    private var colorRow: some View {
+        Button { push(.appearance) } label: {
+            LinkRow(icon: "paintpalette", title: "Chat color", value: ChatAppearance.title(prefs.messageColor))
+        }.buttonStyle(.plain).accessibilityIdentifier("chatColor")
+    }
+
     private var thisChatCard: some View {
         let admin = canManage && chat.active
         return Card(title: "This chat") {
@@ -423,9 +428,7 @@ struct ConversationDetails: View {
                     RowToggle(label: "Mute notifications", isOn: preference(\.muted))
                 }
             }
-            Button { push(.appearance) } label: {
-                LinkRow(icon: "paintpalette", title: "Chat color", value: ChatAppearance.title(prefs.messageColor))
-            }.buttonStyle(.plain).accessibilityIdentifier("chatColor")
+            colorRow
             Button { push(.media) } label: {
                 LinkRow(icon: "folder", title: "Shared media and files")
             }.buttonStyle(.plain).accessibilityIdentifier("chatMedia")

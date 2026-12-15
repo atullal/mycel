@@ -4992,6 +4992,7 @@ class Messenger(Gtk.Application):
             quick.append(item)
         body.append(quick)
         if chat.get("linkedCopy"):
+            self.append_chat_appearance(body, chat)
             if writable:
                 note = label(_("Your linked device sends the text when it connects. Use the original device for calls and files."), "t-body")
                 note.set_wrap(True)
@@ -5064,16 +5065,7 @@ class Messenger(Gtk.Application):
             self.toast("Chat archived" if prefs["archived"] else "Chat moved back to Chats")
             self.select(None)
 
-        color = self.chat_color(chat)
-        swatch = Gtk.Box(css_classes=["swatch"], valign=Gtk.Align.CENTER)
-        if color:
-            swatch.add_css_class("chat-" + color)
-        appearance = section(_("Appearance"))
-        appearance.group.append(list_row(
-            _("Chat color"), lead=swatch, subtitle=CHAT_COLOR_NAMES[color],
-            chevron=True, action=lambda: self.choose_chat_color(chat),
-        ))
-        body.append(appearance)
+        self.append_chat_appearance(body, chat)
 
         this = section("This chat")
         this.group.append(list_row("Pin to top", "pin", toggle=(bool(prefs.get("pinned")), lambda v: toggle("pinned", v))))
@@ -5195,6 +5187,18 @@ class Messenger(Gtk.Application):
                 self.settings.execute("DELETE FROM app WHERE key=?", (key,))
         else:
             raise ValueError("Unknown chat color")
+
+    def append_chat_appearance(self, body, chat):
+        color = self.chat_color(chat)
+        swatch = Gtk.Box(css_classes=["swatch"], valign=Gtk.Align.CENTER)
+        if color:
+            swatch.add_css_class("chat-" + color)
+        appearance = section(_("Appearance"))
+        appearance.group.append(list_row(
+            _("Chat color"), lead=swatch, subtitle=CHAT_COLOR_NAMES[color],
+            chevron=True, action=lambda: self.choose_chat_color(chat),
+        ))
+        body.append(appearance)
 
     def choose_chat_color(self, chat):
         sheet = Sheet(self.window, _("Appearance"), cancel=_("Close"))

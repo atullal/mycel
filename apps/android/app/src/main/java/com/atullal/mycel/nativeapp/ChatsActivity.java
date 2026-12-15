@@ -3189,12 +3189,6 @@ public final class ChatsActivity extends Activity {
     /** Chat info (SCREENS.md 5): the person or group, calls, people, this chat, security, then the risky action. */
     private void details() {
         if (chat == null) return;
-        if (chat.optBoolean("linkedCopy")) {
-            String id = chat.optString("id");
-            confirm(chat.optString("title"), getString(canSendText(chat) ? R.string.linked_detail : R.string.linked_read),
-                    "Search this chat", () -> askText("Search this chat", "", "Search", q -> search(id, q)));
-            return;
-        }
         page = "details";
         JSONObject item = chat;
         String id = item.optString("id");
@@ -3249,6 +3243,15 @@ public final class ChatsActivity extends Activity {
                     select(id);
                 }).show()), -1, -2);
         MycelUi.sectionGap(this, body);
+
+        // Appearance and search are local. Copied chats have no authority
+        // to change membership or act on the other device's contacts.
+        if (item.optBoolean("linkedCopy")) {
+            body.addView(tone(getString(canSendText(item) ? R.string.linked_detail : R.string.linked_read),
+                    MycelUi.Type.META, muted));
+            updateBack();
+            return;
+        }
 
         // 3. People, for a group chat.
         if (!direct) {
