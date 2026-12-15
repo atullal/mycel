@@ -165,4 +165,40 @@
     <string name="network_note_basic">Restart Mycel to apply a change of network. Nearby Bluetooth pauses when you leave Mycel.</string>
     <string name="link_upgrade">Share chat history</string>
     <string name="link_upgrade_notice">Both devices keep their current groups. Approve the change on both devices to share past and future chat text and notes, and to send messages as you.</string>
+
+    <!-- Sharing future messages in a separate private chat. -->
+    <string name="direct_share">Share with my other devices</string>
+    <string name="direct_preview">Private chat sharing</string>
+    <string name="direct_details">Sharing details</string>
+    <string name="direct_review">Review devices</string>
+    <string name="direct_title">Devices</string>
+    <string name="direct_choose">Choose linked devices</string>
+    <string name="direct_send_request">Send request in this chat</string>
+    <string name="direct_send_response">Send response in this chat</string>
+    <string name="direct_send_approval">Send approval in this chat</string>
+    <string name="direct_send_title">Send code?</string>
+    <string name="direct_send_detail">The other person can review the signed code in this private chat.</string>
+    <string name="direct_send">Send</string>
+    <string name="direct_sent">Sent to the original chat</string>
+    <string name="direct_invalid">This sharing code can’t be reviewed. Ask for a new one.</string>
+    <string name="direct_code">Sharing code</string>
+    <string name="direct_enter">Enter a sharing code</string>
+    <string name="direct_open">Open shared chat</string>
+    <string name="direct_retry">Retry adding devices</string>
+    <string name="direct_cancel">Cancel request</string>
+    <string name="direct_cancel_title">Cancel request?</string>
+    <string name="direct_cancel_detail">This clears the pending request on this device. The other person may still have a copy.</string>
+    <string name="direct_notice">You both approve which devices can read and send future messages in a new chat. Each device sends as itself. The original chat and its history stay separate.</string>
+    <string name="direct_theirs">Devices chosen by %1$s</string>
+    <string name="direct_ours">Devices you chose</string>
+    <string name="direct_contact">your contact</string>
+    <string name="direct_unnamed">Unnamed device</string>
+    <string name="direct_create">Create shared chat</string>
+    <string name="direct_join">Join shared chat</string>
+    <string name="direct_link_first">The other person chose no devices. Link a device in Settings before approving this request.</string>
+    <string name="direct_empty_offer">You have no linked devices. The other person can choose theirs.</string>
+    <string name="direct_empty_reply">You have no linked devices to add. You can approve the devices above.</string>
+    <string name="direct_required">Choose one to six devices.</string>
+    <string name="direct_optional">Choose up to six devices. You can continue without adding any.</string>
+    <string name="input_required">Enter some text</string>
 </resources>

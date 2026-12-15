@@ -167,4 +167,40 @@
     <string name="network_note_basic">Reinicia Mycel para aplicar un cambio de red. Bluetooth se pausa cuando sales de Mycel.</string>
     <string name="link_upgrade">Compartir historial de chats</string>
     <string name="link_upgrade_notice">Ambos dispositivos conservan sus grupos actuales. Aprueba el cambio en ambos para compartir el texto de los chats pasados y futuros, las notas y el permiso para enviar mensajes en tu nombre.</string>
+
+    <!-- Sharing future messages in a separate private chat. -->
+    <string name="direct_share">Compartir en mis dispositivos</string>
+    <string name="direct_preview">Compartir el chat privado</string>
+    <string name="direct_details">Ver detalles</string>
+    <string name="direct_review">Revisar dispositivos</string>
+    <string name="direct_title">Dispositivos</string>
+    <string name="direct_choose">Elegir dispositivos vinculados</string>
+    <string name="direct_send_request">Enviar solicitud en este chat</string>
+    <string name="direct_send_response">Enviar respuesta en este chat</string>
+    <string name="direct_send_approval">Enviar aprobación en este chat</string>
+    <string name="direct_send_title">¿Enviar código?</string>
+    <string name="direct_send_detail">La otra persona podrá revisar el código firmado en este chat privado.</string>
+    <string name="direct_send">Enviar</string>
+    <string name="direct_sent">Enviado al chat original</string>
+    <string name="direct_invalid">No se puede revisar este código. Pide uno nuevo.</string>
+    <string name="direct_code">Código</string>
+    <string name="direct_enter">Introducir un código para compartir</string>
+    <string name="direct_open">Abrir chat compartido</string>
+    <string name="direct_retry">Volver a añadir los dispositivos</string>
+    <string name="direct_cancel">Cancelar solicitud</string>
+    <string name="direct_cancel_title">¿Cancelar solicitud?</string>
+    <string name="direct_cancel_detail">Se borrará la solicitud pendiente en este dispositivo. La otra persona podría conservar una copia.</string>
+    <string name="direct_notice">Ambas personas deben aprobar qué dispositivos podrán leer y enviar mensajes nuevos en otro chat. Cada dispositivo envía con su propia identidad. El chat original y su historial siguen aparte.</string>
+    <string name="direct_theirs">Dispositivos que ha elegido %1$s</string>
+    <string name="direct_ours">Dispositivos que has elegido</string>
+    <string name="direct_contact">tu contacto</string>
+    <string name="direct_unnamed">Dispositivo sin nombre</string>
+    <string name="direct_create">Crear chat compartido</string>
+    <string name="direct_join">Unirme al chat compartido</string>
+    <string name="direct_link_first">La otra persona no ha elegido ningún dispositivo. Vincula uno en Ajustes antes de aprobar esta solicitud.</string>
+    <string name="direct_empty_offer">No tienes dispositivos vinculados. La otra persona puede elegir los suyos.</string>
+    <string name="direct_empty_reply">No tienes dispositivos vinculados que añadir. Puedes aprobar los dispositivos de arriba.</string>
+    <string name="direct_required">Elige entre uno y seis dispositivos.</string>
+    <string name="direct_optional">Elige hasta seis dispositivos. Puedes continuar sin añadir ninguno.</string>
+    <string name="input_required">Escribe algo</string>
 </resources>

@@ -253,7 +253,7 @@ struct MessageRow: View {
     @ViewBuilder private var content: some View {
         if !abilities.copyOnly && chat.direct && !chat.isSelfChat && !message.deleted && message.isSharingCode {
             Button { handlers.openSharing(message) } label: {
-                Label(mine ? "Shared chat offer sent" : "Review the shared chat offer",
+                Label(mine ? String(localized: "Sharing details") : String(localized: "Review devices"),
                       systemImage: "laptopcomputer.and.iphone")
                     .font(Theme.name).foregroundStyle(Theme.accent)
                     .padding(.horizontal, Self.padX).padding(.vertical, Self.padY)

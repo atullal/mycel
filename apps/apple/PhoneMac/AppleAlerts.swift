@@ -355,7 +355,7 @@ struct AlertComposer {
     /// The message line under Name and message: the text, or what was sent.
     static func preview(_ message: AlertConversation.Message) -> String {
         if message.deleted { return "Message deleted" }
-        if message.body.hasPrefix("MD1-") && !message.body.contains(" ") { return "Private chat sharing" }
+        if message.body.hasPrefix("MD1-") && !message.body.contains(" ") { return String(localized: "Private chat sharing") }
         let text = (message.displayBody ?? message.body).trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.isEmpty { return text }
         guard let file = message.attachments.first else { return "New message" }

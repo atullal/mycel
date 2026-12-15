@@ -398,6 +398,20 @@ def check_device_consent(app):
             client.node.call.assert_called_with("direct_share_confirm", id="chat", code="offer",
                                                 devices=[companions[5]["id"]])
 
+            # An already signed step shows the original IDs, even when the first
+            # eight characters match. Simply viewing it never sends anything.
+            same = [dict(name="Laptop\n\u202eTablet", id="a" * 63 + digit) for digit in "12"]
+            for step in ("offer", "response"):
+                client.node.call.reset_mock()
+                shell.direct_result(client, "chat", dict(code="test", step=step, devices=same))
+                summary = sheet.body.get_first_child()
+                assert "insert-hyphens false" in summary.get_attributes().to_string()
+                text = summary.get_text()
+                assert "\u202e" not in text and "Laptop Tablet" in text
+                assert all(d["id"] in text for d in same)
+                sheet.cancelled()
+                client.node.call.assert_not_called()
+
             # Later approvals show both signed lists and never submit a replacement selection.
             preview.update(devices=[dict(name="Tablet", id="a" * 64)], ownDevices=[companions[5]])
             for step in ("authorize", "finish"):

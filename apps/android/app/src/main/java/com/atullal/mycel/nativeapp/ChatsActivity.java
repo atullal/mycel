@@ -804,9 +804,9 @@ public final class ChatsActivity extends Activity {
     }
 
     /** One-line preview of a message. */
-    private static String previewText(JSONObject m) {
+    private String previewText(JSONObject m) {
         if (m.optBoolean("deleted")) return "Message deleted";
-        String body = displayBody(m).replaceAll("\\s+", " ").trim();
+        String body = displayBody(this, m).replaceAll("\\s+", " ").trim();
         if (!body.isEmpty()) return body;
         JSONArray files = m.optJSONArray("attachments");
         if (files == null || files.length() == 0) return "";
@@ -2153,7 +2153,7 @@ public final class ChatsActivity extends Activity {
                     else if (VoiceNotes.isVoice(f)) voices.add(f);
                     else files.add(f);
                 }
-                String body = displayBody(item);
+                String body = displayBody(this, item);
                 boolean hasBubble = !body.isEmpty() || !item.isNull("replyTo") || !voices.isEmpty() || !files.isEmpty() || !pending.isEmpty();
                 for (int p = 0; p < photos.size(); p++) {
                     boolean lastPiece = p == photos.size() - 1 && !hasBubble;
@@ -2214,12 +2214,12 @@ public final class ChatsActivity extends Activity {
                 if (chat.optBoolean("direct") && !chat.optBoolean("selfChat") && canReply(chat) && isShareCode(item)) {
                     String c = selected, code = item.optString("body");
                     android.widget.Button sharing =
-                            MycelUi.button(this, mine ? "Sharing details" : "Review devices", MycelUi.SECONDARY, () -> {
+                            MycelUi.button(this, getString(mine ? R.string.direct_details : R.string.direct_review), MycelUi.SECONDARY, () -> {
                                 DirectSharing share = new DirectSharing(this, c);
                                 if (mine) share.open();
                                 else share.preview(code);
                             });
-                    LinearLayout.LayoutParams sAt = new LinearLayout.LayoutParams(-2, dp(44));
+                    LinearLayout.LayoutParams sAt = new LinearLayout.LayoutParams(-2, -2);
                     sAt.topMargin = dp(4);
                     row.addView(sharing, sAt);
                 }
@@ -3312,7 +3312,7 @@ public final class ChatsActivity extends Activity {
                                 ((TextView) safety.getChildAt(i)).setText("Checked");
                     }
                 }, "id", other.optString("id"));
-            rows.add(MycelUi.listRow(this, R.drawable.ic_link, "Share with my other devices", null, null,
+            rows.add(MycelUi.listRow(this, R.drawable.ic_link, getString(R.string.direct_share), null, null,
                     () -> new DirectSharing(this, id).open()));
             MycelUi.divide(this, trust, rows);
             MycelUi.sectionGap(this, body);
@@ -3710,7 +3710,7 @@ public final class ChatsActivity extends Activity {
     }
 
     void menu(String title, Map<String, Runnable> options) {
-        MycelSheet sheet = new MycelSheet(this, title, "Cancel", null, null);
+        MycelSheet sheet = new MycelSheet(this, title, getString(R.string.share_cancel), null, null);
         for (Map.Entry<String, Runnable> e : options.entrySet()) {
             String label = e.getKey();
             boolean danger = label.startsWith("Delete") || label.startsWith("Block") || label.startsWith("Leave") || label.startsWith("Remove");
@@ -3721,7 +3721,7 @@ public final class ChatsActivity extends Activity {
 
     /** A confirming sheet repeats the action as its one button. */
     void confirm(String title, String detail, String action, Runnable run) {
-        MycelSheet sheet = new MycelSheet(this, title, "Cancel", null, null);
+        MycelSheet sheet = new MycelSheet(this, title, getString(R.string.share_cancel), null, null);
         if (detail != null && !detail.isEmpty()) sheet.note(detail);
         boolean danger = action.matches("(?i)(delete|block|leave|remove|disable|unlink|decline|restore).*");
         sheet.button(action, danger ? MycelUi.DESTRUCTIVE : MycelUi.PRIMARY, run);
@@ -3755,10 +3755,10 @@ public final class ChatsActivity extends Activity {
         text.setText(initial);
         text.setSelection(text.length());
         MycelSheet[] sheet = new MycelSheet[1];
-        sheet[0] = new MycelSheet(this, title, "Cancel", action, () -> {
+        sheet[0] = new MycelSheet(this, title, getString(R.string.share_cancel), action, () -> {
             String value = text.getText().toString().trim();
             if (value.isEmpty()) {
-                text.setError("Enter some text");
+                text.setError(getString(R.string.input_required));
                 return;
             }
             sheet[0].dismiss();
@@ -5408,15 +5408,15 @@ public final class ChatsActivity extends Activity {
                 && m.optString("body").matches("MD1-[A-Z2-7]+");
     }
 
-    private static String displayBody(JSONObject m) {
+    static String displayBody(android.content.Context context, JSONObject m) {
         if (m.optBoolean("linkedCopy")) return m.optString("body");
-        if (isShareCode(m)) return "Sharing code for this chat";
+        if (isShareCode(m)) return context.getString(R.string.direct_preview);
         return m.isNull("displayBody") ? m.optString("body") : m.optString("displayBody");
     }
 
-    private static String messageText(JSONObject m) {
+    private String messageText(JSONObject m) {
         if (m.optBoolean("deleted")) return "Message deleted";
-        StringBuilder text = new StringBuilder(displayBody(m));
+        StringBuilder text = new StringBuilder(displayBody(this, m));
         JSONArray files = m.optJSONArray("attachments");
         for (int i = 0; files != null && i < files.length(); i++) {
             if (text.length() > 0) text.append('\n');

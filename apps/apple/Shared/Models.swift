@@ -91,7 +91,7 @@ struct ChatMessage: Decodable, Identifiable {
     var text: String {
         if deleted { return "Message deleted" }
         if linkedCopy == true { return body }
-        if isSharingCode { return "Private chat sharing" }
+        if isSharingCode { return String(localized: "Private chat sharing") }
         return ([displayBody ?? body] + attachments.map(\.name)).filter { !$0.isEmpty }.joined(separator: "\n")
     }
     var deliveryLabel: String {

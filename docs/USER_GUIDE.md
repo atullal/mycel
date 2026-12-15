@@ -234,11 +234,16 @@ The old conversation stays separate. The ordinary group controls cannot
 add members to this chat. A device you authorize to read your history
 can still read your copy of the conversation.
 
-On Linux builds with **Your linked devices**, review the other person's
-list and select up to six of your linked devices. None start selected.
-If the other person chose no devices, choose at least one of yours to
-continue. Check both lists before approving. If two devices have the same
-name, compare the first eight characters of their IDs in **Linked devices**.
+On builds with the device picker, each person can choose up to six of
+their linked devices. None start selected. You can send a request without
+choosing any if the other person will add a device. At least one of you
+must add a device for the new chat.
+
+Check both lists before approving. If two names match, compare the full
+device IDs, including the last digits. If your app only shows part of an
+ID and you can't tell the devices apart, wait for an update. Sending the
+same response again keeps the original choices. To change them, cancel
+the pending request and start again.
 
 **To add history sharing to an existing link**, choose **Share chat
 history** beside the correct device, then **Create code**. Follow steps

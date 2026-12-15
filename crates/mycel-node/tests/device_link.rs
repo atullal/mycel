@@ -89,6 +89,84 @@ fn pair(owner: &Runtime, companion: &Runtime) {
     command(companion, "link_confirm", json!({"code":receipt}));
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn empty_offer_needs_local_companions_and_keeps_the_recipients_signed_selection() {
+    let home = tempfile::tempdir().unwrap();
+    let open = |name: &str| Runtime::open(home.path().join(name), NetworkMode::Local, Some("Laptop".into()));
+    let (sender, recipient) = (open("sender").await.unwrap(), open("recipient").await.unwrap());
+    connect_devices(&sender, &recipient);
+    sender.add_contact(recipient.profile().contact_code_full).unwrap();
+    recipient.add_contact(sender.profile().contact_code_full).unwrap();
+    let source = sender.create_conversation(None, vec![recipient.profile().id]).unwrap().id;
+    sender.send_message(source.clone(), "Private".into(), None, vec![]).await.unwrap();
+    eventually(|| recipient.conversation(source.clone()).is_ok_and(|c| c.active && c.direct && !c.request)).await;
+
+    // Being linked as a companion does not let us grant access to our owner.
+    let owner = open("owner").await.unwrap();
+    pair(&owner, &recipient);
+    let owner_id = owner.profile().id;
+    assert!(recipient.device_link_command("direct_share_offer", json!({"id":source,"devices":[owner_id]})).is_err());
+    owner.shutdown().await.unwrap();
+
+    let mut ids = vec![];
+    for index in 0..7 {
+        let companion = open(&format!("companion-{index}")).await.unwrap();
+        pair(&recipient, &companion);
+        ids.push(companion.profile().id);
+        companion.shutdown().await.unwrap();
+    }
+    let offer = code(&command(&sender, "direct_share_offer", json!({"id":source,"devices":[]})));
+    let preview = command(&recipient, "direct_share_preview", json!({"id":source,"code":offer}));
+    assert_eq!(preview["step"], "accept");
+    assert_eq!(preview["devices"], json!([]));
+    assert!(preview.get("ownDevices").is_none());
+    let accept = |selection: &[String]| {
+        recipient.device_link_command("direct_share_confirm", json!({"id":source,"code":offer,"devices":selection}))
+    };
+    assert!(accept(&[]).is_err());
+    assert!(accept(&ids).is_err());
+    assert!(accept(&[owner_id]).is_err());
+    assert!(accept(&[ids[0].clone(), ids[0].clone()]).is_err());
+    assert_eq!(command(&recipient, "direct_share_state", json!({"id":source}))["step"], "none");
+
+    // Identical names must not merge distinct approvals. Replaying an offer
+    // cannot replace those approvals with a seventh device.
+    let response = code(&accept(&ids[..6]).unwrap());
+    assert!(recipient.device_link_command("direct_share_preview", json!({"id":source,"code":offer})).is_err());
+    assert!(accept(&ids[1..]).is_err());
+    assert_eq!(code(&accept(&ids[..6]).unwrap()), response);
+    let mut reordered = ids[..6].to_vec();
+    reordered.reverse();
+    assert_eq!(code(&accept(&reordered).unwrap()), response);
+    let approved: Vec<_> = ids[..6].iter().map(|id| json!({"name":"Laptop","id":id})).collect();
+    let authorize = command(&sender, "direct_share_preview", json!({"id":source,"code":response}));
+    assert_eq!(authorize["step"], "authorize");
+    assert_eq!(authorize["devices"], json!(approved));
+    assert_eq!(authorize["ownDevices"], json!([]));
+    let grant = command(&sender, "direct_share_confirm", json!({"id":source,"code":response}));
+    let receipt = code(&grant);
+    let finish = command(&recipient, "direct_share_preview", json!({"id":source,"code":receipt}));
+    assert_eq!(finish["step"], "finish");
+    assert_eq!(finish["devices"], json!([]));
+    assert_eq!(finish["ownDevices"], json!(approved));
+
+    // A link revoked after approval must not be added when the receipt arrives.
+    command(&recipient, "link_revoke", json!({"id":ids[0]}));
+    assert!(accept(&ids[..6]).is_err());
+    let room = grant["conversation"].as_str().unwrap().to_owned();
+    eventually(|| {
+        recipient.conversation(room.clone()).is_ok_and(|c| c.my_role == Some(mycel_node::api::MemberRole::Admin))
+    })
+    .await;
+    command(&recipient, "direct_share_confirm", json!({"id":source,"code":receipt,"devices":[ids[6]]}));
+    let members = recipient.conversation(room).unwrap().members;
+    for (index, id) in ids.iter().enumerate() {
+        assert_eq!(members.iter().any(|member| member.id == *id), (1..6).contains(&index));
+    }
+    sender.shutdown().await.unwrap();
+    recipient.shutdown().await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn both_people_consent_to_separate_forward_only_private_continuation_and_revoke_devices() {
     let home = tempfile::tempdir().unwrap();
@@ -128,7 +206,9 @@ async fn both_people_consent_to_separate_forward_only_private_continuation_and_r
     assert_eq!(proposal["devices"][0]["id"], cid);
     assert!(c.device_link_command("direct_share_confirm", json!({"id":source,"code":offer})).is_err());
     let reply = code(&command(b, "direct_share_confirm", json!({"id":source,"code":offer,"devices":[did]})));
-    assert_eq!(command(a, "direct_share_preview", json!({"id":source,"code":reply}))["devices"][0]["id"], did);
+    let authorize = command(a, "direct_share_preview", json!({"id":source,"code":reply}));
+    assert_eq!(authorize["devices"][0]["id"], did);
+    assert_eq!(authorize["ownDevices"], proposal["devices"]);
     assert_eq!(a.conversations().iter().filter(|c| !c.direct).count(), 0);
     let approved = command(a, "direct_share_confirm", json!({"id":source,"code":reply}));
     let receipt = code(&approved);
@@ -151,6 +231,9 @@ async fn both_people_consent_to_separate_forward_only_private_continuation_and_r
     assert_eq!(command(a, "direct_share_confirm", json!({"id":source,"code":reply}))["conversation"], room);
     eventually(|| b.conversation(room.clone()).is_ok_and(|v| v.my_role == Some(mycel_node::api::MemberRole::Admin)))
         .await;
+    let finish = command(b, "direct_share_preview", json!({"id":source,"code":receipt}));
+    assert_eq!(finish["devices"], authorize["ownDevices"]);
+    assert_eq!(finish["ownDevices"], authorize["devices"]);
     let consent = command(b, "direct_share_confirm", json!({"id":source,"code":receipt}));
     assert_eq!(consent["conversation"], room);
     assert!(!b.conversation(room.clone()).unwrap().request);
