@@ -198,8 +198,14 @@ read -r -a packages <<< "$(python3 scripts/ci/retry-failed.py --packages)"
 python3 scripts/ci/run-runtime.py "${packages[@]}"
 ```
 
-Cargo first builds the full selection once with compiler timings enabled.
-The scheduler then runs network integration tests alongside unit and
+Cargo builds the selected tests with compiler timings enabled. To reduce
+linking work, CI compiles four node suites together in `node_contacts_ci`.
+The scheduler checks the module list against the standalone targets and
+still builds the examples as binaries before running tests. Each suite
+remains individually selectable, e.g. `cargo test -p mycel-node --test contact_codes`.
+A default local run skips the combined target to avoid running those tests twice.
+
+The scheduler runs network integration tests alongside unit and
 correctness tests. Audio and video integration tests run separately, followed
 by doctests. If the workspace adds an unfamiliar test target, the scheduler
 falls back to Cargo's default selection. Each invocation keeps its own log.

@@ -64,3 +64,10 @@ tokio = { version = "1.53.2", features = ["full"] }
 
 [lints]
 workspace = true
+
+# CI can link these suites together. Local Cargo commands still select
+# their original binaries and the normal test run executes each case once.
+[[test]]
+name = "node_contacts_ci"
+path = "tests/node_contacts_ci.rs"
+test = false
