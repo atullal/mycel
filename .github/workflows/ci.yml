@@ -149,10 +149,10 @@ jobs:
     runs-on: ${{ matrix.os == 'macos-latest' && fromJSON(needs.runners.outputs.macos) || matrix.os }}
     timeout-minutes: 75
     env:
-      # Preserve file and line locations in backtraces without linking full
-      # type information into each optimized test executable.
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
-      CARGO_PROFILE_DEV_OPT_LEVEL: "2"
+      # Spend less time optimizing each Windows test executable. The
+      # per-package crypto, codec and media overrides in Cargo.toml still
+      # apply. Setting this before cache restore separates the profiles.
+      CARGO_PROFILE_DEV_OPT_LEVEL: ${{ matrix.os == 'windows-latest' && '1' || '2' }}
     permissions:
       contents: read
     steps:

@@ -173,13 +173,14 @@ simulator and the benchmarks are Unix development tools.
 
 #### Tests
 
-Runs the runtime crates' tests on Linux, macOS and Windows. The build is
-optimised (`CARGO_PROFILE_DEV_OPT_LEVEL=2`) because some tests time real work,
-such as sync ingest and multipath throughput, and a debug build on a small
-runner misses their bars.
+Runs the runtime crates' tests on Linux, macOS and Windows. Windows uses
+optimization level 1 to reduce compiler work across integration executables.
+Linux and macOS use level 2. The higher per-package levels in Cargo.toml
+remain in force on every platform. The same tests measure sync ingest and
+multipath throughput with the original thresholds.
 
-```sh
-export CARGO_PROFILE_DEV_OPT_LEVEL=2 CARGO_PROFILE_DEV_DEBUG=line-tables-only
+```bash
+export CARGO_PROFILE_DEV_OPT_LEVEL=2  # Use 1 on Windows.
 set -o pipefail
 read -r -a packages <<< "$(python3 scripts/ci/retry-failed.py --packages)"
 cargo test --locked --no-fail-fast --timings "${packages[@]}" 2>&1 | tee test.log ||
