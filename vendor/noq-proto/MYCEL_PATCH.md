@@ -164,10 +164,24 @@ samples in multipath.
 
 The two independent test lockfiles update Tokio, serde_json, rustix and url
 to patched versions and replace yanked pin-project-lite and async-executor
-versions. Run the library tests above with `--locked`. The daily audit also
-checks both default test graphs with `scripts/ci/noq-deny.toml`.
+versions. Run the library tests above with `--locked`. CI and the daily audit
+check both default test graphs with `scripts/ci/noq-deny.toml`. Run
+`bash scripts/ci/audit-standalone.sh` from the repository root to reproduce
+those checks and the fuzz dependency check.
 
-The optional qlog feature still pulls unmaintained humantime via n0-qlog
-0.2.0 (RUSTSEC-2026-0542). Neither the default tests nor the Mycel workspace
-enable that feature. Check upstream before enabling it or refreshing these
-vendor snapshots. The root application lockfile has no humantime dependency.
+The optional qlog feature pulls unmaintained humantime through n0-qlog
+0.2.0 ([RUSTSEC-2026-0542](https://rustsec.org/advisories/RUSTSEC-2026-0542.html)).
+Cargo records this dependency in both standalone lockfiles even though
+the default tests leave qlog off. The Mycel application lockfile contains
+neither crate.
+
+Before enabling qlog, check [upstream's proposed replacement](https://github.com/n0-computer/n0-qlog/pull/19).
+Once a compatible release removes humantime, update n0-qlog in both
+standalone lockfiles and rerun the following checks on the optional graphs.
+
+```sh
+for crate in noq noq-proto; do
+    cargo deny --locked --config scripts/ci/noq-deny.toml \
+        --manifest-path "vendor/$crate/Cargo.toml" --features qlog check advisories
+done
+```

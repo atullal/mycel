@@ -333,6 +333,8 @@ jobs:
         run: |
           cargo deny --locked --manifest-path rules/Cargo.toml --target wasm32-unknown-unknown check \
             -A license-exception-not-encountered -A license-not-encountered -A advisory-not-detected
+      - name: Standalone QUIC and fuzz dependencies
+        run: bash scripts/ci/audit-standalone.sh
 
   web:
     name: Web (types, tests, build)
