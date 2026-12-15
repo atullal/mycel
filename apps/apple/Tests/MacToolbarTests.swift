@@ -11,7 +11,8 @@ final class MacToolbarTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-ApplePersistenceIgnoreState", "YES", "-AppleLanguages", "(en)"]
         app.launchEnvironment["MYCEL_TEST_PROFILE"] = UUID().uuidString
-        app.launchEnvironment["MYCEL_NET"] = "local"
+        app.launchEnvironment["MYCEL_NET"] = "lan"
+        app.launchEnvironment["MYCEL_IP"] = "0"
         app.launchEnvironment["MYCEL_LINKS"] = "none"
         app.launchEnvironment["MYCEL_DEBUG_NAMED"] = "1"
         app.launchEnvironment["MYCEL_DEBUG_ADD"] = try String(contentsOf: fixture, encoding: .utf8)
@@ -67,10 +68,10 @@ final class MacToolbarTests: XCTestCase {
         }
         XCTAssertGreaterThanOrEqual(back.frame.minY, window.frame.minY + 52)
         clickCenter(back)
-        record("After back")
         XCTAssertTrue(color.waitForExistence(timeout: 4), "Back must return to Chat info")
-        XCTAssertFalse(choice.exists)
+        XCTAssertTrue(choice.waitForNonExistence(timeout: 4))
         XCTAssertTrue(title.exists)
+        record("After back")
         app.typeKey("i", modifierFlags: [.option, .command])
         XCTAssertTrue(title.waitForNonExistence(timeout: 5))
         app.typeKey("s", modifierFlags: [.control, .command])

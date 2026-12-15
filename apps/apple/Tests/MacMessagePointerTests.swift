@@ -8,7 +8,8 @@ final class MacMessagePointerTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-ApplePersistenceIgnoreState", "YES", "-AppleLanguages", "(en)"]
         app.launchEnvironment["MYCEL_TEST_PROFILE"] = UUID().uuidString
-        app.launchEnvironment["MYCEL_NET"] = "local"
+        app.launchEnvironment["MYCEL_NET"] = "lan"
+        app.launchEnvironment["MYCEL_IP"] = "0"
         app.launchEnvironment["MYCEL_LINKS"] = "none"
         app.launchEnvironment["MYCEL_DEBUG_NAMED"] = "1"
         app.launchEnvironment["MYCEL_DEBUG_GROUP"] = "Books|none"

@@ -60,7 +60,14 @@ actor Engine {
     /// Older profiles may have no saved network mode at all.
     nonisolated let needsInitialChoice: Bool = {
         #if DEBUG
-        if ProcessInfo.processInfo.environment["MYCEL_NET"] == "local" { return false }
+        let env = ProcessInfo.processInfo.environment
+        if env["MYCEL_NET"] == "local" { return false }
+        // UI fixtures need the mesh transport to open without any IP sockets.
+        // Leave first-run and network-choice tests on the normal path.
+        if let id = env["MYCEL_TEST_PROFILE"], UUID(uuidString: id) != nil,
+           env["MYCEL_NET"] == "lan", env["MYCEL_IP"] == "0", env["MYCEL_LINKS"] == "none" {
+            return false
+        }
         #endif
         guard let directory = try? Engine.profileDirectory() else { return true }
         return !["network-mode", "mycel.redb", "active-recovered-profile"].contains {

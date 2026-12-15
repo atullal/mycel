@@ -45,8 +45,8 @@ confirm that the solid background keeps the entire header legible.
 The [Mac interactions workflow](../../.github/workflows/mac-ui.yml) runs
 the toolbar and message pointer tests on a hosted Mac for changes to the
 Apple views, UI tests or Xcode project. Run it manually for changes outside
-those paths. The tests use temporary profiles and local networking with
-radios disabled. The `mac-interactions` artifact holds screenshots for
+those paths. The tests use temporary profiles with IP and radio
+links disabled. The `mac-interactions` artifact holds screenshots for
 three days, including captures from failed tests when available.
 
 On macOS, run `python3 apps/apple/Bridge/check-ui-tests.py mac` and repeat
