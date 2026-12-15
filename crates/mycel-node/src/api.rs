@@ -104,6 +104,10 @@ pub struct Member {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConversationSummary {
+    /// A display copy from an explicitly trusted device. Never a membership
+    /// grant, contact identity or independent receipt.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub linked_copy: bool,
     pub id: ConversationId,
     /// Original spaces represented by this logical conversation. Old IDs
     /// remain valid aliases; message operations retain their source space.
@@ -186,6 +190,10 @@ pub struct MessageDeliveryDetails {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MessageView {
+    /// A display copy from an explicitly trusted device. Never a membership
+    /// grant, contact identity or independent receipt.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub linked_copy: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_body: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

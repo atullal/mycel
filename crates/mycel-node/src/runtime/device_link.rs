@@ -14,10 +14,17 @@ use super::contacts::{encode_contact_code_with_hints, parse_contact_code};
 use super::{Runtime, hex_id, now_ms, parse_space};
 
 mod direct;
+pub(super) mod history;
+pub(super) mod outbox;
+pub(super) mod replication;
 pub(super) use direct::PeopleCache;
 
 const SLOT: &str = "native-device-links-v1";
 const OFFER: &str = "mycel/v1/device-link/offer";
+// The serialized registry remains readable across upgrades. The signature
+// domain, not a mutable preference or a label in the UI, grants history access.
+// An old client cannot validate an invitation with the new scope.
+const HISTORY_OFFER: &str = "mycel/v2/device-link/offer-with-conversation-history";
 const RESPONSE: &str = "mycel/v1/device-link/response";
 const RECEIPT: &str = "mycel/v1/device-link/receipt";
 const TEN_MINUTES: u64 = 600_000;
@@ -60,9 +67,15 @@ struct Invitation {
 }
 
 impl Signed<Invitation> {
+    fn full_history(&self) -> bool {
+        self.verify(HISTORY_OFFER, self.body.owner).is_ok()
+    }
+
     fn validate(&self) -> Result<()> {
         let b = &self.body;
-        self.verify(OFFER, b.owner)?;
+        if !self.full_history() {
+            self.verify(OFFER, b.owner)?;
+        }
         let now = now_ms();
         ensure!(
             b.expires > now && b.expires <= now + TEN_MINUTES + 60_000,
@@ -207,6 +220,41 @@ impl Runtime {
         self.store.kv_batch_durable(vec![(SLOT.into(), Some(postcard::to_allocvec(state)?))])
     }
 
+    /// Caller holds device_link_lock. Require the complete signed chain,
+    /// including this installation's own key. Invitation expiry constrains
+    /// pairing only. Every later transfer checks revocation and blocks.
+    pub(super) fn history_links(&self) -> Result<Vec<(SignPk, Hash32)>> {
+        if self.keeper {
+            return Ok(Vec::new());
+        }
+        let state: Registry = self.store.kv_decode(SLOT)?.unwrap_or_default();
+        let me = self.keys.sign_pk();
+        let mut result = Vec::new();
+        for link in state.devices.values() {
+            let pair = &link.pair;
+            let receipt = &link.approval;
+            if link.state != LinkState::Linked
+                || self.blocked.lock().contains(&link.peer())
+                || !pair.invitation.full_history()
+            {
+                continue;
+            }
+            let owner = pair.invitation.body.owner;
+            let companion = pair.response.body.card.keys.sign_pk;
+            if (if link.owner { owner } else { companion }) != me
+                || receipt.body.owner != owner
+                || receipt.body.companion != companion
+                || pair.response.validate(&pair.invitation).is_err()
+                || receipt.verify(RECEIPT, owner).is_err()
+                || receipt.body.response != pair.response.digest(RESPONSE)?
+            {
+                continue;
+            }
+            result.push((link.peer(), receipt.digest(RECEIPT)?));
+        }
+        Ok(result)
+    }
+
     pub fn device_link_command(&self, command: &str, args: Value) -> Result<Value> {
         ensure!(!self.keeper, "This device cannot link a companion");
         let _lock = self.device_link_lock.lock();
@@ -236,7 +284,7 @@ impl Runtime {
                         groups.extend(self.received_shared_rooms(link)?);
                     }
                     devices.push(json!({"id":hex_id(&link.peer()),"name":link.name(),"role":if link.owner {"companion"} else {"owner"},
-                        "state":link.state,"groups":groups,"remaining":link.remaining}));
+                        "fullHistory":link.pair.invitation.full_history(),"state":link.state,"groups":groups,"remaining":link.remaining}));
                 }
                 Ok(Value::Array(devices))
             }
@@ -271,6 +319,13 @@ impl Runtime {
                     record.remaining = groups.into_iter().map(|g| g.id).collect::<BTreeSet<_>>().into_iter().collect();
                     self.save_links(&state)?;
                 }
+                let record = &state.devices[id];
+                if matches!(record.state, LinkState::Revoking | LinkState::Revoked)
+                    && record.pair.invitation.full_history()
+                {
+                    self.clear_linked_outbox(record.peer(), record.approval.digest(RECEIPT)?)?;
+                    self.clear_linked_history(record.peer(), record.approval.digest(RECEIPT)?)?;
+                }
                 self.apply_link(&mut state, id)?;
                 let record = &state.devices[id];
                 let mut rooms = record.pair.invitation.body.groups.clone();
@@ -287,7 +342,29 @@ impl Runtime {
             }
             "link_preview" | "link_confirm" => {
                 let confirm = command == "link_confirm";
-                match Token::parse(args["code"].as_str().context("Enter a device code")?)? {
+                let token = Token::parse(args["code"].as_str().context("Enter a device code")?)?;
+                if confirm {
+                    let offer = match &token {
+                        Token::Offer(offer) => Some(offer),
+                        Token::Response(response) => {
+                            let peer = hex_id(&response.body.card.keys.sign_pk);
+                            state
+                                .devices
+                                .get(&peer)
+                                .filter(|v| v.owner && v.state != LinkState::Revoked)
+                                .map(|v| &v.pair.invitation)
+                                .or(state.offered.as_ref())
+                        }
+                        Token::Receipt(_) => state.accepted.as_ref().map(|p| &p.invitation),
+                    };
+                    if let Some(offer) = offer {
+                        ensure!(
+                            offer.full_history() == (args["fullHistory"] == true),
+                            "Review the history sharing choice on both devices before linking"
+                        );
+                    }
+                }
+                match token {
                     Token::Offer(offer) => self.receive_device_offer(&mut state, offer, confirm),
                     Token::Response(response) => self.authorize_device(&mut state, *response, confirm),
                     Token::Receipt(receipt) => self.finish_device_link(&mut state, receipt, confirm),
@@ -322,7 +399,7 @@ impl Runtime {
                 expires: now_ms() + TEN_MINUTES,
                 groups,
             },
-            OFFER,
+            if args["fullHistory"] == true { HISTORY_OFFER } else { OFFER },
             &self.keys,
         )?;
         state.offered = Some(offer.clone());
@@ -442,7 +519,12 @@ impl Runtime {
         if !confirm {
             return Ok(preview("finish", &pair.invitation.body.name, b.owner, &pair.invitation));
         }
-        self.add_contact(pair.invitation.body.compact.clone())?;
+        if pair.invitation.full_history() {
+            let (_, hints) = parse_contact_code(&pair.invitation.body.compact)?;
+            self.remember_peer_hints(b.owner, &hints);
+        } else {
+            self.add_contact(pair.invitation.body.compact.clone())?;
+        }
         self.store.flush()?;
         let pair = state.accepted.take().expect("checked pending request");
         state.devices.retain(|_, v| v.state != LinkState::Revoked);
@@ -465,8 +547,14 @@ impl Runtime {
         if grant {
             let response = &record.pair.response.body;
             let (_, hints) = parse_contact_code(&response.compact)?;
-            let hints = hints.iter().map(ToString::to_string).collect::<Vec<_>>();
-            self.add_contact(encode_contact_code_with_hints(&response.card, &hints))?;
+            // Device linking has its own authenticated registry. Do not
+            // subscribe to or publish a second contact card for an owned device.
+            if record.pair.invitation.full_history() {
+                self.remember_peer_hints(response.card.keys.sign_pk, &hints);
+            } else {
+                let hints = hints.iter().map(ToString::to_string).collect::<Vec<_>>();
+                self.add_contact(encode_contact_code_with_hints(&response.card, &hints))?;
+            }
         }
         let peer = record.approval.body.companion;
         for id_group in &record.remaining {
@@ -500,5 +588,5 @@ impl Runtime {
 }
 
 fn preview(step: &str, name: &str, peer: SignPk, offer: &Signed<Invitation>) -> Value {
-    json!({"step":step,"name":name,"id":hex_id(&peer),"groups":offer.body.groups,"expiresAt":offer.body.expires})
+    json!({"step":step,"name":name,"id":hex_id(&peer),"fullHistory":offer.full_history(),"groups":offer.body.groups,"expiresAt":offer.body.expires})
 }
