@@ -150,6 +150,13 @@ builds exercises the full matrix. For main pushes and merge queue checks,
 only a verified documentation-only diff can skip builds. Manual CI and
 release builds always run. Pull requests use hosted runners.
 
+Only protected main pushes can write Cargo caches in CI and the native
+workflow. Android includes the NDK version in its dependency cache key.
+The native workflow rebuilds the workspace and validates the resulting
+packages on cache hits. The separate release workflow builds from scratch.
+See [Mac interaction tests](store/screenshots.md#message-actions) for the
+isolated desktop checks and screenshots.
+
 Aim for a five-minute feedback cycle on small changes. Measure from the push
 to the final required check, including queue time and retries. Cold compiles,
 native archives, CodeQL and runner contention can exceed that target.
