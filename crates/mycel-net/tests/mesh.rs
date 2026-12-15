@@ -564,31 +564,38 @@ async fn a_relay_that_drops_one_destination_is_routed_around() {
     // a — b — c and a — d — c, one route (QUIC path) offered per destination
     let one = MeshOptions { routes: 1, ..fast() };
     let (ab, bc, ad, dc) = (edge(0), edge(1), edge(2), edge(3));
+    // Give the backup a slower first hop. With equal links, normal changes
+    // in measured cost can switch routes before any loss is detected.
+    ad.set_latency(Duration::from_millis(30));
     let a = device("a", &[&ab, &ad], one).await;
     let b = device("b", &[&ab, &bc], fast()).await;
     let d = device("d", &[&ad, &dc], fast()).await;
     let c = device("c", &[&bc, &dc], fast()).await;
     mesh_route(&a, &c).await;
     let (am, cid) = (a.mesh().unwrap(), c.id());
-    eventually("a route offered", 20, || am.offered(&cid).len() == 1).await;
-    tokio::time::sleep(Duration::from_millis(1500)).await; // both routes announced
+    eventually("both relays connected, B preferred", 20, || {
+        am.offered(&cid) == [b.id()]
+            && [a.id(), cid].iter().all(|id| d.mesh().unwrap().connected_neighbours().contains(id))
+    })
+    .await;
     let conn = a.connect(cid, BULK).await.unwrap();
     push(&conn, 100_000).await;
-    let first = am.offered(&cid)[0];
-    let (hole, other) = if first == b.id() { (&b, d.id()) } else { (&d, b.id()) };
-    assert!(first == b.id() || first == d.id(), "{first:?}");
-    hole.mesh().unwrap().set_black_hole(Some(cid));
+    let relayed = |n: &mycel_net::Node| n.mesh().unwrap().stats().bytes_relayed;
+    assert!(relayed(&b) >= 100_000, "the first transfer must use B");
+    assert_eq!(am.offered(&cid), [b.id()]);
+    assert_eq!(am.stats().hops_suspected, 0);
+    b.mesh().unwrap().set_black_hole(Some(cid));
     let t = Instant::now();
-    eventually("the route moves to the other relay", 30, || am.offered(&cid) == [other]).await;
+    eventually("the route moves to the other relay", 30, || am.offered(&cid) == [d.id()]).await;
     let moved = t.elapsed();
     eprintln!("route moved off the black hole after {moved:?}: {:?}", am.stats());
     assert_eq!(am.stats().hops_suspected, 1);
     assert!(moved < Duration::from_secs(15), "{moved:?}");
     // and C is reached again, through the other relay
+    let before = relayed(&d);
     let conn = a.connect(cid, BULK).await.unwrap();
     tokio::time::timeout(Duration::from_secs(30), push(&conn, 100_000)).await.expect("through the other relay");
-    let relayed = |n: &mycel_net::Node| n.mesh().unwrap().stats().bytes_relayed;
-    eprintln!("relayed: black hole {}, other {}", relayed(hole), relayed(if first == b.id() { &d } else { &b }));
+    assert!(relayed(&d) >= before + 100_000, "the second transfer must use D");
 }
 
 /// Ordinary loss and a slow radio aren't a black hole: over two hops of a
