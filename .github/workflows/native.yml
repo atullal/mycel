@@ -15,6 +15,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   linux:
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
     if: github.event_name == 'workflow_dispatch' || contains(inputs.platforms, 'linux')
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -35,6 +37,13 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/wake-env"
           "$RUNNER_TEMP/wake-env/bin/pip" install --require-hashes -r services/wake/requirements.lock
           "$RUNNER_TEMP/wake-env/bin/python" -m unittest discover -s services/wake
+      # Cache third-party Cargo dependencies only. Packaging and payload
+      # checks still run on every selected build, including a cache hit.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-bin: false
+          key: native-linux-v1-${{ hashFiles('Cargo.toml', 'scripts/remap-paths.sh', 'scripts/package-native-linux.sh') }}
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected }}
       - run: cargo test --locked -p mycel-native --lib
       - run: cargo test --locked -p mycel-node --test attachment_security --test delivery_durability --test group_invites --test device_link --test keeper_preferences --test recovery --test send_text_once
       - run: cargo test --locked -p mycel-node --lib return_tests
@@ -71,11 +80,20 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {persist-credentials: false}
-      - run: |
+      - name: Prepare the Android SDK and identify the NDK
+        id: android-sdk
+        run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36"
           rustup target add aarch64-linux-android
           cargo install --locked cargo-ndk --version 4.1.2
           echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+          ndk=$(sha256sum "$ANDROID_NDK_LATEST_HOME/source.properties")
+          echo "digest=${ndk%% *}" >> "$GITHUB_OUTPUT"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-bin: false
+          key: native-android-v1-${{ steps.android-sdk.outputs.digest }}-${{ hashFiles('Cargo.toml', 'apps/android/app/build.gradle', 'scripts/remap-paths.sh') }}
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected }}
       # Cache downloaded dependencies only. Never share Gradle credentials,
       # init scripts, signing material or project build outputs.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
