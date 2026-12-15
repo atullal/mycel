@@ -2,6 +2,15 @@
 
 Capture from the signed candidate or a simulator build of the same source revision with the same feature flags. Use the steps below to plan captures. Record which revision produced each set. Recapture affected views when the interface changes.
 
+## Repository preview
+
+The [project README](../../README.md) uses the [light](../screenshots/mac-chat-info-light.png)
+and [dark](../screenshots/mac-chat-info-dark.png) Mac captures. When the
+conversation layout or default colors change, recapture both from the
+running app with a sample profile. Show the same conversation and open
+Chat info in both. Verify the README in both themes, remove capture metadata
+and check that the caption identifies an unreleased build as a preview.
+
 ## Visual review
 
 1. **Record the build.** Use a disposable profile and the packaged app. Record the revision, package hash, OS, device, appearance, text size and locale. Mark simulator and debug results explicitly. Compare the prior build and candidate with the same data.

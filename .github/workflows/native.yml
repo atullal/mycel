@@ -3,6 +3,11 @@ on:
   workflow_dispatch:
   # ci.yml chooses the build set from the full diff and checks the result.
   workflow_call:
+    inputs:
+      platforms:
+        description: Native builds selected by CI
+        required: true
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -10,6 +15,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   linux:
+    if: github.event_name == 'workflow_dispatch' || contains(inputs.platforms, 'linux')
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -59,6 +65,7 @@ jobs:
           retention-days: 5
           path: dist-release/native/
   android:
+    if: github.event_name == 'workflow_dispatch' || contains(inputs.platforms, 'android')
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -99,6 +106,7 @@ jobs:
             apps/android/app/build/outputs/apk/debug/*.apk
             apps/android/app/build/outputs/bundle/release/*.aab
   apple:
+    if: github.event_name == 'workflow_dispatch' || contains(inputs.platforms, 'apple')
     runs-on: macos-26
     timeout-minutes: 120
     strategy:
@@ -116,3 +124,30 @@ jobs:
           if-no-files-found: error
           retention-days: 5
           path: dist-release/native/archive.zip
+
+  verify:
+    name: Verify native builds
+    if: always()
+    needs: [android, apple, linux]
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 2
+    steps:
+      - name: Check each selected platform completed
+        env:
+          PLATFORMS: ${{ inputs.platforms }}
+          JOBS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PYTHON'
+          import json, os, sys
+          jobs = json.loads(os.environ['JOBS'])
+          selected = set(os.environ['PLATFORMS'].split(','))
+          if os.environ['GITHUB_EVENT_NAME'] == 'workflow_dispatch':
+              selected = set(jobs)
+          if not selected or not selected <= jobs.keys():
+              sys.exit('Invalid native build selection')
+          for name, job in jobs.items():
+              expected = 'success' if name in selected else 'skipped'
+              if job['result'] != expected:
+                  sys.exit(f"{name} returned {job['result']}, expected {expected}")
+          PYTHON

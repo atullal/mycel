@@ -66,5 +66,9 @@ jobs:
       - name: Exercise strict decoding and round trips
         run: |
           cargo +nightly-2026-10-19 fetch --manifest-path fuzz/Cargo.toml --locked
-          cargo +nightly-2026-10-19 fuzz run chat_roundtrip -- -max_total_time=120 -max_len=32768 -timeout=5
+          # The prebuilt cargo-fuzz binary can default to musl. Use the
+          # installed nightly's host so AddressSanitizer links against glibc.
+          host=$(rustc +nightly-2026-10-19 -vV | sed -n 's/^host: //p')
+          test -n "$host"
+          cargo +nightly-2026-10-19 fuzz run --target "$host" chat_roundtrip -- -max_total_time=120 -max_len=32768 -timeout=5
           git diff --exit-code -- fuzz/Cargo.lock

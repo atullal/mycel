@@ -1,6 +1,5 @@
 # Checks for every pull request, merge-queue entry and push to main.
-# Branch protection needs one required check: "CI result" (the last job),
-# which passes only when every job it lists passed.
+# CI result checks the selected jobs. CodeQL also runs as a separate gate.
 name: CI
 
 on:
@@ -37,6 +36,8 @@ jobs:
     permissions:
       contents: read
     outputs:
+      docs_only: ${{ steps.scope.outputs.docs_only }}
+      rust: ${{ steps.scope.outputs.rust }}
       native: ${{ steps.scope.outputs.native }}
       macos: ${{ steps.pick.outputs.macos }}
     steps:
@@ -48,20 +49,10 @@ jobs:
           fetch-depth: 2
       - id: scope
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          native=true
-          if [[ "$GITHUB_EVENT_NAME" == pull_request && -n "$BASE" ]]; then
-            git diff --name-only -z --no-renames "$BASE" HEAD > "$RUNNER_TEMP/changed"
-            native=false
-            while IFS= read -r -d '' file; do
-              case "$file" in
-                docs/*|site/*|*.md) continue ;;
-                *) native=true; break ;;
-              esac
-            done < "$RUNNER_TEMP/changed"
-          fi
-          echo "native=$native" >> "$GITHUB_OUTPUT"
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: python3 scripts/ci/scope.py
+      - name: Check README links and screenshots
+        run: python3 scripts/ci/check_readme.py
       - id: pick
         env:
           OWN: >-
@@ -78,15 +69,19 @@ jobs:
 
   native:
     needs: runners
-    if: needs.runners.outputs.native == 'true'
+    if: needs.runners.outputs.native != 'none'
     permissions:
       contents: read
     # Use the same-commit syntax supported by actionlint 1.7.12. This top-level
     # workflow cannot be called by another repository.
+    with:
+      platforms: ${{ needs.runners.outputs.native }}
     uses: ./.github/workflows/native.yml # zizmor: ignore[self-repository]
 
   fmt:
     name: Rustfmt
+    needs: runners
+    if: needs.runners.outputs.docs_only == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -104,6 +99,7 @@ jobs:
   clippy:
     name: Clippy (${{ matrix.os }})
     needs: runners
+    if: needs.runners.outputs.rust == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -150,12 +146,18 @@ jobs:
   test:
     name: Tests (${{ matrix.os }})
     needs: runners
+    if: needs.runners.outputs.rust == 'true'
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os == 'macos-latest' && fromJSON(needs.runners.outputs.macos) || matrix.os }}
     timeout-minutes: 75
+    env:
+      # Spend less time optimizing each Windows test executable. The
+      # per-package crypto, codec and media overrides in Cargo.toml still
+      # apply. Setting this before cache restore separates the profiles.
+      CARGO_PROFILE_DEV_OPT_LEVEL: ${{ matrix.os == 'windows-latest' && '1' || '2' }}
     permissions:
       contents: read
     steps:
@@ -195,8 +197,6 @@ jobs:
       # as a "Flaky test" warning (scripts/ci/retry-failed.py). The security
       # suites also run in the "Security regressions" job, without retries.
       - name: Test
-        env:
-          CARGO_PROFILE_DEV_OPT_LEVEL: "2"
         run: |
           set -o pipefail
           # macOS asks before a process may use the local network, and a CI
@@ -206,15 +206,27 @@ jobs:
           if [ "$RUNNER_OS" = macOS ]; then
             skip=(--skip lan_discovery_via_mdns --skip one_path_per_interface --skip sync_over_an_interface_with_ip_off)
           fi
-          cargo test --locked --no-fail-fast \
-            -p mycel-crypto -p mycel-trust -p mycel-sync -p mycel-rules -p mycel-kit-chat \
-            -p mycel-net -p mycel-link-iface -p mycel-link-ble -p mycel-call -p mycel-video -p mycel-node \
+          python=$(command -v python3 || command -v python)
+          package_flags=$("$python" scripts/ci/retry-failed.py --packages)
+          # Native Python can print CRLF when Bash runs on Windows.
+          read -r -a packages <<< "${package_flags%$'\r'}"
+          cargo test --locked --no-fail-fast --timings "${packages[@]}" \
             -- "${skip[@]}" 2>&1 | tee "$RUNNER_TEMP/test.log" && exit 0
           echo "== retrying the failed tests"
-          "$(command -v python3 || command -v python)" scripts/ci/retry-failed.py "$RUNNER_TEMP/test.log"
+          "$python" scripts/ci/retry-failed.py "$RUNNER_TEMP/test.log"
+      - name: Retain compiler timings
+        if: always() && runner.environment == 'github-hosted'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: cargo-timings-${{ matrix.os }}
+          path: target/cargo-timings/cargo-timing.html
+          if-no-files-found: warn
+          retention-days: 3
 
   security:
     name: Security regressions
+    needs: runners
+    if: needs.runners.outputs.docs_only == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -241,6 +253,8 @@ jobs:
 
   docs:
     name: Rustdoc
+    needs: runners
+    if: needs.runners.outputs.rust == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -262,6 +276,8 @@ jobs:
 
   design:
     name: Design tokens
+    needs: runners
+    if: needs.runners.outputs.docs_only == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -277,6 +293,8 @@ jobs:
 
   rules:
     name: Rules (WebAssembly)
+    needs: runners
+    if: needs.runners.outputs.rust == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -307,6 +325,8 @@ jobs:
 
   deny:
     name: Dependencies (cargo-deny)
+    needs: runners
+    if: needs.runners.outputs.docs_only == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -329,6 +349,8 @@ jobs:
 
   web:
     name: Web (types, tests, build)
+    needs: runners
+    if: needs.runners.outputs.docs_only == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -406,6 +428,8 @@ jobs:
 
   workflows:
     name: Workflows (actionlint, zizmor)
+    needs: runners
+    if: needs.runners.outputs.docs_only == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -414,8 +438,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Verify release signing gates without credentials
-        run: python3 -m unittest discover -s scripts/tests -p test_mac_release.py -v
+      - name: Test job selection, retry logic and release signing gates
+        run: python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v
       - name: actionlint
         env:
           VERSION: 1.7.12
@@ -436,6 +460,8 @@ jobs:
 
   gradle-wrapper:
     name: Gradle wrapper
+    needs: runners
+    if: needs.runners.outputs.docs_only == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -463,13 +489,28 @@ jobs:
           python3 - <<'PYTHON'
           import json, os, sys
           jobs = json.loads(os.environ['JOBS'])
-          scope = jobs['runners']['outputs'].get('native')
+          scope = jobs['runners']['outputs'].get('native', '')
+          docs_only = jobs['runners']['outputs'].get('docs_only')
+          rust = jobs['runners']['outputs'].get('rust')
           pr = os.environ['EVENT'] == 'pull_request'
-          if scope not in ('true', 'false') or (not pr and scope != 'true'):
-              sys.exit('Missing or invalid native build selection')
+          platforms = {'android', 'apple', 'linux'}
+          selected = set() if scope == 'none' else set(scope.split(','))
+          if rust not in ('true', 'false') or not selected <= platforms:
+              sys.exit('Missing or invalid build selection')
+          if docs_only not in ('true', 'false'):
+              sys.exit('Missing documentation decision')
+          docs = docs_only == 'true'
+          if docs and (selected or rust == 'true' or os.environ['EVENT'] not in ('push', 'pull_request', 'merge_group')):
+              sys.exit('Inconsistent documentation selection')
+          if (not pr and not docs and rust != 'true') or (rust == 'true' and selected != platforms):
+              sys.exit('Incomplete integration build selection')
           skipped = set() if pr else {'dependency-review', 'dco'}
-          if scope == 'false':
+          if docs:
+              skipped.update({'fmt', 'security', 'design', 'deny', 'web', 'workflows', 'gradle-wrapper'})
+          if not selected:
               skipped.add('native')
+          if rust == 'false':
+              skipped.update({'clippy', 'test', 'docs', 'rules'})
           bad = []
           for job, info in jobs.items():
               expected = 'skipped' if job in skipped else 'success'

@@ -147,8 +147,9 @@ including the documentation build and the rules workspace.
 Open a pull request against `main` and keep it current with the base branch.
 Resolve review threads and request approval from a [code owner](.github/CODEOWNERS).
 Branch protection requires the aggregate `CI result`, all three CodeQL analyses
-and the CodeQL findings check. The aggregate includes native builds for code
-changes. See [Testing](docs/TESTING.md#what-ci-runs) for the commands and
+and the CodeQL findings check. The aggregate includes builds for each affected
+native platform. A README-only edit skips platform builds and Cargo tests.
+Shared inputs trigger the full matrix. See [Testing](docs/TESTING.md#what-ci-runs) for the commands and
 expected skips. Merge with a squash or merge commit.
 
 A pull request should follow these rules:

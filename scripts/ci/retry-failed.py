@@ -1,93 +1,142 @@
-"""Rerun the tests that failed in a `cargo test` log, up to twice each.
+"""Retry libtest failures from CI's locked, no-fail-fast workspace run.
 
-Several tests time real or emulated networks; on small CI machines a
-different one misses its deadline in each run, though each passes in others
-and on its own. A test that passes on a retry is reported as flaky (a
-warning on the run), one that fails every time fails the job.
-
-    cargo test --no-fail-fast ... 2>&1 | tee test.log
-    python3 scripts/ci/retry-failed.py test.log
-
-Run from the workspace root, with the same environment as the test run (so
-cargo doesn't rebuild).
+Invoke in the same workspace and environment as the first pass. Preserve the
+entire package selection so Cargo resolves the same features and can reuse
+the test executable. Paths in the log are comparison data only.
 """
 
-import pathlib
+import argparse
+from dataclasses import dataclass
+from pathlib import Path
 import re
 import subprocess
 import sys
 
 TRIES = 2
-
-ansi = re.compile(r"\x1b\[[0-9;]*m")
-log = [ansi.sub("", line) for line in pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines()]
-running = re.compile(r"^\s*Running (unittests )?(\S+) \((\S+)\)")
-doctests = re.compile(r"^\s*Doc-tests (\S+)")
-failed = re.compile(r"^test (\S+) \.\.\. FAILED")
-
-where = None  # (kind, crate dir, target) of the test binary whose output follows
-retry = []
-compile_error = any(line.startswith("error: could not compile") for line in log)
-
-for line in log:
-    if m := running.match(line):
-        unit, src, binary = m.groups()
-        src = src.replace("\\", "/")
-        stem = pathlib.PurePath(binary.replace("\\", "/")).name.rsplit("-", 1)[0]
-        if unit:
-            # the crate's own tests: the binary is named after the crate
-            crate = stem.replace("_", "-")
-            where = ("lib" if src.endswith("lib.rs") else "bin", crate, None if src.endswith("lib.rs") else stem)
-        else:
-            dirs = [d.name for d in pathlib.Path("crates").glob("*") if (d / src).is_file()]
-            where = ("test", dirs, stem)
-    elif m := doctests.match(line):
-        where = ("doc", m.group(1).replace("_", "-"), None)
-    elif (m := failed.match(line)) and where:
-        retry.append((where, m.group(1)))
-
-if compile_error or not retry:
-    print("nothing to retry" if not compile_error else "the build failed")
-    sys.exit(1)
+PACKAGES = (
+    "mycel-crypto", "mycel-trust", "mycel-sync", "mycel-rules", "mycel-kit-chat",
+    "mycel-net", "mycel-link-iface", "mycel-link-ble", "mycel-call", "mycel-video", "mycel-node",
+)
+PACKAGE_ARGS = [arg for package in PACKAGES for arg in ("-p", package)]
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+FAILED = re.compile(r"test (.+?) \.\.\. FAILED")
+RESULT = re.compile(r"test result: (ok|FAILED)\. \d+ passed; (\d+) failed;")
+RERUN = re.compile(
+    r"error: (?:doc)?test failed, to rerun pass `(-p ([\w-]+) "
+    r"(--(?:lib|doc|(?:test|bin) [\w][\w-]*)))`"
+)
+FOOTER = re.compile(r"error: (\d+) targets? failed:")
 
 
-def run(where, name):
-    kind, crate, target = where
-    if kind == "test":
-        cmds = [["cargo", "test", "-p", c, "--test", target, name, "--", "--exact"] for c in crate]
-    elif kind == "lib":
-        cmds = [["cargo", "test", "-p", crate, "--lib", name, "--", "--exact"]]
-    elif kind == "bin":
-        cmds = [["cargo", "test", "-p", crate, "--bin", target, name, "--", "--exact"]]
-    else:
-        cmds = [["cargo", "test", "-p", crate, "--doc"]]
-    for cmd in cmds:
-        out = subprocess.run(cmd, capture_output=True, text=True)
-        text = out.stdout + out.stderr
-        if out.returncode == 0 and re.search(r"test result: ok\. [1-9]", text):
-            return True, text
-    return False, text
+@dataclass(frozen=True)
+class Case:
+    header: str
+    name: str
+    selector: str
 
 
-if "--dry" in sys.argv:
-    for where, name in retry:
-        print(where, name)
-    sys.exit(0)
+def failures(text):
+    """Require libtest, Cargo rerun hints and the final failure list to agree."""
+    lines = ANSI.sub("", text).splitlines()
+    cases, targets, names = [], [], []
+    header = None
+    failed = False
+    for index, line in enumerate(lines):
+        if line.startswith("error"):
+            if match := FOOTER.fullmatch(line):
+                listed = [s.strip() for s in lines[index + 1:] if s.strip()]
+                if (not header and cases and int(match[1]) == len(targets)
+                        and listed == [f"`{target}`" for target in targets]):
+                    return cases
+                break
+            match = RERUN.fullmatch(line)
+            if not match or match[2] not in PACKAGES or not failed:
+                break
+            targets.append(match[1])
+            cases.extend(Case(header, name, match[3]) for name in names)
+            header, names, failed = None, [], False
+        elif line.lstrip().startswith(("Running ", "Doc-tests ")):
+            if header:
+                break
+            header = line.strip()
+        elif match := FAILED.fullmatch(line):
+            if not header or failed or match[1] in names:
+                break
+            names.append(match[1])
+        elif line.startswith("test result:"):
+            match = RESULT.match(line)
+            if not match or not header or failed or int(match[2]) != len(names):
+                break
+            failed = match[1] == "FAILED"
+            if failed != bool(names):
+                break
+            if not failed:
+                header = None
+    raise ValueError("no complete, unambiguous set of failed tests to retry")
 
-flaky, broken = [], []
-for where, name in retry:
-    for attempt in range(1, TRIES + 1):
-        ok, text = run(where, name)
-        if ok:
-            print(f"passed on retry {attempt}: {name}")
-            flaky.append(name)
-            break
-    else:
-        print(f"failed every time: {name}\n{text[-3000:]}")
-        broken.append(name)
 
-for name in flaky:
-    print(f"::warning title=Flaky test::{name} failed, then passed on a retry")
-for name in broken:
-    print(f"::error title=Failing test::{name} failed {TRIES + 1} times")
-sys.exit(1 if broken else 0)
+def run(case):
+    # Cargo selects and launches the binary with its own cwd and library paths.
+    # Only a validated target selector and a literal libtest filter come from the log.
+    name = case.name.removesuffix(" - should panic")
+    if not name or name.startswith("-") or "\0" in name:
+        raise ValueError("invalid test name")
+    cmd = ["cargo", "test", "--locked", "--no-fail-fast", *PACKAGE_ARGS,
+           *case.selector.split()]
+    # Rustdoc splits filters on spaces in e.g. "src/lib.rs - example (line 4)".
+    # Recheck the docs as a suite and verify this specific example ran below.
+    if case.selector != "--doc":
+        cmd.extend(["--", "--exact", name])
+    if sys.platform == "darwin" and case.selector != "--doc":
+        for skip in ("lan_discovery_via_mdns", "one_path_per_interface", "sync_over_an_interface_with_ip_off"):
+            cmd.extend(["--skip", skip])
+    out = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    if out.returncode:
+        if failures(out.stdout) != [case]:
+            raise ValueError("unexpected failure during retry")
+        return False
+    # A zero exit status also occurs when no test matches. Require the exact
+    # case under the original Cargo header, including the executable hash.
+    current = passed = False
+    for line in ANSI.sub("", out.stdout).splitlines():
+        if line.lstrip().startswith(("Running ", "Doc-tests ")):
+            current, passed = line.strip() == case.header, False
+        elif current and line == f"test {case.name} ... ok":
+            passed = True
+        elif current and passed and re.match(r"test result: ok\. [1-9]\d* passed; 0 failed;", line):
+            return True
+    raise ValueError("retry did not pass the original test in its original target")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--packages", action="store_true", help="print the CI package arguments")
+    group.add_argument("log", nargs="?", type=Path)
+    parser.add_argument("--dry", action="store_true")
+    args = parser.parse_args()
+    if args.packages:
+        print(*PACKAGE_ARGS)
+        return 0
+    try:
+        cases = failures(args.log.read_text(errors="replace"))
+        broken = False
+        for case in cases:
+            if args.dry:
+                print(case.header, case.name)
+                continue
+            for attempt in range(1, TRIES + 1):
+                if run(case):
+                    print(f"::warning title=Flaky test::{case.name} passed on retry {attempt}")
+                    break
+            else:
+                print(f"::error title=Failing test::{case.name} failed {TRIES + 1} times")
+                broken = True
+        return int(broken)
+    except (OSError, ValueError) as error:
+        print(f"Cannot retry tests: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
