@@ -189,7 +189,7 @@ function heroDownload(builds) {
       ${buttons}
       <a class="all-platforms" href="#download" hidden>All platforms</a>
     </div>
-    <p class="fine">Free and open source <span aria-hidden="true">·</span> <a href="#status">About the beta</a></p>`;
+    <p class="fine">Free and open source <span aria-hidden="true">·</span> <a href="#status">${nativeRelease?.prerelease ? `Beta ${esc(version)}` : 'About the beta'}</a></p>`;
 }
 
 // Use the same verified URLs in the platform overview and download list.
@@ -274,7 +274,10 @@ const release = nativeRelease || releases.find(r => !r.prerelease && releaseChec
 const builds = buildsIn(release, nativeRelease ? NATIVE_SYSTEMS : SYSTEMS);
 if (nativeBetaTag) {
   const prefix = `${repoUrl}/releases/download/${nativeBetaTag}/`;
+  const versions = builds.flatMap(build => build.files.map(file =>
+    /^mycel-native_(\d+\.\d+\.\d+)_/.exec(new URL(file.url).pathname.split('/').pop())?.[1]));
   if (!nativeRelease || builds.length !== NATIVE_SYSTEMS.length ||
+      versions.some(v => !v || v !== versionOf(nativeRelease)) ||
       !releaseChecksums(nativeRelease).browser_download_url.startsWith(prefix) ||
       builds.some(build => build.files.some(file => !file.url.startsWith(prefix)))) {
     throw new Error(`Missing or mismatched installers or checksums for ${repo}@${nativeBetaTag}`);

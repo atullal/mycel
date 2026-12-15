@@ -7,8 +7,8 @@ network, over the internet or through other Mycel devices.
 > **Use non-sensitive conversations for the beta.** Mycel's cryptography
 > and trust layer have not had an independent audit.
 
-This guide covers the public native beta **0.1.0**, the private **0.1.1**
-candidate and the original Tauri client. Menu names vary by client. The
+This guide covers native versions **0.1.0** and **0.1.1** and the
+original Tauri client. Menu names vary by client. The
 detailed *Network* panel and *Profile* controls refer to the original
 client. For the public beta, see also [Support](https://mycel-chat.com/support/).
 
@@ -37,14 +37,14 @@ types and group invitations can vary between releases. Check the release
 notes and make an encrypted backup before switching apps. Keep your original
 profile until you have verified your contacts and chats in the new app.
 
-In the public beta, nearby devices may see your display name. Use a
+In 0.1.0, nearby devices may see your display name. Use a
 nickname you are comfortable sharing. Check [app privacy](https://mycel-chat.com/app-privacy/)
 before sharing a contact code.
 
 ## Install
 
 [Download Mycel](https://mycel-chat.com/#download) and compare your file
-with `SHA256SUMS` on the [beta release](https://github.com/mycel-org/mycel/releases/tag/native-beta-2026-12-12.2).
+with the **SHA-256 checksums** linked below the installers.
 
 | Native beta | Requires | File |
 |---|---|---|
@@ -193,7 +193,7 @@ opening any attachment or link.
 Linked devices**, start a link and choose any groups you manage that you
 want to share. Accept the code on your second device. Enter the response on
 the first device, check the details and approve. Enter the final code on
-the second device. If the Mac beta hides a code field, keep your data in
+the second device. If 0.1.0 on Mac hides a code field, keep your data in
 place and see [linking help](https://mycel-chat.com/support/#link-devices).
 
 The selected groups can share their available history. Both devices keep
