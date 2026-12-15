@@ -3855,7 +3855,7 @@ version = "0.0.1"
 dependencies = [
  "anyhow",
  "hex",
- "jni 0.21.1",
+ "jni 0.22.4",
  "mycel-crypto",
  "mycel-link-ble",
  "mycel-node",

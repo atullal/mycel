@@ -4,17 +4,19 @@ Mycel builds a native Java client with a Rust node for arm64 Android phones and 
 
 ## Build and test
 
-Use Java 17, Android SDK 36, Android NDK 26.3 or newer, the Rust `aarch64-linux-android` target, and `cargo-ndk`. Set `ANDROID_HOME` and `ANDROID_NDK_HOME` to the installed SDK and NDK. Run these commands from the repository root.
+Use Java 17, Android SDK 36, Android NDK 26.3 or newer, the Rust `aarch64-linux-android` target, and `cargo-ndk`. Set `ANDROID_HOME` and `ANDROID_NDK_HOME` to the installed SDK and NDK. Run these commands from the repository root. Set `ANDROID_SERIAL` to a disposable arm64 emulator or test phone. The debug APK uses the same package ID as the release. Keep the release installed on your personal device.
 
 ```sh
 apps/host/src-tauri/gen/android/gradlew -p apps/android :app:assembleDebug :app:testDebugUnitTest
 apps/host/src-tauri/gen/android/gradlew -p apps/android :app:assembleDebugAndroidTest
-adb -s "$ANDROID_SERIAL" install -r apps/android/app/build/outputs/apk/debug/app-debug.apk
-adb -s "$ANDROID_SERIAL" install -r apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s "$ANDROID_SERIAL" install -r -t apps/android/app/build/outputs/apk/debug/app-debug.apk
+adb -s "$ANDROID_SERIAL" install -r -t apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb -s "$ANDROID_SERIAL" shell am instrument -w com.atullal.mycel.nativeapp.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-The instrumentation suite uses a disposable AndroidKeyStore alias and test photos in app-private storage. It checks authenticated decryption, immutable identities, failure after tampering or key loss, image orientation and removal of location metadata. The local unit suite exercises first-run network gating, group code routing and the H.264 wire format used by the camera and decoder.
+The instrumentation suite uses temporary AndroidKeyStore aliases and test photos in app-private storage. The native lifecycle test opens a separate local-only profile. It checks that a damaged vault record fails to open and that restoring the record preserves the profile across three restarts. It also checks Bluetooth driver cleanup and Unicode text. These tests exercise the Android bridge without requiring a live radio.
+
+The storage suite uses a separate key. It checks authenticated decryption, immutable identities, failure after tampering or key loss, image orientation and removal of location metadata. The local unit suite exercises first-run network gating, group code routing and the H.264 wire format used by the camera and decoder.
 
 ## Release signing and links
 
