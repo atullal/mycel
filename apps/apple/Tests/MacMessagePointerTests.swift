@@ -34,6 +34,10 @@ final class MacMessagePointerTests: XCTestCase {
         func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
             window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x - window.frame.minX, dy: y - window.frame.minY))
         }
+        func pointerPosition() -> CGPoint {
+            let cursor = NSEvent.mouseLocation
+            return CGPoint(x: cursor.x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - cursor.y)
+        }
         let more = window.buttons["More actions"].firstMatch
         let info = window.buttons["chatActions"].firstMatch
         let title = window.descendants(matching: .any)["chatInfoTitle"].firstMatch
@@ -74,9 +78,7 @@ final class MacMessagePointerTests: XCTestCase {
             point(frame.midX, frame.midY).hover()
             guard more.waitForExistence(timeout: 3) else {
                 record("Missing actions")
-                let cursor = NSEvent.mouseLocation
-                let screenY = (NSScreen.screens.first?.frame.maxY ?? 0) - cursor.y
-                return XCTFail("No More at step \(index). Target \(frame), now \(label.frame), pointer \(cursor.x), \(screenY), sheets \(app.sheets.count), alerts \(app.alerts.count)")
+                return XCTFail("No More at step \(index). Target \(frame), now \(label.frame), pointer \(pointerPosition()), sheets \(app.sheets.count), alerts \(app.alerts.count)")
             }
             record("Hover")
             XCTAssertEqual(window.buttons["React"].exists, !compact)
@@ -84,11 +86,13 @@ final class MacMessagePointerTests: XCTestCase {
             XCTAssertGreaterThan(more.frame.minX, window.frame.minX)
             XCTAssertEqual(frame, label.frame)
             let target = more.frame
+            XCTAssertEqual(target.midY, frame.midY, accuracy: 2, "More must be centered beside the message")
             point(frame.minX - 15, target.midY).hover()
             record("Bridge")
+            XCTAssertTrue(more.exists, "Lost More crossing gap at step \(index). Target \(target), text \(label.frame), pointer \(pointerPosition())")
             point(target.midX, target.midY).hover()
             record("Over more")
-            XCTAssertTrue(more.exists, "More vanished while the pointer crossed to the button")
+            XCTAssertTrue(more.exists, "Lost More over button at step \(index). Target \(target), text \(label.frame), pointer \(pointerPosition())")
             point(target.midX, target.midY).click()
             let close = app.buttons["Close"].firstMatch
             guard close.waitForExistence(timeout: 3) else { return XCTFail(app.debugDescription) }

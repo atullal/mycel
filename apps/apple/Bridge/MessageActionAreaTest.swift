@@ -3,7 +3,7 @@ import SwiftUI
 /// Exercise the same bubble in both directions and across layout transitions.
 @main
 struct MessageActionAreaTest {
-    static func main() {
+    @MainActor static func main() {
         for direction: LayoutDirection in [.leftToRight, .rightToLeft] {
             for mine in [false, true] {
                 let left = direction == .leftToRight ? mine : !mine
@@ -37,6 +37,25 @@ struct MessageActionAreaTest {
                     }
                 }
             }
+        }
+        // Reproduce the inspector geometry with no window, app launch or
+        // physical mouse. Delay binding readback for the whole sequence.
+        let view = MessageActionTracker.TrackingView(frame: CGRect(x: 0, y: 0, width: 131, height: 33))
+        var changes = [Bool]()
+        view.tracker = MessageActionTracker(area: MessageActionArea(mine: true, count: 1),
+                                           hovering: Binding(get: { false }, set: { changes.append($0) }))
+        let button = CGPoint(x: 16, y: 16.5)
+        precondition(view.hitTest(button) == nil)
+        for _ in 0..<10 {
+            changes.removeAll()
+            view.move(to: button, visible: view.bounds)
+            precondition(changes.isEmpty)
+            view.move(to: CGPoint(x: 84.5, y: 16.5), visible: view.bounds)
+            view.move(to: CGPoint(x: 34, y: 16.5), visible: view.bounds)
+            view.move(to: button, visible: view.bounds)
+            precondition(changes == [true])
+            view.move(to: button, visible: .zero)
+            precondition(changes == [true, false])
         }
         print("Message action areas passed for both sides and directions, compact and expanded strips, and tall bubbles")
     }

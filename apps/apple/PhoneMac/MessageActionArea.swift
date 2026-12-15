@@ -36,24 +36,41 @@ struct MessageActionTracker: NSViewRepresentable {
     final class TrackingView: NSView {
         var tracker: MessageActionTracker?
         var direction = LayoutDirection.leftToRight
+        // AppKit may deliver several movements before SwiftUI updates the
+        // binding. The very first move off the bubble needs the current state.
+        var revealed = false
 
         // Leave buttons, links, selection and context menus to SwiftUI.
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-        override func mouseEntered(with event: NSEvent) { track(event) }
-        override func mouseMoved(with event: NSEvent) { track(event) }
-        override func mouseExited(with event: NSEvent) { tracker?.hovering = false }
+        override func mouseEntered(with event: NSEvent) { track(event.locationInWindow) }
+        override func mouseMoved(with event: NSEvent) { track(event.locationInWindow) }
+        override func mouseExited(with event: NSEvent) {
+            // The inspector can invalidate a tracking area under a stationary
+            // pointer. An exit alone does not establish that it left the row.
+            guard revealed, let window else { return }
+            track(window.mouseLocationOutsideOfEventStream)
+        }
 
-        private func track(_ event: NSEvent) {
+        private func track(_ location: NSPoint) {
+            let point = convert(location, from: nil)
+            move(to: point, visible: visibleRect)
+        }
+
+        func move(to point: NSPoint, visible: CGRect) {
             guard let tracker else { return }
-            let point = convert(event.locationInWindow, from: nil)
-            let inside = tracker.area.contains(point, in: bounds, direction: direction, revealed: tracker.hovering)
-            if inside != tracker.hovering { tracker.hovering = inside }
+            let inside = visible.contains(point) && tracker.area.contains(
+                point, in: bounds, direction: direction, revealed: revealed
+            )
+            guard inside != revealed else { return }
+            revealed = inside
+            tracker.hovering = inside
         }
     }
 
     func makeNSView(context: Context) -> TrackingView {
         let view = TrackingView()
+        view.revealed = hovering
         view.addTrackingArea(NSTrackingArea(rect: .zero, options: [
             .inVisibleRect, .activeInActiveApp, .mouseEnteredAndExited, .mouseMoved
         ], owner: view, userInfo: nil))
