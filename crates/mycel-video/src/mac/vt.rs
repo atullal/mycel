@@ -451,9 +451,11 @@ impl Session {
             let set = |k: CFStringRef, v: CFTypeRef| VTSessionSetProperty(raw, k, v);
             set(kVTCompressionPropertyKey_RealTime, cf_bool(true));
             set(kVTCompressionPropertyKey_AllowFrameReordering, cf_bool(false));
-            if mode != EncoderMode::LowLatency {
-                // (low-latency mode picks its own profile)
-                set(kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_High_AutoLevel);
+            // The low-latency default can be High profile. Fedora's OpenH264
+            // decoder accepts those streams but can show frozen or corrupt
+            // frames. Use Baseline for every mode, including fallback sessions.
+            if set(kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_Baseline_AutoLevel) != 0 {
+                return None;
             }
             // Keyframes when asked for (loss, a new viewer), plus one every
             // 10 s as a backstop.
@@ -944,6 +946,12 @@ mod tests {
             }
             first = false;
             assert_eq!(f.config.is_some(), f.keyframe);
+            if let Some(config) = &f.config {
+                // VideoToolbox can decode High too. Check the actual SPS sent
+                // to OpenH264, including after switching to a fallback encoder.
+                let (sps, _) = avcc_parameter_sets(config).unwrap();
+                assert_eq!(sps[1], 66, "expected H.264 Baseline from {:?}", enc.mode());
+            }
             bytes += f.data.len();
             made += 1;
             let pic = dec.decode(&f).unwrap();
