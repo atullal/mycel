@@ -1,0 +1,36 @@
+<p>14 December 2026 · Mycel 0.1.0 beta and 0.1.1</p>
+
+<h2>On your device</h2>
+<p>Mycel creates a key on your device that identifies you to your contacts. You choose a display name. You don’t need to give the project a phone number or create a central account. Your device stores keys, contacts, chats, attachments, preferences and delivery records.</p>
+<p>Only give your invitation to people you want to hear from. Your contacts can see information you share, including your display name and messages. They can keep copies. You can change read receipts and typing indicators in Settings.</p>
+<p>Mycel encrypts messages between participants. Its cryptography and trust model haven’t had an independent audit. Use the beta for non-sensitive conversations.</p>
+
+<p>In 0.1.1, a group invitation shows the group title and the administrator’s name and device identifier. The response includes your name, public keys and sometimes a network address. Show it only to the administrator. Approved members can read past group messages.</p>
+
+<h2>Linked devices and backups</h2>
+<p>When you <a href="../support/#link-devices">link devices</a>, the second device can receive the available history of groups you select. Each device keeps its existing private chats. Both people must approve a new shared chat to receive future one-to-one messages on additional devices. Unlinking a device leaves copies it already received in place.</p>
+<p>In 0.1.1, <strong>Message yourself</strong> saves notes on this device. Your notes can be included in encrypted backups. Linking devices doesn’t copy them. A paired Apple Watch can store recent chats, including personal notes, and queue replies.</p>
+
+<h2>When you connect</h2>
+<p>In 0.1.1, you can choose <strong>Local only</strong> before creating a profile. On Android, you can also start a 15-minute nearby Bluetooth session that can keep running with the screen off. You can stop it from the notification. This can use extra battery.</p>
+<p>Forwarding live traffic and holding encrypted files for others are separate from carrying messages for later delivery. In 0.1.1, you can turn each option off separately.</p>
+<p><strong>Nearby discovery.</strong> Nearby devices can see your device identifier. The December beta can share your display name automatically and may share a computer or device name before you choose one. In 0.1.1, name sharing is off by default. If you turn on <strong>Show my name to people nearby</strong>, nearby people can see your name while discovery is active.</p>
+<p><strong>Internet connections.</strong> To help contacts find you, Mycel can publish network addresses or relay details to a public distributed directory and n0’s lookup service. Other devices and relays may see identifiers, IP addresses, connection times and traffic volume. Relays pass along encrypted messages. Choose <strong>Local only</strong> to restrict messaging to local connections.</p>
+<p><strong>Delivery devices.</strong> If you choose a device to hold encrypted chat history for people who are away, it can see member identifiers, sizes and timing.</p>
+<p><strong>Carrying messages for others.</strong> A device can hold encrypted messages for up to seven days and pass them on when a route opens. It can hold up to 64 MiB in total and 4 MiB per sender. It can see sender and recipient device identifiers, timing and approximate message sizes. Other devices control how long they keep their copies. See the <a href="../papers/security-model/">security model</a> for limits.</p>
+<p>In the December beta, this feature is off by default. In 0.1.1, it’s on by default unless you’ve already opted out. To stop accepting messages for others and clear those you’re holding, turn off <strong>Help deliver messages for others</strong> under <strong>Settings → Delivery</strong>.</p>
+
+<p><strong>File storage.</strong> Separately, Mycel can use up to 1 GiB of disk space by default to hold encrypted file pieces for other people. If a recipient is offline, contacts or nearby devices can hold pieces of your files too. In 0.1.1, you can reduce this limit or turn off the cache without deleting files from your chats.</p>
+
+<h2>Permissions and notifications</h2>
+<p>Mycel uses the camera to scan QR codes, take photos and make video calls. The microphone is used for voice messages and calls. Nearby connections may require local network or Bluetooth access. Older Android versions can ask for location permission to discover devices. You choose files to share or restore through the system file picker.</p>
+<p>Some builds offer an optional service that wakes your phone when someone sends a message. Its operator can see device public keys, push tokens, network addresses, which contacts may wake you and when. Apple or Google may deliver the wake signal. Message contents travel separately. The standard Android build has no Firebase support and cannot receive these signals.</p>
+<p>Registration expires after seven days without renewal. Turning off the service requests removal when you’re connected. An offline device may retry later. Independent service operators control their own logs and backups.</p>
+
+<h2>Removing data</h2>
+<p>Deleting a chat or profile from your device leaves copies others have saved. Before clearing app data, check your encrypted backup and store its recovery key separately. Delete exported backups, downloaded files and recovery keys separately when you no longer need them.</p>
+<p>Your operating system may keep keys after you uninstall the app. Mycel maintainers can’t recover a lost private key or erase another device remotely.</p>
+
+<h2>Questions and requests</h2>
+<p>{{PRIVACY_CONTACT}}.</p>
+<p>The recipient and the service you use can see what you include in a request. GitHub issues are public. Never send invitation codes, backups, private keys or recovery keys. For visits to this site, read <a href="../privacy/">Website privacy</a>.</p>

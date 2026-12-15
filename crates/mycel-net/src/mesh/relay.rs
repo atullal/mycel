@@ -194,7 +194,7 @@ impl Driver {
         let server = self.relay_server();
         let (internet, serve) = self.with_router(|r, _| {
             r.set_metered(metered);
-            r.set_relaying(r.internet() && reachable && self.opts.relay && self.opts.internet_relay);
+            r.set_relaying(r.internet() && reachable);
             (r.internet(), r.relaying())
         });
         // a client only when nothing else lets the internet in

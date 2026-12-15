@@ -116,8 +116,12 @@ cargo run --release -p mycel-sim -- all
 ## What CI runs
 
 `.github/workflows/ci.yml` runs on every pull request, merge-queue entry and
-push to `main`. Its last job, CI result, passes only when every other job
-passed or was skipped. It is the one check that branch protection requires.
+push to `main`. A new push to a pull request cancels the previous run.
+The required **CI result** fails on failures, cancellations and unexpected
+skips. Dependency review and sign-off apply to pull requests only. The
+native workflow runs for code changes and every integration build. A pull
+request limited to Markdown, `docs/` or `site/` skips native packaging.
+Branch protection also requires each CodeQL analysis and the findings check.
 
 ### CI jobs and their local commands
 
@@ -188,6 +192,7 @@ stay a failure.
 
 ```sh
 cargo test --locked --lib -p mycel-crypto -p mycel-trust -p mycel-sync -p mycel-rules
+cargo test --locked -p mycel-cli --bin mycel
 cargo test --locked -p mycel-net --test blob_security
 cargo test --locked -p mycel-node --test attachment_security
 ```
@@ -204,13 +209,14 @@ RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --workspace --exclude my
 #### Rules (WebAssembly)
 
 Lints the rules workspace for the WebAssembly target, rebuilds the guest
-bundles into the rules runtime's test fixtures, then runs the runtime against
-them.
+bundles and tests both the committed and Linux-built modules. The Mac
+Clippy job compares the rebuilt bytes to the release fixtures. Also checks the frozen beta checksum and compiles the fuzz target.
 
 ```sh
 (cd rules && cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings)
-rules/build.sh
+rules/build.sh --check
 cargo test --locked -p mycel-rules
+cargo check --locked --manifest-path fuzz/Cargo.toml
 ```
 
 #### Dependencies (cargo-deny)
@@ -274,10 +280,10 @@ The macOS Clippy and Tests jobs can run on the project's own Mac, a
 self-hosted runner, in place of GitHub's hosted macOS runner. A job named
 Runners decides where they go.
 
-Runners sends the two jobs to the project's Mac when the repository variable
-`MACOS_RUNNER` is `self-hosted`, and only for code that a maintainer pushed.
-Pull requests from forks and from Dependabot never run there. With the
-variable unset, every job runs on GitHub's runners.
+The project Mac is eligible only for a push to protected `main` when the
+repository variable `MACOS_RUNNER` is `self-hosted`. Pull requests,
+including same-repository branches, use GitHub-hosted runners. Unset the
+variable to use hosted runners for every job.
 
 The measurements under [Timing on the macOS CI
 runner](#timing-on-the-macos-ci-runner) describe GitHub's hosted runner.
@@ -286,8 +292,9 @@ runner](#timing-on-the-macos-ci-runner) describe GitHub's hosted runner.
 
 | Workflow | Runs | What it does |
 |---|---|---|
-| Apps (`apps.yml`) | pushes to `main`, `dev-*` and `v*` tags | builds, tests and smoke-tests the Linux and Windows apps |
-| Audit (`audit.yml`) | daily | checks locked dependencies against new advisories |
+| Apps (`apps.yml`) | pushes to `main`, `dev-*` and `v*` tags | builds the legacy desktop apps and runs Linux and Windows smoke tests |
+| Native messenger (`native.yml`) | CI and manual runs | tests and packages Linux, Android, Mac and iOS without release credentials |
+| Audit (`audit.yml`) | daily | checks dependencies and [fuzzes the chat codec](../fuzz/README.md) |
 | CodeQL (`codeql.yml`) | pull requests, pushes to `main`, weekly | code scanning of Rust, TypeScript and the workflows |
 | Scorecard (`scorecard.yml`) | pushes to `main`, weekly, branch protection changes | OpenSSF Scorecard supply-chain checks |
 
@@ -297,8 +304,8 @@ packages, checks that the binary contains no build-machine paths
 (`scripts/ci/check-build-paths.sh`), starts the app on a virtual display, and
 probes whether WebKitGTK can send video the way the app does. Its Windows job
 builds the installer and the MSI, runs the same path check, starts the app,
-and runs the video probe in Edge. On a tag, a third job publishes the
-installers with `SHA256SUMS` and a build provenance attestation. What these
+and runs the video probe in Edge. On a release tag, a fresh GitHub-hosted Mac signs and notarizes the universal
+app and disk image. A release job then publishes the verified installers with `SHA256SUMS` and a build provenance attestation. What these
 jobs found is under [Linux and Windows on GitHub
 Actions](#linux-and-windows-on-github-actions).
 
@@ -1186,6 +1193,10 @@ between real devices is listed [below](#between-real-devices).
 ## What is not tested
 
 ### On real networks
+
+For [issue #45](https://github.com/mycel-org/mycel/issues/45), use the
+[network field report](NETWORK_FIELD_REPORT.md) with two testers on separate
+networks. Share sanitized observations only. Keep connection logs private.
 
 No test that runs by default covers:
 

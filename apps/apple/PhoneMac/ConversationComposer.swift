@@ -10,10 +10,7 @@ enum ComposerAddition {
     case photo, file, voice, camera, mention
 }
 
-/// The composer, after the host's Composer: the reply or edit bar, then one rounded box
-/// with the attach button, the field, and the mic (empty) or a round send button. On Mac
-/// a hint line sits under it. Return sends, Shift+Return adds a line, Escape cancels,
-/// Up edits your last message.
+/// The attach and send controls stay bottom-aligned as the composer grows.
 struct ComposerBar: View {
     let chat: Chat
     @Binding var draft: String
@@ -36,7 +33,18 @@ struct ComposerBar: View {
 
     private var empty: Bool { draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
-    private var placeholder: String { "Message" }
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
+
+    private var fieldShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous)
+    }
+
+    private var fieldLabel: Text {
+        if chat.isSelfChat { return Text("Message yourself") }
+        let recipient = chat.direct ? firstName(chat.title) : chat.title
+        return Text("Message \(recipient)")
+    }
 
     /// DESIGN.md §7.6: on the chat ground, padding 8 × 12; no bar fill, no hairline. A
     /// leading button, the field and a trailing button, 8 apart, aligned to the bottom.
@@ -76,7 +84,12 @@ struct ComposerBar: View {
                 }
                 field
             }
-            .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous))
+            .background(Theme.fill, in: fieldShape)
+            .overlay {
+                if colorScheme == .dark {
+                    fieldShape.strokeBorder(Theme.line, lineWidth: 1 / displayScale).allowsHitTesting(false)
+                }
+            }
             trailingButton
         }
     }
@@ -89,16 +102,23 @@ struct ComposerBar: View {
         .popover(isPresented: $adding, arrowEdge: .top) { addPanel }
     }
 
-    /// Field: raised, radius 20, min height 40 (desktop 36), padding 9 × 16, body text,
-    /// placeholder "Message"; grows to 6 lines, then scrolls.
+    /// System prompts can dim custom colours. Draw the hint once, under the
+    /// caret, and let the field provide its own recipient-specific label.
     private var field: some View {
-        TextField(placeholder, text: $draft, axis: .vertical)
+        TextField("", text: $draft, axis: .vertical)
+            .accessibilityLabel(fieldLabel)
             .accessibilityIdentifier("messageComposer")
             .textFieldStyle(.plain)
-            .font(Theme.bubbleText)
             .foregroundStyle(Theme.ink)
             .lineLimit(1...6)
             .focused($focused)
+            .background(alignment: .leading) {
+                if draft.isEmpty {
+                    Text("Message").foregroundStyle(Theme.ink3).lineLimit(1)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
+            .mycelType(Theme.Typo.body)
             .padding(.horizontal, pd(16, 14))
             .padding(.vertical, (Theme.Size.composerField - Theme.Typo.body.line) / 2)
             .frame(minHeight: Theme.Size.composerField)
@@ -148,30 +168,6 @@ struct ComposerBar: View {
             .help(editing == nil ? "Send (Return)" : "Save (Return)")
             .accessibilityLabel(editing == nil ? "Send message" : "Save edit")
             .disabled(!canSend)
-        }
-    }
-
-    /// "Return to send, Shift+Return for a new line, ↑ to edit your last message." (host .mx-hint)
-    private var hint: some View {
-        HStack(spacing: 3) {
-            Key("Return"); Text("to send,")
-            Key("Shift"); Text("+"); Key("Return"); Text("for a new line,")
-            Key("↑"); Text("to edit your last message. Drop files to attach.")
-        }
-        .font(.system(size: 11.5)).foregroundStyle(Theme.ink3)
-        .lineLimit(1).minimumScaleFactor(0.8)
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
-    }
-
-    private struct Key: View {
-        let name: String
-        init(_ name: String) { self.name = name }
-        var body: some View {
-            Text(name).font(.system(size: 11))
-                .padding(.horizontal, 4)
-                .background(Theme.field, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Theme.line))
         }
     }
 
@@ -273,25 +269,27 @@ struct ComposerContext: View {
     let title: String
     let text: String
     let cancel: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         HStack(spacing: Theme.Space.s) {
             if editing {
-                Image(systemName: "pencil").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.accent)
+                Image(systemName: "pencil").font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.accent)
             } else {
                 RoundedRectangle(cornerRadius: 1).fill(Theme.accent).frame(width: 2)
             }
             VStack(alignment: .leading, spacing: 0) {
-                Text(title).font(Theme.author).foregroundStyle(Theme.accent).lineLimit(1)
+                Text(title).mycelType(Theme.Typo.meta.weight(.semibold)).foregroundStyle(Theme.accentHover).lineLimit(1)
                 if !editing {
-                    Text(text.replacingOccurrences(of: "\n", with: " ")).font(.system(size: pd(14, 13)))
-                        .foregroundStyle(Theme.ink2).lineLimit(1)
+                    Text(text.replacingOccurrences(of: "\n", with: " ")).mycelType(Theme.Typo.quote)
+                        .foregroundStyle(Theme.ink2).lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 }
             }
             Spacer(minLength: Theme.Space.s)
             Button(action: cancel) {
                 Label(editing ? "Cancel editing" : "Cancel reply", systemImage: "xmark")
-                    .labelStyle(.iconOnly).font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.ink3)
-                    .frame(width: 28, height: 28).contentShape(Rectangle())
+                    .labelStyle(.iconOnly).font(.system(size: 18, weight: .medium)).foregroundStyle(Theme.ink2)
+                    .frame(width: pd(44, 32), height: pd(44, 32)).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("Cancel (Esc)")

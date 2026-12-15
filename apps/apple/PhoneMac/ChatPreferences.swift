@@ -11,6 +11,9 @@ struct ChatPreferences: Codable, Equatable {
     var archived = false
     var muted = false
     var draft = ""
+    /// Absent in older profiles and after "Use default". Unknown IDs survive
+    /// round trips through an older client without changing any other settings.
+    var messageColor: String?
 }
 
 // These device-local values follow the actual runtime profile, including isolated test profiles.
@@ -74,8 +77,16 @@ final class ChatPreferencesStore: ObservableObject {
             pending.insert(id)
             scheduleFlush()
         } else {
-            pending.remove(id)
-            try write(id)
+            do {
+                try write(id)
+                pending.remove(id)
+            } catch {
+                // Keep the prior alert policy if the new preference could not be saved.
+                values[id] = previous
+                pending.insert(id)
+                scheduleFlush()
+                throw error
+            }
         }
     }
 

@@ -1,7 +1,6 @@
   /* A brand moment, like onboarding: black in both themes, the bare-mark
      lockup, the light theme's accent (design/DESIGN.md §1, §9; SCREENS.md §1). */
-  :root {font: 1.0625rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color-scheme: dark;
-    --accent: oklch(51% 0.15 278); --accent-hover: oklch(45% 0.15 278); --accent-ink: oklch(98.5% 0.008 278)}
+  :root {font: 1.0625rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color-scheme: dark}
   body {margin: 0; min-height: 100dvh; display: grid; place-items: center; background: #000; color: #fff;
     -webkit-font-smoothing: antialiased}
   main {box-sizing: border-box; width: min(34rem, 100%); padding: clamp(1rem, 6vw, 2rem)}
@@ -15,8 +14,8 @@
     border: 0; background: rgb(255 255 255 / .12); color: #fff; text-decoration: none;
     font-family: inherit; font-size: 1rem; line-height: 1.25; font-weight: 590}
   button:hover {background: rgb(255 255 255 / .18)}
-  #open {background: var(--accent); color: var(--accent-ink)}
-  #open:hover {background: var(--accent-hover)}
+  #open {background: var(--band-accent); color: var(--band-accent-ink)}
+  #open:hover {background: var(--band-accent-hover)}
   :focus-visible {outline: 2px solid rgb(255 255 255 / .6); outline-offset: 2px}
   label {display: grid; gap: .5rem; color: rgb(255 255 255 / .7)}
   textarea {box-sizing: border-box; width: 100%; min-height: 5rem; font: .9rem ui-monospace, "SF Mono", Menlo, monospace;

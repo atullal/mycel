@@ -1,6 +1,6 @@
 # mycel-crypto
 
-Cryptographic primitives for [Mycel](https://github.com/atullal/mycel) — thin wrappers over vetted RustCrypto/dalek crates with domain-separated contexts.
+Cryptographic primitives for [Mycel](https://github.com/mycel-org/mycel) — thin wrappers over vetted RustCrypto/dalek crates with domain-separated contexts.
 
 > **Experimental:** Mycel and this crate have not yet undergone an external cryptographic audit. Do not rely on it in production without your own review.
 
@@ -14,4 +14,4 @@ Cryptographic primitives for [Mycel](https://github.com/atullal/mycel) — thin 
 
 ## License
 
-Licensed under either [Apache License, Version 2.0](https://github.com/atullal/mycel/blob/main/LICENSE-APACHE) or [MIT License](https://github.com/atullal/mycel/blob/main/LICENSE-MIT), at your option.
+Licensed under either [Apache License, Version 2.0](https://github.com/mycel-org/mycel/blob/main/LICENSE-APACHE) or [MIT License](https://github.com/mycel-org/mycel/blob/main/LICENSE-MIT), at your option.

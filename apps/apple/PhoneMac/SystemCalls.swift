@@ -2,6 +2,7 @@
 import AVFAudio
 @preconcurrency import CallKit
 import Foundation
+import UIKit
 
 @MainActor
 final class SystemCalls: NSObject, @preconcurrency CXProviderDelegate {
@@ -30,6 +31,7 @@ final class SystemCalls: NSObject, @preconcurrency CXProviderDelegate {
         configuration.maximumCallsPerCallGroup = 1
         configuration.includesCallsInRecents = false
         configuration.supportedHandleTypes = [.generic]
+        configuration.iconTemplateImageData = Self.markTemplate()
         provider = CXProvider(configuration: configuration)
         super.init()
         provider.setDelegate(self, queue: .main)
@@ -38,7 +40,7 @@ final class SystemCalls: NSObject, @preconcurrency CXProviderDelegate {
     func start(_ chat: Chat, video: Bool) {
         let uuid = UUID()
         placing[uuid] = (chat, video)
-        let action = CXStartCallAction(call: uuid, handle: CXHandle(type: .generic, value: "Mycel"))
+        let action = CXStartCallAction(call: uuid, handle: CXHandle(type: .generic, value: Self.callerName(chat.title, generic: "Mycel call")))
         action.isVideo = video
         Task {
             do { try await controller.request(CXTransaction(action: action)) }
@@ -84,7 +86,7 @@ final class SystemCalls: NSObject, @preconcurrency CXProviderDelegate {
               reporting.insert(call.id).inserted else { return }
         let uuid = UUID()
         ids[call.id] = uuid
-        let update = incomingUpdate(video: call.video.remoteCamera)
+        let update = incomingUpdate(video: call.video.remoteCamera, name: call.name)
         provider.reportNewIncomingCall(with: uuid, update: update) { [weak self] error in
             Task { @MainActor in
                 guard let self else { return }
@@ -93,10 +95,14 @@ final class SystemCalls: NSObject, @preconcurrency CXProviderDelegate {
         }
     }
 
-    private func incomingUpdate(video: Bool) -> CXCallUpdate {
+    /// The caller as CallKit shows it on the Lock Screen, Watch, CarPlay and AirPods: their
+    /// name once the call is verified on this device, or "Incoming call" before that and
+    /// whenever Show in alerts is Nothing (SCREENS.md §7.1).
+    private func incomingUpdate(video: Bool, name: String? = nil) -> CXCallUpdate {
         let update = CXCallUpdate()
-        update.remoteHandle = CXHandle(type: .generic, value: "Mycel")
-        update.localizedCallerName = "Mycel call"
+        let caller = Self.callerName(name, generic: "Incoming call")
+        update.remoteHandle = CXHandle(type: .generic, value: caller)
+        update.localizedCallerName = caller
         update.hasVideo = video
         update.supportsHolding = false
         update.supportsGrouping = false
@@ -141,7 +147,7 @@ final class SystemCalls: NSObject, @preconcurrency CXProviderDelegate {
                 guard hint.duplicate != true, ids[hint.call] == nil else { endPush(uuid, attempt); return }
                 attempt.hint = hint
                 ids[hint.call] = uuid
-                provider.reportCall(with: uuid, updated: incomingUpdate(video: hint.video))
+                provider.reportCall(with: uuid, updated: incomingUpdate(video: hint.video, name: hint.title))
                 if let call = model?.calls.first(where: { $0.id == hint.call }) { observe(call) }
                 let seconds = min(45, max(0, until.timeIntervalSinceNow))
                 try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
@@ -186,6 +192,7 @@ final class SystemCalls: NSObject, @preconcurrency CXProviderDelegate {
         pushes.removeAll()
         audioActive = false
         mycel_apple_system_audio(0)
+        CallEffects.shared.callAudioActive = false
         Task {
             for call in calls { try? await model?.applyControl("end_call", id: call) }
         }
@@ -195,10 +202,14 @@ final class SystemCalls: NSObject, @preconcurrency CXProviderDelegate {
         guard let (chat, video) = placing.removeValue(forKey: action.callUUID), let model else { action.fail(); return }
         Task {
             do {
-                try configureAudio()
+                try configureAudio(video: video)
                 let call: PhoneCall = try await model.engine.call("start_call", ["conversation": chat.id, "video": video])
                 ids[call.id] = action.callUUID
                 provider.reportOutgoingCall(with: action.callUUID, startedConnectingAt: Date())
+                let named = CXCallUpdate()
+                named.localizedCallerName = Self.callerName(chat.title, generic: "Mycel call")
+                named.hasVideo = video
+                provider.reportCall(with: action.callUUID, updated: named)
                 model.upsert(call)
                 action.fulfill()
             } catch {
@@ -223,7 +234,9 @@ final class SystemCalls: NSObject, @preconcurrency CXProviderDelegate {
         } else { answer(action) }
     }
     private func answer(_ action: CXAnswerCallAction) {
-        do { try configureAudio() } catch { action.fail(); model?.error = error.localizedDescription; return }
+        let id = ids.first { $0.value == action.callUUID }?.key
+        let video = model?.calls.first { $0.id == id }?.video.remoteCamera ?? false
+        do { try configureAudio(video: video) } catch { action.fail(); model?.error = error.localizedDescription; return }
         perform(action, command: "accept_call")
     }
     func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
@@ -241,15 +254,38 @@ final class SystemCalls: NSObject, @preconcurrency CXProviderDelegate {
     func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
         audioActive = true
         mycel_apple_system_audio(2)
+        CallEffects.shared.callAudioActive = true
     }
     func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
         audioActive = false
         mycel_apple_system_audio(ids.isEmpty && placing.isEmpty ? 0 : 1)
+        CallEffects.shared.callAudioActive = false
     }
 
-    private func configureAudio() throws {
-        try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetoothHFP, .defaultToSpeaker])
+    /// Audio calls start on the earpiece, video calls on the speaker (SCREENS.md §7.2).
+    private func configureAudio(video: Bool) throws {
+        try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: video ? .videoChat : .voiceChat,
+                                                        options: video ? [.allowBluetoothHFP, .defaultToSpeaker] : [.allowBluetoothHFP])
         mycel_apple_system_audio(audioActive ? 2 : 1)
+    }
+
+    private static func callerName(_ name: String?, generic: String) -> String {
+        guard AlertDetail.current.showsNames, let name, !name.isEmpty else { return generic }
+        return name
+    }
+
+    /// CallKit's in-call button for Mycel: the mark as a template, so the system tints it.
+    private static func markTemplate() -> Data? {
+        guard let mark = UIImage(named: "MycelMark") else { return nil }
+        let size = CGSize(width: 40, height: 40)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            mark.draw(in: CGRect(origin: .zero, size: size))
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: size), blendMode: .sourceIn)
+        }
+        return image.pngData()
     }
     private func perform(_ action: CXCallAction, command: String, muted: Bool? = nil) {
         guard let id = ids.first(where: { $0.value == action.callUUID })?.key, let model else { action.fail(); return }

@@ -188,9 +188,13 @@ async fn cards_ephemeral_and_blobs() {
     let bob = nodes.pop().unwrap();
     let alice = nodes.pop().unwrap();
 
+    // A stranger's card has no name (signed as such) until bob shows it.
     let card = alice.fetch_card(bob.id()).await.unwrap();
-    assert_eq!(card.name, "n1");
+    assert_eq!(card.name, "");
     assert_eq!(card.keys, bob.keys().public());
+    bob.set_show_name_nearby(true);
+    assert_eq!(alice.fetch_card(bob.id()).await.unwrap().name, "n1");
+    assert_eq!(bob.card().name, "n1", "the card for codes always names him");
 
     let (space, genesis) = alice.create_space().unwrap();
     alice
@@ -234,12 +238,20 @@ async fn cards_ephemeral_and_blobs() {
 /// Real mDNS on this machine: no manual addresses, no relays, no internet.
 #[tokio::test(flavor = "multi_thread")]
 async fn lan_discovery_via_mdns() {
+    // Bob shows his name to everyone nearby; Alice (the default) doesn't.
     let alice = node_with(NetMode::Lan, "alice-lan").await;
-    let bob = node_with(NetMode::Lan, "bob-lan").await;
+    let mut opts = NodeOptions::new(NetMode::Lan, "bob-lan");
+    opts.show_name_nearby = true;
+    opts.blob_dir = Some(std::env::temp_dir().join(format!("mycel-test-blobs-{}", mycel_crypto::random_u64())));
+    let bob = Node::spawn(Arc::new(DeviceKeys::generate()), opts).await.unwrap();
     eventually("alice sees bob nearby", || {
         alice.peers().get(&bob.id()).is_some_and(|p| p.nearby && p.name.as_deref() == Some("bob-lan"))
     })
     .await;
+    eventually("bob sees alice nearby", || bob.peers().get(&alice.id()).is_some_and(|p| p.nearby)).await;
+    assert_eq!(bob.peers()[&alice.id()].name, None, "alice's name isn't advertised");
+    assert_eq!(bob.fetch_card(alice.id()).await.unwrap().name, "", "nor is it in the card she serves him");
+    assert_eq!(alice.card().name, "alice-lan", "the card in her codes still names her");
     let card = alice.fetch_card(bob.id()).await.unwrap();
     let (space, _) = alice.create_space().unwrap();
     let feed = StreamId::new_feed();

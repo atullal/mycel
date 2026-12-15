@@ -137,6 +137,7 @@ interface Msg {
 }
 
 interface Conv {
+  selfChat?: boolean;
   id: string;
   title: string | null;
   members: { id: PeerId; role: MemberRole }[];
@@ -253,6 +254,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
 
   const meId = hexFrom(`peer:me:${opts.name}`);
   const profile: Profile = { id: meId, name: opts.name, contactCode: mockContactCode(meId) };
+  let showNameNearby = false;
   const people = new Map<PeerId, Person>(SEED_PEOPLE.map((p) => [p.id, { ...p }]));
   const convs = new Map<string, Conv>();
   const hiddenMessages = new Map<string, Set<string>>();
@@ -346,7 +348,9 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       aliases: [c.id],
       threadKey: c.id,
       title: titleOf(c),
-      direct: isDirect(c),
+      direct: !!c.selfChat || isDirect(c),
+      canInviteByCode: false,
+      selfChat: !!c.selfChat,
       members: c.members.map((m) => ({ id: m.id, name: nameOf(m.id), role: m.role, isMe: m.id === meId })),
       lastMessage: last ? msgView(c, last) : null,
       unread: Math.max(0, c.unread - hiddenUnread),
@@ -376,6 +380,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
 
   function requireAdmin(c: Conv) {
     requireActive(c);
+    if (c.selfChat) throw "Your personal chat stays private";
     if (myRole(c) !== "admin") throw "Only admins can do that";
   }
 
@@ -1186,6 +1191,12 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
     return blobPath(b);
   }
 
+  const resources = { relay: true, relayAvailable: true, cacheAvailable: true, cacheMiB: 1024, usedBytes: 0 };
+  // The preview has no device signing keys. Never fabricate a usable invitation or show an unverified identity.
+  const signedGroupCode = (): never => {
+    throw "Group invitations need a connected Mycel runtime.";
+  };
+
   const handlersByCmd: { [C in Command]: (args: ArgsOf<C>) => ResultOf<C> | Promise<ResultOf<C>> } = {
     get_profile: () => ({ ...profile }),
     set_name: ({ name }) => {
@@ -1194,6 +1205,24 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       profile.name = n;
       for (const c of convs.values()) if (c.members.some((m) => m.id === meId)) emit({ type: "conversationUpdated", conversation: c.id });
       return { ...profile };
+    },
+    set_photo: ({ path }) => {
+      if (path === null) {
+        profile.photo = null;
+      } else {
+        const file = uploads.get(path);
+        if (!file) throw "Mycel can't read that photo.";
+        if (file.type && file.type !== "image/jpeg") throw "A profile photo must be a JPEG image.";
+        if (file.size > 256 * 1024) throw "A profile photo must be at most 256 KB.";
+        profile.photo = attachmentView(addBlob("photo.jpg", "image/jpeg", file.size, true, () => file));
+      }
+      for (const c of convs.values()) if (c.members.some((m) => m.id === meId)) emit({ type: "conversationUpdated", conversation: c.id });
+      return { ...profile };
+    },
+    show_name_nearby: () => ({ showNameNearby }),
+    set_show_name_nearby: ({ showNameNearby: show }) => {
+      showNameNearby = show;
+      return { showNameNearby };
     },
     add_contact: ({ code }) => {
       const c = code.trim().toLowerCase();
@@ -1239,6 +1268,18 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       emit({ type: "networkChanged" });
       return handlersByCmd.network_status({} as Record<string, never>) as NetworkStatus;
     },
+    resource_settings: () => ({ ...resources }),
+    set_resource_settings: ({ relay, cacheMiB }) => {
+      if (relay == null && cacheMiB == null) throw "Choose a setting to change.";
+      if (cacheMiB != null) {
+        if (!Number.isInteger(cacheMiB) || cacheMiB < 0 || cacheMiB > 1024) {
+          throw "Choose a file cache between 0 and 1024 MiB.";
+        }
+        resources.cacheMiB = cacheMiB;
+      }
+      if (relay != null) resources.relay = relay;
+      return { ...resources };
+    },
     network_status: (): NetworkStatus => ({
       mode: opts.mode,
       nextMode,
@@ -1266,6 +1307,18 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       nearbyPeers: [...people.values()].filter((p) => p.nearby).length,
       addresses: ["192.0.2.24:51820", "[2001:db8::24]:51820", "127.0.0.1:51820"],
     }),
+    self_chat: () => {
+      const existing = [...convs.values()].find((c) => c.selfChat);
+      if (existing) return summary(existing);
+      const c: Conv = {
+        id: randomHex(32), title: "Message yourself", selfChat: true,
+        members: [{ id: meId, role: "admin" }], messages: [], unread: 0,
+        active: true, activity: ++clock, invitedBy: null, hidden: false,
+      };
+      convs.set(c.id, c);
+      emit({ type: "conversationAdded", conversation: c.id });
+      return summary(c);
+    },
     list_conversations: () =>
       [...convs.values()].filter((c) => !c.hidden).sort((a, b) => b.activity - a.activity).map(summary),
     get_conversation: ({ id }) => summary(getConv(id)),
@@ -1355,13 +1408,15 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
         deleted: false,
         attachments: blobIds,
         reactions: [],
-        delivery: "local",
+        delivery: c.selfChat ? "delivered" : "local",
       };
       c.messages.push(m);
       c.unread = 0;
       touch(c);
-      progressDelivery(c, m.id);
-      simulateReply(c, m);
+      if (!c.selfChat) {
+        progressDelivery(c, m.id);
+        simulateReply(c, m);
+      }
       return msgView(c, m);
     },
     edit_message: ({ id, message, body }) => {
@@ -1437,6 +1492,11 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       if (getConv(id).invitedBy) throw "accept this message request before replying";
       return null;
     },
+    group_invite_create: signedGroupCode,
+    group_invite_revoke: signedGroupCode,
+    group_invite_preview: signedGroupCode,
+    group_invite_respond: signedGroupCode,
+    group_invite_approve: signedGroupCode,
     add_members: ({ id, members }) => {
       const c = getConv(id);
       requireAdmin(c);
@@ -1455,6 +1515,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
     remove_member: ({ id, member }) => {
       const c = getConv(id);
       requireActive(c);
+      if (c.selfChat) throw "You cannot leave your personal chat";
       if (member !== meId) requireAdmin(c);
       const before = c.members.length;
       c.members = c.members.filter((m) => m.id !== member);

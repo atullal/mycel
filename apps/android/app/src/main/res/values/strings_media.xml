@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Photos, the QR scanner, your profile photo and voice messages (SCREENS.md sections 9, 11,
+     15; Paper 17 to 24). Sentence case, typographic apostrophes, British spelling. -->
+<resources>
+    <!-- Photo viewer (SCREENS.md section 15) -->
+    <string name="media_close">Close</string>
+    <string name="media_you">You</string>
+    <string name="media_photo_from">Photo from %1$s</string>
+    <string name="media_day_time">%1$s, %2$s</string>
+    <string name="media_share">Share</string>
+    <string name="media_save">Save</string>
+    <string name="media_more">More</string>
+    <string name="media_open_in_app">Open in another app</string>
+    <string name="media_no_app">No app here can open this photo.</string>
+    <string name="media_loading_photo">Loading photo</string>
+    <string name="media_load_failed">Couldn’t load this photo.</string>
+    <string name="media_retry">Retry</string>
+    <string name="media_saved">Saved to Pictures</string>
+    <string name="media_save_failed">Couldn’t save this photo.</string>
+    <string name="media_zoom">Zoom %1$s×</string>
+    <string name="media_zoom_reset">Back to full photo</string>
+    <string name="media_zoom_in">Zoom in</string>
+    <string name="media_zoom_out">Zoom out</string>
+
+    <!-- QR scanner (Paper 18 and 19, SCREENS.md section 11) -->
+    <string name="media_scan_title">Add someone by code</string>
+    <string name="media_scan_prompt">Point at their Mycel code</string>
+    <string name="media_scan_hint">They’ll find it in Settings, under Your code.</string>
+    <string name="media_scan_link_title">Scan QR code</string>
+    <string name="media_scan_link_prompt">Point at the linking code</string>
+    <string name="media_scan_link_hint">It shows on your first device, under Link a new device.</string>
+    <string name="media_torch">Torch</string>
+    <string name="media_on">On</string>
+    <string name="media_off">Off</string>
+    <string name="media_choose_image">Choose image</string>
+    <string name="media_camera_reason">Mycel uses the camera for video calls, photos you send and scanning a contact’s QR code.</string>
+    <string name="media_continue">Continue</string>
+    <string name="media_no_code">No Mycel code in this image.</string>
+    <string name="media_camera_unavailable">The camera isn’t available. Choose a QR image instead.</string>
+    <string name="media_viewfinder">Camera viewfinder</string>
+
+    <!-- Profile photo crop (SCREENS.md section 9, Paper 22) -->
+    <string name="media_crop_title">Move and scale</string>
+    <string name="media_crop_note">Your photo is shared with your chats, encrypted. People nearby never see it.</string>
+    <string name="media_choose_another">Choose another</string>
+    <string name="media_use_photo">Use photo</string>
+    <string name="media_cancel">Cancel</string>
+    <string name="media_crop_area">Your photo in the circle</string>
+    <string name="media_cant_use_image">Mycel can’t use this image.</string>
+
+    <!-- Voice messages and audio files (DESIGN.md 7.3) -->
+    <string name="media_voice_message">Voice message, %1$s</string>
+    <string name="media_play_voice">Play voice message</string>
+    <string name="media_pause_voice">Pause voice message</string>
+    <string name="media_play_audio">Play %1$s</string>
+    <string name="media_pause_audio">Pause %1$s</string>
+    <string name="media_audio_file">Audio, %1$s, %2$s</string>
+    <string name="media_position_of">%1$s of %2$s</string>
+    <string name="media_playing">Playing</string>
+    <string name="media_paused">Paused</string>
+    <string name="media_cant_play">Couldn’t play this file.</string>
+    <string name="media_audio_detail">Audio · %1$s</string>
+
+    <!-- A player view keeps its binding alive through this tag; the player holds it weakly. -->
+    <item name="media_player_binding" type="id" />
+</resources>

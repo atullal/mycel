@@ -9,11 +9,11 @@ import UIKit
 // Settings (SCREENS.md §6): one scrolling page of list sections, in this order: profile
 // card, Your code, Privacy, Network, Delivery, Notifications, Appearance, Devices and
 // backup, About. Rows open a sub-page only for Blocked people, Network details, Delivery
-// device, Linked devices, Backup and recovery and Diagnostics.
+// device, resource usage, muted chats, linked devices, recovery and diagnostics.
 
 /// The sub-pages Settings can push.
 enum SettingsPane: String, Hashable, Identifiable {
-    case blocked, networkDetails, deliveryDevice, devices, backup, diagnostics
+    case blocked, networkDetails, deliveryDevice, devices, backup, diagnostics, resources, muted
     var id: Self { self }
 
     @MainActor @ViewBuilder func destination(monitor: NetworkMonitor) -> some View {
@@ -24,6 +24,8 @@ enum SettingsPane: String, Hashable, Identifiable {
         case .devices: LinkedDevicesView()
         case .backup: RecoveryView()
         case .diagnostics: LocalDiagnostics()
+        case .resources: DeliveryResources()
+        case .muted: MutedConversations()
         }
     }
 }
@@ -77,6 +79,7 @@ struct SettingsRoot: View {
     }
 }
 
+private struct NearbyName: Decodable { let showNameNearby: Bool }
 private struct ChatPrivacy: Decodable { let readReceipts, typing: Bool }
 private struct CarrierStatus: Decodable {
     let available, enabled: Bool
@@ -91,6 +94,8 @@ struct SettingsPage: View {
     @EnvironmentObject private var shell: ShellState
     @Environment(\.openURL) private var openURL
     @AppStorage("appearance") private var appearance = AppearanceChoice.system.rawValue
+    @State private var nearbyName: NearbyName?
+    @AppStorage(AlertDetail.key) private var alertDetail = AlertDetail.nameOnly.rawValue
     @State private var privacy: ChatPrivacy?
     @State private var carrier: CarrierStatus?
     @State private var keeper: KeeperPreference?
@@ -134,6 +139,15 @@ struct SettingsPage: View {
                 }.buttonStyle(GroupRowButtonStyle())
             }
             Card(title: "About") {
+                Link(destination: URL(string: "https://mycel-chat.com/app-privacy/")!) {
+                    LinkRow(icon: "hand.raised", title: "App privacy")
+                }.buttonStyle(GroupRowButtonStyle())
+                Link(destination: URL(string: "https://mycel-chat.com/terms/")!) {
+                    LinkRow(icon: "doc.text", title: "Terms of use")
+                }.buttonStyle(GroupRowButtonStyle())
+                Link(destination: URL(string: "https://mycel-chat.com/support/")!) {
+                    LinkRow(icon: "questionmark.circle", title: "Help and report abuse")
+                }.buttonStyle(GroupRowButtonStyle())
                 NavigationLink(value: SettingsPane.diagnostics) {
                     LinkRow(icon: "stethoscope", title: "Diagnostics", showsDivider: false)
                 }.buttonStyle(GroupRowButtonStyle())
@@ -154,7 +168,7 @@ struct SettingsPage: View {
         #endif
         .disabled(busy)
         .sheet(isPresented: $editingName) {
-            EditNameSheet().environmentObject(model)
+            EditNameSheet(sharingNearby: nearbyName?.showNameNearby).environmentObject(model)
         }
         .sheet(isPresented: $showingCode) {
             if let profile = model.profile {
@@ -162,6 +176,7 @@ struct SettingsPage: View {
             }
         }
         .task {
+            do { nearbyName = try await model.engine.call("show_name_nearby") } catch { status = error.localizedDescription }
             do { privacy = try await model.engine.call("chat_privacy") } catch { status = error.localizedDescription }
             do { carrier = try await model.engine.call("carrier_status") } catch { status = error.localizedDescription }
             do { keeper = try await model.engine.call("keeper_preferences") } catch { status = error.localizedDescription }
@@ -190,28 +205,35 @@ struct SettingsPage: View {
 
     private var profileCard: some View {
         Card {
-            Button { editingName = true } label: {
-                HStack(spacing: Theme.Space.m) {
-                    Avatar(key: model.profile?.id ?? "me", name: model.profile?.name, size: 48)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(model.profile?.name ?? " ").mycelType(Theme.Typo.name).foregroundStyle(Theme.ink).lineLimit(1)
-                        Text("Your name, as your contacts see it").mycelType(Theme.Typo.meta).foregroundStyle(Theme.ink2)
-                    }
-                    Spacer(minLength: 0)
-                    Disclosure()
+            HStack(spacing: Theme.Space.m) {
+                ProfilePhotoMenu {
+                    ToneAvatar(key: model.profile?.id ?? "me", name: model.profile?.name, photo: model.profile?.photo, size: 48)
                 }
-                .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m)
-                .contentShape(Rectangle())
+                .accessibilityLabel("Change your photo")
+                .profilePhotoDropTarget(model: model)
+                Button { editingName = true } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(model.profile?.name ?? " ").mycelType(Theme.Typo.name).foregroundStyle(Theme.ink).lineLimit(1)
+                            Text("Your name and photo, as your contacts see them")
+                                .mycelType(Theme.Typo.meta).foregroundStyle(Theme.ink2)
+                        }
+                        Spacer(minLength: 0)
+                        Disclosure()
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(GroupRowButtonStyle())
+                .accessibilityLabel((model.profile?.name ?? "") + ", edit your name")
             }
-            .buttonStyle(GroupRowButtonStyle())
+            .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m)
             .disabled(model.profile == nil)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel((model.profile?.name ?? "") + ", your name, as your contacts see it")
         }
     }
 
     private var privacySection: some View {
-        Card(title: "Privacy") {
+        Card(title: "Privacy", footer: nearbyName?.showNameNearby == true ? "People nearby see your name while Mycel is open." : nil) {
             CardRow(icon: "checkmark.circle", title: "Read receipts") {
                 RowToggle(label: "Read receipts", isOn: setting(privacy?.readReceipts ?? false, "readReceipts"))
                     .disabled(privacy == nil)
@@ -219,6 +241,14 @@ struct SettingsPage: View {
             CardRow(icon: "ellipsis.bubble", title: "Show when I’m typing") {
                 RowToggle(label: "Show when I’m typing", isOn: setting(privacy?.typing ?? false, "typing"))
                     .disabled(privacy == nil)
+            }
+            CardRow(icon: "eye", title: "Show my name to people nearby") {
+                RowToggle(label: "Show my name to people nearby", isOn: Binding(
+                    get: { nearbyName?.showNameNearby ?? false },
+                    set: { enabled in run {
+                        nearbyName = try await model.engine.call("set_show_name_nearby", ["showNameNearby": enabled])
+                    } }
+                )).disabled(nearbyName == nil || busy)
             }
             NavigationLink(value: SettingsPane.blocked) {
                 LinkRow(icon: "person.slash", title: "Blocked people", showsDivider: false)
@@ -231,7 +261,7 @@ struct SettingsPage: View {
              footer: "Local only never uses the internet: the same network, peer‑to‑peer Wi‑Fi and Bluetooth. Changes apply the next time Mycel starts.") {
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 HStack(spacing: Theme.Space.m) {
-                    SettingsIconTile(symbol: "globe")
+                    SettingsIcon(symbol: "globe")
                     Text("Reach people over").mycelType(Theme.Typo.body).foregroundStyle(Theme.ink)
                 }
                 SegmentedChoice(options: ConnectionMode.allCases.map { ($0.rawValue, $0.title) },
@@ -243,7 +273,7 @@ struct SettingsPage: View {
             .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m)
             .overlay(alignment: .bottom) {
                 Rectangle().fill(Theme.lineSoft).frame(height: 1)
-                    .padding(.leading, Theme.Space.l + SettingsIconTile.size + Theme.Space.m)
+                    .padding(.leading, Theme.Space.l + SettingsIcon.size + Theme.Space.m)
             }
             // SCREENS.md §6: only while the chosen mode differs from the running one.
             if let network = monitor.status, network.mode != network.nextMode,
@@ -260,16 +290,20 @@ struct SettingsPage: View {
     }
 
     private var deliverySection: some View {
-        Card(title: "Delivery", footer: holdingFootnote) {
+        Card(title: "Delivery", footerText: holdingFootnote.map { Text($0) }) {
             CardRow(icon: "arrow.left.arrow.right", title: "Help deliver messages for others") {
                 RowToggle(label: "Help deliver messages for others", isOn: Binding(get: { carrier?.enabled ?? false }, set: { enabled in
                     run { carrier = try await model.engine.call("set_carrier", ["enabled": enabled]) }
                 }))
                 .disabled(carrier == nil || (carrier?.available == false && carrier?.enabled == false))
             }
+            NavigationLink(value: SettingsPane.resources) {
+                LinkRow(icon: "externaldrive", title: "Forwarding and storage",
+                        detail: "Manage live traffic and encrypted files for others.")
+            }.buttonStyle(GroupRowButtonStyle())
             NavigationLink(value: SettingsPane.deliveryDevice) {
                 LinkRow(icon: "server.rack", title: "Delivery device",
-                        value: keeper?.enabled == true ? (keeper?.keeperName ?? "Always-on device") : "None",
+                        value: keeper?.enabled == true ? (keeper?.keeperName ?? String(localized: "Always-on device")) : String(localized: "None"),
                         showsDivider: model.backgroundDelivery.endpoint != nil)
             }.buttonStyle(GroupRowButtonStyle())
             WakeDeliveryRows(delivery: model.backgroundDelivery)
@@ -277,25 +311,53 @@ struct SettingsPage: View {
     }
 
     private var notificationsSection: some View {
-        Card(title: "Notifications", footer: "Alerts never include names or message text.") {
+        Card(title: "Notifications", footer: notificationFootnote) {
             // Mycel's own setting; on only when it is on and the system lets Mycel notify.
             CardRow(icon: "bell", title: "Message alerts",
                     detail: permission == .denied ? "Turned off in system settings" : nil,
-                    showsDivider: RingRow.shown(model.backgroundDelivery)) {
+                    showsDivider: true) {
                 RowToggle(label: "Message alerts",
                           isOn: Binding(get: { alertsSetting && permission.map(Self.allowed) == true },
                                         set: setAlerts))
                     .disabled(permission == nil)
             }
+            CardRow(icon: "text.bubble", title: "Show in alerts") {
+                Picker("Show in alerts", selection: $alertDetail) {
+                    Text("Name and message").tag(AlertDetail.nameAndMessage.rawValue)
+                    Text("Name only").tag(AlertDetail.nameOnly.rawValue)
+                    Text("Nothing").tag(AlertDetail.nothing.rawValue)
+                }.labelsHidden().pickerStyle(.menu)
+            }
+            NavigationLink(value: SettingsPane.muted) {
+                LinkRow(icon: "bell.slash", title: "Muted chats",
+                        value: model.mutedChats.count.formatted(),
+                        showsDivider: RingRow.shown(model.backgroundDelivery))
+            }.buttonStyle(GroupRowButtonStyle())
             RingRow(delivery: model.backgroundDelivery)
         }
     }
 
+    private var notificationFootnote: LocalizedStringKey {
+        #if os(iOS)
+        if model.backgroundDelivery.endpoint == nil {
+            return "This build can’t wake Mycel for new messages. Open Mycel to check for updates."
+        }
+        return "Nearby discovery may pause when your device locks. Background wake-ups require an internet connection."
+        #else
+        return "Keep Mycel running to receive alerts on this Mac."
+        #endif
+    }
+
     private var holdingFootnote: String? {
-        guard let carrier, carrier.enabled else { return nil }
-        let count = carrier.heldBundles
-        let d = max(1, carrier.maxRetentionSeconds / 86400)
-        return "Holding \(count) \(count == 1 ? "message" : "messages") for others, kept for up to \(d) \(d == 1 ? "day" : "days")."
+        guard let carrier else { return nil }
+        guard carrier.enabled else {
+            return String(localized: "Delayed delivery is off. Live forwarding and file storage have separate settings.")
+        }
+        let duration = DateComponentsFormatter()
+        duration.allowedUnits = [.day]
+        duration.unitsStyle = .full
+        let retention = duration.string(from: TimeInterval(carrier.maxRetentionSeconds)) ?? "—"
+        return String(localized: "Messages held for others: \(carrier.heldBundles.formatted()). Maximum retention: \(retention).")
     }
 
     private static func allowed(_ status: UNAuthorizationStatus) -> Bool {
@@ -398,15 +460,17 @@ private struct WakeDeliveryRows: View {
     var body: some View {
         if let endpoint = delivery.endpoint {
             let host = endpoint.host ?? endpoint.absoluteString
-            CardRow(icon: "moon.zzz", title: "Deliver while Mycel is closed",
-                    detail: "Uses a wake service at \(host). It never sees your messages or chat names.",
+            CardRow(icon: "moon.zzz", title: "Background wake-ups",
+                    detail: delivery.pausedForNetwork
+                        ? "Paused in Local only. Wake-ups require an internet connection."
+                        : "Uses \(host) to request a sync. The service can’t read messages or chat names.",
                     showsDivider: false) {
                 if delivery.changing { MycelLoader(scale: .small) }
-                RowToggle(label: "Deliver while Mycel is closed", isOn: Binding(get: { delivery.enabled }, set: { value in
+                RowToggle(label: "Background wake-ups", isOn: Binding(get: { delivery.enabled }, set: { value in
                     if value { confirming = true } else { Task { await delivery.setEnabled(false, model: model) } }
-                })).disabled(delivery.changing)
+                })).disabled(delivery.changing || (delivery.pausedForNetwork && !delivery.enabled))
             }
-            .alert("Deliver while Mycel is closed?", isPresented: $confirming) {
+            .alert("Allow background wake-ups?", isPresented: $confirming) {
                 Button("Cancel", role: .cancel) {}
                 Button("Turn on") { Task { await delivery.setEnabled(true, model: model) } }
             } message: {
@@ -431,7 +495,7 @@ private struct RingRow: View {
 
     static func shown(_ delivery: BackgroundDelivery) -> Bool {
         #if os(iOS)
-        return delivery.endpoint != nil && delivery.enabled && VoIPDelivery.configured
+        return delivery.endpoint != nil && delivery.enabled && !delivery.pausedForNetwork && VoIPDelivery.configured
         #else
         return false
         #endif
@@ -454,6 +518,7 @@ private struct RingRow: View {
 
 /// Edit sheet titled "Your name" with Save (SCREENS.md §6.1).
 struct EditNameSheet: View {
+    let sharingNearby: Bool?
     @EnvironmentObject private var model: ChatsModel
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
@@ -470,7 +535,7 @@ struct EditNameSheet: View {
                 TextField("Your name", text: $name).mycelField()
                     .onSubmit(save)
                     .accessibilityLabel("Your name")
-                Text(error ?? "Only people you add see this name.")
+                Text(error ?? (sharingNearby == true ? "People nearby can see this name." : sharingNearby == false ? "Only people you add see this name." : "You can change this name later."))
                     .mycelType(Theme.Typo.meta).foregroundStyle(error == nil ? Theme.ink2 : Theme.danger)
                     .padding(.horizontal, Theme.Space.xs)
                 if saving { MycelLoader(scale: .small).frame(maxWidth: .infinity) }
@@ -521,8 +586,8 @@ struct DeliveryDeviceView: View {
                 Card(footer: "An always-on device keeps your chat history safe while your other devices are off. Its owner can see when devices connect, who is in a group, and message sizes and timing, but not what you wrote.") {
                     if keeper.enabled {
                         CardRow(icon: "server.rack",
-                                title: keeper.keeperName ?? "Always-on device",
-                                detail: "Keeping \(keeper.managedConversations) \(keeper.managedConversations == 1 ? "chat" : "chats")",
+                                verbatim: keeper.keeperName ?? String(localized: "Always-on device"),
+                                detail: String(localized: "Keeping \(keeper.managedConversations) chats"),
                                 showsDivider: false) {
                             Button("Remove") { setKeeper(enabled: false) }.buttonStyle(SecondaryButtonStyle(destructive: true))
                         }
@@ -577,7 +642,7 @@ enum AppearanceChoice: String, CaseIterable, Identifiable {
     case system, light, dark
     var id: String { rawValue }
     var title: String {
-        switch self { case .system: "System"; case .light: "Light"; case .dark: "Dark" }
+        switch self { case .system: String(localized: "System"); case .light: String(localized: "Light"); case .dark: String(localized: "Dark") }
     }
     var scheme: ColorScheme? {
         switch self { case .system: nil; case .light: .light; case .dark: .dark }
@@ -658,5 +723,159 @@ struct SegmentedChoice: View {
         .padding(2)
         .background(Theme.surface3, in: RoundedRectangle(cornerRadius: Theme.Radius.icon + 2, style: .continuous))
         .accessibilityElement(children: .contain)
+    }
+}
+
+// MARK: - Delivery resources
+
+private struct DeliveryResources: View {
+    struct Resources: Decodable {
+        let relay, relayAvailable, cacheAvailable: Bool
+        let cacheMiB, usedBytes: Int
+    }
+
+    @EnvironmentObject private var model: ChatsModel
+    @State private var resources: Resources?
+    @State private var carrier: CarrierStatus?
+    @State private var busy = false
+    @State private var failure: String?
+    @State private var stopping = false
+
+    var body: some View {
+        Page {
+            if let failure {
+                StatusLine(text: failure, isError: true)
+                Button("Try again") { Task { await load() } }.buttonStyle(SecondaryButtonStyle())
+            }
+            if let resources, let carrier {
+                Card(title: "Messages for others",
+                     footer: "Other devices can see delivery details such as device IDs and timing. The messages stay encrypted.") {
+                    ToggleRow(icon: "clock", "Help deliver messages for others",
+                              detail: "Hold encrypted messages for up to seven days and pass them on later.",
+                              isOn: Binding(get: { carrier.enabled }, set: { enabled in
+                        apply { self.carrier = try await model.engine.call("set_carrier", ["enabled": enabled]) }
+                    })).disabled(!carrier.available && !carrier.enabled)
+                    ValueRow(icon: "tray", title: "Held for delivery",
+                             value: usage(carrier.heldBytes, of: carrier.capacityBytes))
+                    ToggleRow(icon: "arrow.triangle.swap", "Forward live traffic",
+                              detail: resources.relayAvailable ? "Use this device as a hop while connected." : "Unavailable on this network.",
+                              isOn: Binding(get: { resources.relay }, set: { value in
+                        change(["relay": value])
+                    }), showsDivider: false).disabled(!resources.relayAvailable && !resources.relay)
+                }
+                Card(title: "Encrypted files for others",
+                     footer: "This limit applies only to files held for other people. Files from your own chats are separate.") {
+                    CardRow(icon: "externaldrive", title: "Storage limit") {
+                        Picker("Storage limit", selection: Binding(get: { resources.cacheMiB }, set: { limit in
+                            change(["cacheMiB": limit])
+                        })) {
+                            Text("Off").tag(0)
+                            ForEach(Set([64, 256, 1024, resources.cacheMiB]).sorted().filter { $0 > 0 }, id: \.self) { limit in
+                                Text(verbatim: size(limit * 1_048_576)).tag(limit)
+                            }
+                        }
+                        .labelsHidden().pickerStyle(.menu).disabled(!resources.cacheAvailable)
+                        .accessibilityIdentifier("cacheLimit")
+                    }
+                    ValueRow(icon: "doc", title: "In use", value: size(resources.usedBytes), showsDivider: false)
+                }
+                if carrier.enabled || resources.relay || resources.cacheMiB > 0 {
+                    Button("Turn off all three", role: .destructive) { stopping = true }
+                        .buttonStyle(SecondaryButtonStyle(destructive: true))
+                        .accessibilityIdentifier("stopHelping")
+                } else {
+                    Label("This device isn’t helping with delivery for others.", systemImage: "checkmark.circle")
+                        .accessibilityIdentifier("helpingStopped")
+                        .mycelType(Theme.Typo.preview).foregroundStyle(Theme.ink2)
+                }
+            } else if failure == nil { MycelLoader(scale: .small).frame(maxWidth: .infinity) }
+        }
+        .disabled(busy)
+        .settingsTitle("Forwarding and storage")
+        .task { await load() }
+        .confirmationDialog("Stop helping with delivery?", isPresented: $stopping, titleVisibility: .visible) {
+            Button("Stop helping", role: .destructive) {
+                apply {
+                    // Keep the response to each write, even if the second fails.
+                    if carrier?.enabled == true || carrier?.available == true {
+                        self.carrier = try await model.engine.call("set_carrier", ["enabled": false])
+                    }
+                    var args: [String: Any] = ["relay": false]
+                    if resources?.cacheAvailable == true { args["cacheMiB"] = 0 }
+                    self.resources = try await model.engine.call("set_resource_settings", args)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Stop carrying messages, forwarding live traffic and storing encrypted files for others. You can still send and receive your own messages.")
+        }
+    }
+
+    private func size(_ bytes: Int) -> String {
+        let format = ByteCountFormatter()
+        format.countStyle = .binary
+        format.allowsNonnumericFormatting = false
+        return format.string(fromByteCount: Int64(bytes))
+    }
+
+    private func usage(_ bytes: Int, of total: Int) -> String {
+        String(localized: "\(size(bytes)) of \(size(total))")
+    }
+
+    private func load() async {
+        failure = nil
+        do {
+            resources = try await model.engine.call("resource_settings")
+            carrier = try await model.engine.call("carrier_status")
+        } catch { failure = error.localizedDescription }
+    }
+
+    private func change(_ args: [String: Any]) {
+        apply { resources = try await model.engine.call("set_resource_settings", args) }
+    }
+
+    private func apply(_ change: @escaping @MainActor () async throws -> Void) {
+        guard !busy else { return }
+        busy = true
+        failure = nil
+        Task {
+            defer { busy = false }
+            do { try await change() } catch { failure = error.localizedDescription }
+        }
+    }
+}
+
+private struct MutedConversations: View {
+    @EnvironmentObject private var model: ChatsModel
+    @State private var restored: Set<String> = []
+
+    private var chats: [Chat] {
+        model.chats.filter { !$0.isSelfChat && !$0.request && (model.preferences.get($0).muted || restored.contains($0.stableID)) }
+    }
+
+    var body: some View {
+        Page {
+            Card(title: "Muted chats",
+                 footer: "Muting applies on this device. To mute a new chat, open its chat info.") {
+                let visible = chats
+                if visible.isEmpty {
+                    CardRow(icon: "bell", title: "No muted chats", showsDivider: false)
+                }
+                ForEach(visible) { chat in
+                    let muted = model.preferences.get(chat).muted
+                    CardRow(icon: muted ? "bell.slash" : "bell", verbatim: chat.title,
+                            detail: model.preferences.get(chat).archived ? String(localized: "Archived") : nil,
+                            showsDivider: chat.id != visible.last?.id) {
+                        Button(muted ? "Unmute" : "Mute") {
+                            restored.insert(chat.stableID)
+                            model.update(chat) { $0.muted = !muted }
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .accessibilityLabel(muted ? Text("Unmute \(chat.title)") : Text("Mute \(chat.title)"))
+                    }
+                }
+            }
+        }
+        .settingsTitle("Muted chats")
     }
 }

@@ -53,7 +53,8 @@ async fn syncs_reuse_one_connection_and_redial_after_restart() {
     }
     eprintln!("first sync (with handshake) {first:?}, then {:?} per sync on the pooled connection", later / N as u32);
     // Card and ephemeral messages ride the same connection.
-    assert_eq!(bob.fetch_card(alice.id()).await.unwrap().name, "alice");
+    // (no name in it: alice doesn't show it to strangers)
+    assert_eq!(bob.fetch_card(alice.id()).await.unwrap().name, "");
     let mut events = alice.subscribe();
     bob.send_ephemeral(space, b"typing".to_vec()).unwrap();
     tokio::time::timeout(Duration::from_secs(5), async {

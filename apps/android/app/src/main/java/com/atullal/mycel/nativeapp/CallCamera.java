@@ -20,6 +20,7 @@ import java.util.function.Consumer;
 
 /** Camera and encoder are owned by the video worker looper. */
 final class CallCamera {
+    private final Context context;
     private final CameraManager manager;
     private final Handler worker;
     private final String call;
@@ -35,6 +36,7 @@ final class CallCamera {
     private boolean front = true;
 
     CallCamera(Context context, Handler worker, String call, Consumer<String> failure) {
+        this.context = context.getApplicationContext();
         manager = context.getSystemService(CameraManager.class);
         this.worker = worker;
         this.call = call;
@@ -50,6 +52,11 @@ final class CallCamera {
         if (targets == null) {
             stop();
             return;
+        }
+        if (context.checkSelfPermission(android.Manifest.permission.CAMERA)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            stop();
+            throw new SecurityException("Camera permission required");
         }
         int width = Math.max(64, Math.min(1280, targets.getInt("width"))),
                 height = Math.max(64, Math.min(720, targets.getInt("height")));

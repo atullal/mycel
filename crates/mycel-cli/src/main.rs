@@ -5,6 +5,9 @@
 //! - `mycel id`     : print this device's contact code
 //! - `mycel call`   : invoke one runtime command against a running `serve`
 
+mod command;
+
+use command::{MAX_COMMAND_BYTES, command_args};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -222,6 +225,30 @@ struct TokenQ {
     t: Option<String>,
 }
 
+// A command that reads a file must use the exact path returned by /api/upload.
+// In particular, setting a profile photo must follow the same rule as sending
+// a message. A null path clears a photo without reading anything.
+async fn validate_uploads(data_dir: &Path, cmd: &str, args: &Value) -> Result<(), &'static str> {
+    let paths = match cmd {
+        "send_message" => match args.get("attachments") {
+            None | Some(Value::Null) => return Ok(()),
+            Some(Value::Array(files)) => files.as_slice(),
+            _ => return Err("expected a list of uploaded files"),
+        },
+        "set_photo" => match args.get("path") {
+            Some(Value::Null) => return Ok(()),
+            Some(file) => std::slice::from_ref(file),
+            None => return Err("expected an uploaded photo or null"),
+        },
+        _ => return Ok(()),
+    };
+    for path in paths {
+        let raw = path.as_str().ok_or("expected an uploaded file path")?;
+        http_file(data_dir, raw, FileAccess::UploadOnly).await.map_err(|_| "upload this file first")?;
+    }
+    Ok(())
+}
+
 async fn api_cmd(
     State(app): State<Shared>,
     headers: HeaderMap,
@@ -231,30 +258,13 @@ async fn api_cmd(
     if let Err(r) = guard(&app, &headers, None) {
         return r;
     }
-    let args: Value = if body.is_empty() {
-        Value::Null
-    } else {
-        match serde_json::from_slice(&body) {
-            Ok(v) => v,
-            Err(e) => return (StatusCode::BAD_REQUEST, Json(json!({"error": format!("{e:#}")}))).into_response(),
-        }
+    let bad_request = |error: &'static str| (StatusCode::BAD_REQUEST, Json(json!({"error": error}))).into_response();
+    let args = match command_args(&body) {
+        Ok(args) => args,
+        Err(error) => return bad_request(error),
     };
-    // Browser-supplied attachment paths must come from our own upload folder.
-    if cmd == "send_message"
-        && let Some(paths) = args.get("attachments").and_then(|a| a.as_array())
-    {
-        let uploads = app.rt.data_dir().join("uploads");
-        for p in paths {
-            let ok = p
-                .as_str()
-                .and_then(|p| Path::new(p).canonicalize().ok())
-                .zip(uploads.canonicalize().ok())
-                .is_some_and(|(p, root)| p.starts_with(root));
-            if !ok {
-                return (StatusCode::BAD_REQUEST, Json(json!({"error": "attachments must be uploaded first"})))
-                    .into_response();
-            }
-        }
+    if let Err(error) = validate_uploads(app.rt.data_dir(), &cmd, &args).await {
+        return bad_request(error);
     }
     match dispatch(&app.rt, &cmd, args).await {
         Ok(v) => Json(v).into_response(),
@@ -349,22 +359,68 @@ struct FileQ {
     t: Option<String>,
 }
 
+#[derive(Clone, Copy)]
+enum FileAccess {
+    UploadOnly,
+    Read,
+}
+
+/// A browser echoes a path issued by the runtime. Resolve it against the
+/// server's own directory entries, without opening an arbitrary query path.
+/// Both stores use one directory per file, named with a random upload ID or
+/// a blob hash. Reject staging directories and links at every level.
+async fn http_file(data_dir: &Path, raw: &str, access: FileAccess) -> Result<PathBuf, StatusCode> {
+    let forbidden = StatusCode::FORBIDDEN;
+    let missing = StatusCode::NOT_FOUND;
+    let relative = Path::new(raw).strip_prefix(data_dir).map_err(|_| forbidden)?;
+    let mut parts = relative.iter();
+    let (root, digits) = match (parts.next().and_then(|s| s.to_str()), access) {
+        (Some("uploads"), _) => (data_dir.join("uploads"), 16),
+        (Some("files"), FileAccess::Read) => (data_dir.join("files"), 64),
+        _ => return Err(forbidden),
+    };
+    let id = parts.next().and_then(|s| s.to_str()).ok_or(forbidden)?;
+    if id.len() != digits || !id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        return Err(forbidden);
+    }
+    let name = parts.next().ok_or(forbidden)?;
+    // Downloads are decrypted to a hidden .part file before the final rename.
+    if parts.next().is_some() || name.to_str().is_none_or(|s| s.starts_with('.')) {
+        return Err(forbidden);
+    }
+    let directory = root.join(id);
+    for dir in [&root, &directory] {
+        if !tokio::fs::symlink_metadata(dir).await.map_err(|_| missing)?.is_dir() {
+            return Err(forbidden);
+        }
+    }
+    let mut entries = tokio::fs::read_dir(directory).await.map_err(|_| missing)?;
+    while let Some(entry) = entries.next_entry().await.map_err(|_| missing)? {
+        if entry.file_name() == name {
+            let path = entry.path();
+            if path.as_os_str() != raw || !entry.file_type().await.map_err(|_| missing)?.is_file() {
+                return Err(forbidden);
+            }
+            return Ok(path);
+        }
+    }
+    Err(missing)
+}
+
 /// Serve a local file — only from inside the data dir. Streamed, with
 /// Range support (video seeking, multi-GB files).
 async fn api_file(State(app): State<Shared>, Query(q): Query<FileQ>, req: Request) -> Response {
     if let Err(r) = guard(&app, req.headers(), q.t.as_deref()) {
         return r;
     }
-    let Ok(path) = Path::new(&q.path).canonicalize() else {
-        return StatusCode::NOT_FOUND.into_response();
+    serve_attachment(app.rt.data_dir(), &q.path, req).await
+}
+
+async fn serve_attachment(data_dir: &Path, raw: &str, req: Request) -> Response {
+    let path = match http_file(data_dir, raw, FileAccess::Read).await {
+        Ok(path) => path,
+        Err(status) => return status.into_response(),
     };
-    // Only attachments: never identity.key, the database, or anything else.
-    let allowed = ["files", "uploads"]
-        .iter()
-        .any(|d| app.rt.data_dir().join(d).canonicalize().is_ok_and(|root| path.starts_with(root)));
-    if !allowed || !path.is_file() {
-        return StatusCode::FORBIDDEN.into_response();
-    }
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     match ServeFile::new(&path).try_call(req).await {
         Ok(resp) if resp.status().is_success() => {
@@ -468,7 +524,7 @@ async fn serve(dev: DeviceArgs, http: SocketAddr, ui: Option<PathBuf>) -> Result
         .route("/", get(serve_index))
         .route("/index.html", get(serve_index))
         .route("/api/health", get(health))
-        .route("/api/cmd/{cmd}", post(api_cmd))
+        .route("/api/cmd/{cmd}", post(api_cmd).layer(DefaultBodyLimit::max(MAX_COMMAND_BYTES)))
         .route("/api/events", get(api_events))
         .route("/api/video", get(api_video))
         // uploads stream to disk: no body size limit
@@ -527,4 +583,124 @@ async fn call(http: SocketAddr, data: &Path, command: &str, args: &str) -> Resul
         std::process::exit(1);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    struct Profile(PathBuf);
+
+    impl Profile {
+        fn new() -> Self {
+            let dir = std::env::temp_dir().join(format!("mycel-cli-{:016x}", mycel_node::crypto::random_u64()));
+            fs::create_dir(&dir).unwrap();
+            Self(dir)
+        }
+
+        fn file(&self, store: &str, id: &str) -> PathBuf {
+            let folder = self.0.join(store).join(id);
+            fs::create_dir_all(&folder).unwrap();
+            let file = folder.join("測試 1.txt");
+            fs::write(&file, b"example").unwrap();
+            file
+        }
+    }
+
+    impl Drop for Profile {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn command_envelope_accepts_existing_callers_and_bounds_valid_json() {
+        for raw in ["", "null", "{}", r#"{"notice":{"type":"networkModeReset"}}"#] {
+            assert!(command_args(raw.as_bytes()).is_ok());
+        }
+        let text = json!({"body": "\0".repeat(mycel_node::chat::MAX_BODY)});
+        let group = json!({"members": vec!["a".repeat(64); mycel_node::trust::MAX_MEMBERS]});
+        for args in [text, group] {
+            assert_eq!(command_args(&serde_json::to_vec(&args).unwrap()).unwrap(), args);
+        }
+        let mut body = b"{}".to_vec();
+        body.resize(MAX_COMMAND_BYTES, b' ');
+        assert!(command_args(&body).is_ok());
+        body.push(b' ');
+        assert!(command_args(&body).is_err());
+        for raw in ["[1]", "true", "42", "{", "{} {}"] {
+            assert!(command_args(raw.as_bytes()).is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn downloads_support_ranges_but_only_staged_files_can_be_sent() {
+        let profile = Profile::new();
+        let upload = profile.file("uploads", "0123456789abcdef");
+        let saved = profile.file("files", &"b".repeat(64));
+        for path in [&upload, &saved] {
+            let req = Request::builder().header(header::RANGE, "bytes=1-3").body(Body::empty()).unwrap();
+            let response = serve_attachment(&profile.0, path.to_str().unwrap(), req).await;
+            assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+            assert_eq!(response.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+            assert_eq!(response.headers()[header::CONTENT_SECURITY_POLICY], "sandbox");
+            assert_eq!(axum::body::to_bytes(response.into_body(), 3).await.unwrap(), "xam");
+            let good = path == &upload;
+            let msg = json!({"attachments": [path]});
+            assert_eq!(validate_uploads(&profile.0, "send_message", &msg).await.is_ok(), good);
+            assert_eq!(validate_uploads(&profile.0, "set_photo", &json!({"path": path})).await.is_ok(), good);
+        }
+        assert!(validate_uploads(&profile.0, "set_photo", &json!({"path": null})).await.is_ok());
+        assert!(validate_uploads(&profile.0, "send_message", &json!({"body": "hi"})).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn file_access_requires_the_exact_server_path() {
+        let profile = Profile::new();
+        let path = profile.file("uploads", "0123456789abcdef");
+        let dir = path.parent().unwrap();
+        let key = profile.0.join("identity.key");
+        fs::write(&key, b"test").unwrap();
+        fs::create_dir(dir.join("folder")).unwrap();
+        let saved = profile.file("files", &"a".repeat(64));
+        let partial = saved.with_file_name(".0123456789abcdef.part");
+        fs::write(&partial, b"partial").unwrap();
+        for rejected in [
+            key,
+            partial,
+            dir.join("folder"),
+            dir.join("..").join("..").join("identity.key"),
+            dir.join(".").join(path.file_name().unwrap()),
+            profile.file("uploads", "unrecognized"),
+            profile.file("files", ".incoming-0123456789abcdef"),
+        ] {
+            let result = http_file(&profile.0, rejected.to_str().unwrap(), FileAccess::Read).await;
+            assert_eq!(result, Err(StatusCode::FORBIDDEN));
+        }
+        let missing = dir.join("missing");
+        assert_eq!(
+            http_file(&profile.0, missing.to_str().unwrap(), FileAccess::Read).await,
+            Err(StatusCode::NOT_FOUND)
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn symlinks_are_refused_at_every_store_level() {
+        use std::os::unix::fs::symlink;
+        let profile = Profile::new();
+        let path = profile.file("uploads", "0123456789abcdef");
+        for original in [&path as &Path, path.parent().unwrap(), path.parent().unwrap().parent().unwrap()] {
+            let aside = profile.0.join("aside");
+            fs::rename(original, &aside).unwrap();
+            symlink(&aside, original).unwrap();
+            assert_eq!(
+                http_file(&profile.0, path.to_str().unwrap(), FileAccess::Read).await,
+                Err(StatusCode::FORBIDDEN)
+            );
+            fs::remove_file(original).unwrap();
+            fs::rename(&aside, original).unwrap();
+        }
+    }
 }

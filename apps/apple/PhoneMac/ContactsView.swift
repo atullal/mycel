@@ -67,7 +67,7 @@ struct ContactsRoot: View {
                 if !inPanel {
                     ContactsHeader(title: "Contacts", back: nil) {
                         #if os(iOS)
-                        Button("Done") { dismiss() }.font(Theme.bodyStrong).foregroundStyle(Theme.accent)
+                        Button("Done") { dismiss() }.font(Theme.name).foregroundStyle(Theme.accent)
                         #endif
                     }
                 }
@@ -222,7 +222,7 @@ struct ContactsRoot: View {
     private func statusText(_ person: ContactEntry) -> String? {
         if blocked.contains(person.id) { return "Blocked" }
         if person.awaitingKeys { return "Waiting to connect once before you can start a chat" }
-        return presence.presence(of: person.id)?.label ?? "Not reachable"
+        return presence.presence(of: person.id)?.label ?? "No live connection"
     }
 
     private func goBack() {
@@ -280,11 +280,11 @@ private struct ContactsHeader<Trailing: View>: View {
             HStack(spacing: Theme.Space.s) {
                 if let back {
                     Button(action: back) { Image(systemName: "chevron.left") }
-                        .buttonStyle(IconButtonStyle())
+                        .buttonStyle(QuietIconButtonStyle())
                         .accessibilityLabel("Back")
                         .keyboardShortcut("[", modifiers: .command)
                 }
-                Text(title).font(Theme.display(22)).foregroundStyle(Theme.ink).lineLimit(1)
+                Text(title).mycelType(Theme.Typo.emptyTitle).foregroundStyle(Theme.ink).lineLimit(1)
                 Spacer()
                 trailing
             }
@@ -330,7 +330,7 @@ private struct ContactDetails: View {
         Page {
             VStack(spacing: Theme.Space.m) {
                 Avatar(key: person.id, size: Theme.Size.avatarLarge)
-                Text(person.displayName).font(Theme.display(26)).foregroundStyle(Theme.ink)
+                Text(person.displayName).mycelType(Theme.Typo.emptyTitle).foregroundStyle(Theme.ink)
                     .multilineTextAlignment(.center)
                 if blocked {
                     Text("Blocked").font(Theme.meta).foregroundStyle(Theme.danger)
@@ -364,11 +364,11 @@ private struct ContactDetails: View {
                 Button {
                     if blocked { setBlocked(false) } else { confirmBlock = true }
                 } label: {
-                    CardRow(icon: "hand.raised", iconTint: Theme.danger,
+                    CardRow(icon: "hand.raised", destructive: true,
                             title: blocked ? "Unblock \(person.firstName)" : "Block \(person.firstName)")
                 }.buttonStyle(.plain)
                 Button { confirmRemove = true } label: {
-                    CardRow(icon: "xmark", iconTint: Theme.danger, title: "Remove contact", showsDivider: false) {
+                    CardRow(icon: "xmark", destructive: true, title: "Remove contact", showsDivider: false) {
                         Disclosure()
                     }
                 }.buttonStyle(.plain)
@@ -389,7 +389,7 @@ private struct ContactDetails: View {
             VStack(spacing: Theme.Space.s) {
                 Image(systemName: icon).font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.accent)
                     .frame(width: 44, height: 44).background(Theme.accentSoft, in: Circle())
-                Text(title).font(Theme.caption).foregroundStyle(Theme.ink)
+                Text(title).mycelType(Theme.Typo.bubbleMeta.weight(.medium)).foregroundStyle(Theme.ink)
             }
             .frame(maxWidth: .infinity).contentShape(Rectangle())
         }

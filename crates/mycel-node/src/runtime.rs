@@ -15,7 +15,9 @@ use mycel_kit_chat::alerts::{self, AlertPolicy, ChatAlert, Latest, ThreadState};
 #[cfg(test)]
 use mycel_kit_chat::reduce;
 use mycel_kit_chat::thread::{self as chat_thread, Direct, Membership, Source};
-use mycel_kit_chat::{AttachmentRef, ChatOp, ChatSignal, ChatState, ChatView, ProfileHistory, messages_feed};
+use mycel_kit_chat::{
+    AttachmentRef, ChatOp, ChatSignal, ChatState, ChatView, PhotoHistory, ProfileHistory, messages_feed,
+};
 use mycel_net::{ExtraProtocol, NetEvent, NetMode, Node, NodeOptions, PathKind, PeerState};
 use mycel_sync::{FeedCursor, Replica};
 use mycel_trust::{Role, SpaceId};
@@ -29,10 +31,14 @@ mod call_wake;
 mod contacts;
 mod device_link;
 mod downloads;
+mod group_invites;
 mod keeper;
 mod mentions;
 pub mod privacy;
+#[cfg(test)]
+mod profile_tests;
 pub mod recovery;
+mod resources;
 #[cfg(test)]
 mod return_tests;
 mod space_keys;
@@ -41,6 +47,8 @@ pub use contacts::{
     encode_contact_code_with_hints, encode_short_contact_code, parse_contact_code,
 };
 
+const SELF_CHAT: &str = "self-chat-v1";
+const CARRIER_PREFERENCE: &str = "carrier-consent";
 const ATTACHMENT_AAD: &[u8] = b"mycel/v0/attachment";
 /// Transfer progress events are throttled to one per this interval.
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
@@ -141,8 +149,10 @@ pub struct RuntimeOptions {
     pub data_dir: PathBuf,
     pub mode: NetworkMode,
     pub name: Option<String>,
-    /// The name a brand-new profile gets when `name` is `None` (instead of
-    /// the computer's name). Ignored once the profile has a name.
+    /// The name a brand-new profile gets when `name` is `None`. Without
+    /// one it has no name (`""`) until the user picks one: Mycel never
+    /// falls back to the computer's or the device's name, and advertises
+    /// no name meanwhile. Ignored once the profile has a name.
     pub default_name: Option<String>,
     /// Keeper: accept every space we're added to, never post, just relay.
     pub keeper: bool,
@@ -157,6 +167,9 @@ pub struct Runtime {
     store: Arc<DbStore>,
     events: broadcast::Sender<Event>,
     name: Mutex<String>,
+    /// This device's profile photo (`set_photo`), kept in the chunk store
+    /// under [`photo_owner`].
+    photo: Mutex<Option<AttachmentRef>>,
     contacts: Arc<Mutex<BTreeMap<SignPk, StoredContact>>>,
     /// Contacts added from a short contact code whose keys (their signed
     /// card) haven't been fetched yet, with the name the code gave.
@@ -170,6 +183,8 @@ pub struct Runtime {
     next_mode: Mutex<NetworkMode>,
     keeper: bool,
     carrier_settings: Mutex<()>,
+    resources: Mutex<resources::Preferences>,
+    relay_available: bool,
     text_send_lock: Mutex<()>,
     default_keeper: Mutex<keeper::KeeperPlan>,
     /// Reduced chat views, invalidated whenever a space changes.
@@ -191,7 +206,9 @@ pub struct Runtime {
     /// Keep local Start chat calls idempotent, including double taps and
     /// concurrent callers. Transport discovery never defines chat identity.
     direct_chat_creation: Mutex<()>,
+    self_chat_id: Mutex<Option<SpaceId>>,
     device_link_lock: Mutex<()>,
+    group_invites: Mutex<group_invites::Pending>,
     continuation_people_cache: Mutex<device_link::PeopleCache>,
     call_wake_receipts: Mutex<()>,
     /// Names people announced (Profile ops), across all conversations.
@@ -201,6 +218,9 @@ pub struct Runtime {
     /// Current display entry is separate from timestamp high-water: a causal
     /// rename after clock rollback must not let stale snapshots win again.
     announced_current: Mutex<HashMap<SignPk, Hash32>>,
+    /// Photos people announced (Photo ops), across all conversations, chosen
+    /// the way names are.
+    announced_photos: Mutex<AnnouncedPhotos>,
     /// Conversations from non-contacts awaiting accept/decline: space → inviter.
     requests: Arc<Mutex<BTreeMap<SpaceId, SignPk>>>,
     /// Just-accepted invites not yet classified (see `invite_policy`).
@@ -349,6 +369,39 @@ fn now_ms() -> u64 {
 }
 
 const NOTICES: &str = "notices";
+/// The device preference "Show my name to people nearby" (postcard `bool`).
+const SHOW_NAME_NEARBY: &str = "show-name-nearby";
+/// This device's profile photo (postcard `AttachmentRef`).
+const PHOTO: &str = "photo";
+
+/// The chunk-store owner that keeps this device's current profile photo,
+/// whatever conversations it is in (each also keeps the ones posted there).
+fn photo_owner(me: &SignPk) -> Hash32 {
+    Hash32::digest("mycel/v0/profile-photo", &me.0)
+}
+
+/// The saved profile photo. An unreadable one is forgotten rather than
+/// stopping startup: the photo can be set again.
+fn load_photo(store: &DbStore) -> Option<AttachmentRef> {
+    store.kv_decode::<AttachmentRef>(PHOTO).unwrap_or_else(|e| {
+        eprintln!("mycel: forgetting an unreadable profile photo: {e:#}");
+        None
+    })
+}
+
+/// A JPEG starts with a start-of-image marker and another marker.
+fn is_jpeg(bytes: &[u8]) -> bool {
+    bytes.starts_with(&[0xFF, 0xD8, 0xFF])
+}
+
+/// The photos people announced, across conversations, chosen like names
+/// (`Runtime::learn_profiles`): `photos` holds `None` for a removed photo.
+#[derive(Default)]
+struct AnnouncedPhotos {
+    photos: HashMap<SignPk, Option<AttachmentRef>>,
+    versions: HashMap<SignPk, (u64, Hash32)>,
+    current: HashMap<SignPk, Hash32>,
+}
 
 /// Startup notices last until the user dismisses them (`dismiss_notice`): a
 /// phone may start Mycel in the background, where nobody sees this run's
@@ -426,50 +479,6 @@ fn parse_space(s: &str) -> Result<SpaceId> {
 
 fn parse_hash(s: &str) -> Result<Hash32> {
     Ok(Hash32(parse32(s)?))
-}
-
-/// A friendly default name: the computer's name.
-fn default_device_name() -> String {
-    #[cfg(target_os = "macos")]
-    if let Ok(out) = std::process::Command::new("scutil").args(["--get", "ComputerName"]).output()
-        && out.status.success()
-    {
-        let n = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if !n.is_empty() {
-            return n.chars().take(64).collect();
-        }
-    }
-    #[cfg(target_os = "android")]
-    if let Some(model) = android_property("ro.product.model") {
-        return model.chars().take(64).collect();
-    }
-    // Windows sets COMPUTERNAME; Linux desktops rarely export HOSTNAME to apps.
-    let env_name = |var: &str| std::env::var(var).ok().map(|h| h.trim().to_string()).filter(|h| !h.is_empty());
-    env_name("COMPUTERNAME")
-        .or_else(|| env_name("HOSTNAME"))
-        .or_else(|| {
-            std::fs::read_to_string("/etc/hostname")
-                .ok()
-                .map(|h| h.trim().to_string())
-                .filter(|h| !h.is_empty() && h != "localhost")
-        })
-        .map(|n| n.chars().take(64).collect())
-        .unwrap_or_else(|| "Mycel user".into())
-}
-
-/// An Android system property such as `ro.product.model` ("Pixel 7").
-#[cfg(target_os = "android")]
-fn android_property(name: &str) -> Option<String> {
-    let key = std::ffi::CString::new(name).ok()?;
-    let mut value = [0 as std::ffi::c_char; 92]; // PROP_VALUE_MAX
-    // SAFETY: the key is NUL-terminated and the buffer has PROP_VALUE_MAX bytes.
-    let n = unsafe { libc::__system_property_get(key.as_ptr(), value.as_mut_ptr()) };
-    if n <= 0 {
-        return None;
-    }
-    // SAFETY: __system_property_get NUL-terminates what it wrote.
-    let s = unsafe { std::ffi::CStr::from_ptr(value.as_ptr()) }.to_string_lossy().trim().to_string();
-    (!s.is_empty()).then_some(s)
 }
 
 fn guess_mime(name: &str) -> &'static str {
@@ -564,8 +573,28 @@ impl Runtime {
         opts: RuntimeOptions,
         configure: impl FnOnce(SignPk, &mut NodeOptions),
     ) -> Result<Arc<Runtime>> {
+        Self::open_inner(opts, false, configure).await
+    }
+
+    /// Persist the first native setup choice after provisioning the identity,
+    /// before opening the database or starting any discovery or transport.
+    /// An existing profile's local-only preference always takes priority.
+    pub async fn open_with_initial_mode(opts: RuntimeOptions) -> Result<Arc<Runtime>> {
+        anyhow::ensure!(!opts.keeper && opts.mode != NetworkMode::Local, "invalid initial network mode");
+        Self::open_inner(opts, true, |_, _| {}).await
+    }
+
+    async fn open_inner(
+        mut opts: RuntimeOptions,
+        initial_choice: bool,
+        configure: impl FnOnce(SignPk, &mut NodeOptions),
+    ) -> Result<Arc<Runtime>> {
         let dir = opts.data_dir;
         let profile_lock = crate::identity::ProfileLock::acquire(&dir)?;
+        anyhow::ensure!(
+            !dir.join(".private-metadata-v1").try_exists()?,
+            "Unsupported protected profile. Open with a compatible version."
+        );
         let identity = crate::identity::load(&dir, &profile_lock)?;
         let keys = Arc::new(identity.keys);
         let mut notices = Vec::new();
@@ -574,6 +603,11 @@ impl Runtime {
         }
         // Validate persisted mode before opening any network transport.
         let next_mode = match Self::saved_network_mode(&dir) {
+            Ok(None) if initial_choice => {
+                let word = if opts.mode == NetworkMode::Lan { "lan" } else { "internet" };
+                crate::identity::atomic_write(&dir.join("network-mode"), word.as_bytes(), false)?;
+                opts.mode
+            }
             Ok(mode) => mode.unwrap_or(opts.mode),
             Err(error) => {
                 // Never widen to the internet on a guess, and never refuse to
@@ -586,6 +620,9 @@ impl Runtime {
                 NetworkMode::Lan
             }
         };
+        if initial_choice {
+            opts.mode = next_mode;
+        }
         let store = DbStore::open(dir.join("mycel.redb"))?;
         // Set aside malformed persisted rows before spawning any transport task.
         let (stored_spaces, set_aside) = store.load_spaces()?;
@@ -605,10 +642,12 @@ impl Runtime {
                 if opts.keeper {
                     "Keeper".to_string()
                 } else {
-                    opts.default_name.unwrap_or_else(default_device_name)
+                    opts.default_name.unwrap_or_default()
                 }
             }
         };
+        let show_name_nearby = store.kv_decode::<bool>(SHOW_NAME_NEARBY)?.unwrap_or(false);
+        let photo = load_photo(&store);
         let awaiting: Arc<Mutex<BTreeMap<SignPk, String>>> = Arc::new(Mutex::new(
             store.kv_decode::<Vec<(SignPk, String)>>("contacts-awaiting")?.unwrap_or_default().into_iter().collect(),
         ));
@@ -622,15 +661,31 @@ impl Runtime {
         ));
 
         let mut nopts = NodeOptions::new(net_mode(opts.mode), name.clone());
+        nopts.show_name_nearby = show_name_nearby;
+        // The card served over the network names us only to contacts (and
+        // devices whose code we added): names are revealed once codes are
+        // exchanged. Everyone else learns it from our `Profile` op once we
+        // talk. Codes we share (`profile()`) always carry the name.
+        nopts.card_name_to = {
+            let (contacts, awaiting) = (contacts.clone(), awaiting.clone());
+            Arc::new(move |pk| contacts.lock().contains_key(pk) || awaiting.lock().contains_key(pk))
+        };
         nopts.store = Some(store.clone());
         nopts.blob_dir = Some(dir.join("blobs"));
         nopts.custody_path = Some(dir.join("custody.redb"));
         nopts.port = opts.port;
         if opts.mode != NetworkMode::Local {
-            nopts.links = crate::links::device_links(keys.sign_pk(), &name);
+            // (each link gets the name Node advertises: `Node::set_show_name_nearby`)
+            nopts.links = crate::links::device_links(keys.sign_pk(), if show_name_nearby { &name } else { "" });
             nopts.mesh = crate::links::mesh_options();
             if let Some(cfg) = nopts.mesh.as_mut().and_then(|m| m.store_and_forward.as_mut()) {
-                cfg.carry = matches!(crate::identity::read_optional(&dir.join("carrier-consent"), 3), Ok(Some(value)) if value == b"yes");
+                // Only a missing preference gets the app default. Never override an
+                // explicit opt-out or enable carrying on a damaged preference.
+                cfg.carry = match crate::identity::read_optional(&dir.join(CARRIER_PREFERENCE), 3) {
+                    Ok(None) => !opts.keeper,
+                    Ok(Some(value)) => value == b"yes",
+                    Err(_) => false,
+                };
             }
         }
         // Which outside services the internet mode uses, and the DHT nodes
@@ -738,6 +793,12 @@ impl Runtime {
             mycel_rules::RulesEngine::load(CHAT_RULES_WASM).map_err(|e| anyhow!("chat rules failed to load: {e:?}"))?;
         nopts.feed_validator = Some(Arc::new(WasmRules(engine)));
         configure(keys.sign_pk(), &mut nopts);
+        let resources = resources::Preferences::load(&dir);
+        let relay_available = nopts.mesh.as_ref().is_some_and(|mesh| mesh.relay);
+        if let Some(mesh) = nopts.mesh.as_mut() {
+            mesh.relay &= resources.relay;
+        }
+        nopts.cache_budget = resources.budget();
         let node = Node::spawn(keys.clone(), nopts).await?;
         // Files held for others (docs/TRUST.md §7c): contacts before
         // strangers, nothing from blocked devices; and contacts are who we
@@ -755,11 +816,6 @@ impl Runtime {
             }));
             let known = contacts.clone();
             node.set_replica_candidates(Arc::new(move || known.lock().keys().copied().collect()));
-            // `MYCEL_FILE_CACHE_MB`: disk space donated to holding other
-            // people's files (0: none).
-            if let Some(mb) = std::env::var("MYCEL_FILE_CACHE_MB").ok().and_then(|v| v.parse::<u64>().ok()) {
-                node.set_cache_budget(mb.saturating_mul(1024 * 1024));
-            }
             // With the internet, holders are announced and looked up on
             // the Mainline DHT, through the DHT node this device already
             // runs for its records. Never in the local modes (they don't
@@ -799,6 +855,7 @@ impl Runtime {
         }));
         let me = keys.sign_pk();
         let default_keeper = keeper::KeeperPlan::load(&store)?;
+        let self_chat_id = store.kv_decode::<SpaceId>(SELF_CHAT)?;
         let rt = Arc::new_cyclic(|weak| Runtime {
             data_dir: dir,
             _profile_lock: profile_lock,
@@ -807,6 +864,7 @@ impl Runtime {
             store,
             events,
             name: Mutex::new(name),
+            photo: Mutex::new(photo),
             contacts,
             awaiting,
             card_fetches: Default::default(),
@@ -815,6 +873,8 @@ impl Runtime {
             next_mode: Mutex::new(next_mode),
             keeper: opts.keeper,
             carrier_settings: Mutex::new(()),
+            resources: Mutex::new(resources),
+            relay_available,
             text_send_lock: Mutex::new(()),
             default_keeper: Mutex::new(default_keeper),
             views: Mutex::default(),
@@ -823,12 +883,15 @@ impl Runtime {
             first_seen: Mutex::new(first_seen),
             alerts: Mutex::default(),
             direct_chat_creation: Mutex::new(()),
+            self_chat_id: Mutex::new(self_chat_id),
             device_link_lock: Mutex::new(()),
+            group_invites: Mutex::default(),
             continuation_people_cache: Mutex::default(),
             call_wake_receipts: Mutex::new(()),
             announced: Mutex::default(),
             announced_versions: Mutex::default(),
             announced_current: Mutex::default(),
+            announced_photos: Mutex::default(),
             requests,
             arriving,
             hidden,
@@ -960,14 +1023,179 @@ impl Runtime {
         }
         *self.name.lock() = name.clone();
         self.store.kv_put("name", name.clone().into_bytes());
+        // The contact card's name; advertised nearby only if the user chose
+        // that (`set_show_name_nearby`).
         self.node.set_name(&name);
-        // tell every conversation
-        for space in self.node.space_ids() {
-            if self.my_role(&space).is_some_and(Role::can_write) {
-                let _ = self.post(space, ChatOp::Profile { name: name.clone() });
-            }
+        // Tell every conversation we take part in. Not unanswered message
+        // requests, arriving or hidden ones: accepting a request introduces
+        // us there with the name we have then (`introduction`).
+        for space in self.profile_spaces() {
+            let _ = self.post(space, ChatOp::Profile { name: name.clone() });
         }
         Ok(self.profile())
+    }
+
+    /// Whether everyone nearby, not only contacts, sees this device's name.
+    pub fn show_name_nearby(&self) -> NearbyNamePreference {
+        NearbyNamePreference { show_name_nearby: self.node.shows_name_nearby() }
+    }
+
+    /// "Show my name to people nearby" (off by default). Off, the nearby
+    /// advertisements (LAN, peer-to-peer Wi-Fi, Bluetooth, other interfaces)
+    /// carry only this device's key, and the contact card served over the
+    /// network has an empty name except for contacts. People it gives its
+    /// contact code still get its name. A device preference, like
+    /// `set_carrier`.
+    pub fn set_show_name_nearby(&self, show: bool) -> Result<NearbyNamePreference> {
+        self.store.kv_batch_durable(vec![(SHOW_NAME_NEARBY.into(), Some(postcard::to_allocvec(&show)?))])?;
+        self.node.set_show_name_nearby(show);
+        Ok(self.show_name_nearby())
+    }
+
+    /// Set this device's profile photo (`None` removes it), then announce it
+    /// in every conversation it can write in, like `set_name`; new
+    /// conversations get it with the name. `path` is a JPEG of at most
+    /// 256 KB: the apps crop it to 512 × 512 and strip its metadata first.
+    pub async fn set_photo(&self, path: Option<String>) -> Result<Profile> {
+        if self.keeper {
+            bail!("a keeper has no profile photo");
+        }
+        self.store.check_writable()?;
+        let photo = match path {
+            Some(raw) => Some(self.seal_photo(&raw).await?),
+            None => None,
+        };
+        let owner = photo_owner(&self.keys.sign_pk());
+        let saved = photo.as_ref().map(postcard::to_allocvec).transpose()?;
+        if let Err(error) = self.store.kv_batch_durable(vec![(PHOTO.into(), saved)]) {
+            if let (Some(new), Some(store)) = (&photo, self.node.chunk_store()) {
+                store.unpin(&new.blob, &owner);
+            }
+            return Err(error);
+        }
+        let old = std::mem::replace(&mut *self.photo.lock(), photo.clone());
+        // The conversations an old photo was posted to keep their copy.
+        if let (Some(old), Some(store)) = (old, self.node.chunk_store())
+            && photo.as_ref().is_none_or(|p| p.blob != old.blob)
+        {
+            store.unpin(&old.blob, &owner);
+        }
+        for space in self.profile_spaces() {
+            if let Some(p) = &photo
+                && let Err(error) = self.node.add_file(space, p.blob, Vec::new()).await
+            {
+                eprintln!("mycel: profile photo not shared with {space}: {error:#}");
+                continue;
+            }
+            let _ = self.post(space, ChatOp::Photo { photo: photo.clone() });
+        }
+        Ok(self.profile())
+    }
+
+    /// Check and seal a profile photo into the chunk store, kept for this
+    /// device. What was checked is what is sealed: a copy read once.
+    async fn seal_photo(&self, raw: &str) -> Result<AttachmentRef> {
+        let path = crate::files::local_path(raw);
+        let meta = tokio::fs::metadata(&path).await.map_err(|e| crate::files::read_error(&path, e))?;
+        if !meta.is_file() {
+            bail!("{} isn't a regular file", path.display());
+        }
+        if meta.len() > mycel_kit_chat::MAX_PHOTO {
+            bail!("The photo is too large: it can be at most 256 KB");
+        }
+        let bytes = tokio::fs::read(&path).await.map_err(|e| crate::files::read_error(&path, e))?;
+        if bytes.len() as u64 > mycel_kit_chat::MAX_PHOTO {
+            bail!("The photo is too large: it can be at most 256 KB");
+        }
+        if !is_jpeg(&bytes) {
+            bail!("The photo must be a JPEG");
+        }
+        let name = "photo.jpg".to_string();
+        let staged = self.new_upload_path(&name)?;
+        let result = async {
+            tokio::fs::write(&staged, &bytes).await?;
+            let owner = photo_owner(&self.keys.sign_pk());
+            self.encrypt_attachment(owner, None, &staged, name, raw, false).await
+        }
+        .await;
+        if let Some(dir) = staged.parent() {
+            let _ = tokio::fs::remove_dir_all(dir).await;
+        }
+        let photo = result?;
+        anyhow::ensure!(mycel_kit_chat::photo_ok(&photo), "The photo must be a JPEG of at most 256 KB");
+        Ok(photo)
+    }
+
+    /// The conversations this device introduces itself in (name and photo):
+    /// those it can write in, except message requests not yet accepted.
+    fn profile_spaces(&self) -> Vec<SpaceId> {
+        self.node
+            .space_ids()
+            .into_iter()
+            .filter(|space| {
+                self.my_role(space).is_some_and(Role::can_write)
+                    && !self.requests.lock().contains_key(space)
+                    && !self.arriving.lock().contains(space)
+                    && !self.hidden.lock().contains(space)
+            })
+            .collect()
+    }
+
+    /// The ops that introduce this device in a conversation: its name and
+    /// its photo, whichever it has. Call [`Runtime::share_photo`] for the
+    /// conversation once its members are in.
+    fn introduction(&self) -> Vec<ChatOp> {
+        let mut ops = Vec::new();
+        let name = self.name.lock().clone();
+        if !name.is_empty() {
+            ops.push(ChatOp::Profile { name });
+        }
+        if let Some(photo) = self.photo.lock().clone() {
+            ops.push(ChatOp::Photo { photo: Some(photo) });
+        }
+        ops
+    }
+
+    /// Keep this device's photo for `space`, like an attachment posted
+    /// there, and send it to the members in the background (when there is a
+    /// Tokio runtime; otherwise they fetch it when they want it).
+    fn share_photo(&self, space: SpaceId) {
+        let Some(photo) = self.photo.lock().clone() else { return };
+        let Some(store) = self.node.chunk_store() else { return };
+        store.pin(photo.blob, space);
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            let (rt, root) = (self.this.clone(), photo.blob);
+            handle.spawn(async move {
+                let Some(rt) = rt.upgrade() else { return };
+                if let Err(error) = rt.node.add_file(space, root, Vec::new()).await {
+                    eprintln!("mycel: profile photo not sent to {space} yet: {error:#}");
+                }
+            });
+        }
+    }
+
+    /// Someone's profile photo: this device's own, or the one they announced
+    /// most recently in a conversation shared with this device.
+    pub(super) fn photo_of(&self, pk: &SignPk) -> Option<Attachment> {
+        let photo = if *pk == self.keys.sign_pk() {
+            self.photo.lock().clone()
+        } else {
+            self.announced_photos.lock().photos.get(pk).cloned().flatten()
+        };
+        photo.map(|p| self.attachment_view(&p))
+    }
+
+    /// The API's view of an attachment (or a profile photo): fetch it with
+    /// `fetch_attachment(blob)` until `local_path` is set.
+    fn attachment_view(&self, a: &AttachmentRef) -> Attachment {
+        Attachment {
+            blob: a.blob.to_string(),
+            name: sanitize_file_name(&a.name),
+            mime: a.mime.clone(),
+            size: a.size,
+            local_path: self.file_path(a).filter(|p| p.exists()).map(|p| p.to_string_lossy().into_owned()),
+            public: a.chunked_mode() == Some(true),
+        }
     }
 
     /// The devices that might relay for us: contacts, then everyone else in
@@ -995,7 +1223,11 @@ impl Runtime {
         let mut out: Vec<NearbyPeer> = peers
             .into_iter()
             .filter(|(_, p)| p.is_directly_discovered())
-            .map(|(pk, _)| NearbyPeer { id: hex_id(&pk), name: self.name_of(&pk), is_contact: self.is_contact(&pk) })
+            .map(|(pk, p)| NearbyPeer {
+                id: hex_id(&pk),
+                name: self.nearby_name_of(&pk, p.name.as_deref()),
+                is_contact: self.is_contact(&pk),
+            })
             .collect();
         out.sort_by_key(|p| p.name.to_lowercase());
         out
@@ -1005,13 +1237,13 @@ impl Runtime {
         self.node.mesh().map(|mesh| mesh.carrier_status()).unwrap_or_default()
     }
 
-    /// This is a device preference; backups and account migrations do not transfer consent.
+    /// This is a device preference; backups and account migrations do not transfer it.
     pub fn set_carrier(&self, enabled: bool) -> Result<mycel_net::mesh::dtn::CarrierStatus> {
         let _settings = self.carrier_settings.lock();
         let mesh = self.node.mesh().context("nearby carriage is unavailable")?;
         anyhow::ensure!(!enabled || mesh.carrier_status().available, "carrier storage is unavailable");
         crate::identity::atomic_write(
-            &self.data_dir.join("carrier-consent"),
+            &self.data_dir.join(CARRIER_PREFERENCE),
             if enabled { b"yes" } else { b"no" },
             true,
         )?;
@@ -1127,13 +1359,7 @@ impl Runtime {
         if *pk == self.keys.sign_pk() {
             return self.name.lock().clone();
         }
-        let announced = self.announced.lock().get(pk).cloned();
-        if let Some(n) = announced {
-            return n;
-        }
-        let contact_name = self.contacts.lock().get(pk).map(|c| c.name.clone());
-        let contact_name = contact_name.or_else(|| self.awaiting.lock().get(pk).cloned());
-        if let Some(n) = contact_name.filter(|n| !n.is_empty()) {
+        if let Some(n) = self.known_name(pk) {
             return n;
         }
         if let Some(n) = signed_name.filter(|s| !s.is_empty()) {
@@ -1143,6 +1369,25 @@ impl Runtime {
             return n;
         }
         pk.short()
+    }
+
+    /// The name someone else is known by here: signed in a conversation
+    /// shared with this device, else from the contact store.
+    fn known_name(&self, pk: &SignPk) -> Option<String> {
+        let announced = self.announced.lock().get(pk).cloned();
+        if let Some(n) = announced {
+            return Some(n);
+        }
+        let contact_name = self.contacts.lock().get(pk).map(|c| c.name.clone());
+        let contact_name = contact_name.or_else(|| self.awaiting.lock().get(pk).cloned());
+        contact_name.filter(|n| !n.is_empty())
+    }
+
+    /// What the nearby list calls a device: the name it is known by here,
+    /// else the name it advertises, else nothing (the apps say "Someone
+    /// nearby"). Never its key: a stranger who hides its name stays nameless.
+    fn nearby_name_of(&self, pk: &SignPk, advertised: Option<&str>) -> String {
+        self.known_name(pk).or_else(|| advertised.filter(|n| !n.is_empty()).map(str::to_string)).unwrap_or_default()
     }
 
     // ───────────── messaging ─────────────
@@ -1196,7 +1441,7 @@ impl Runtime {
             }
             (state.view().clone(), names)
         };
-        if names && self.learn_profiles(&view.profiles) {
+        if names && (self.learn_profiles(&view.profiles) | self.learn_photos(&view.photo_history)) {
             self.emit(Event::ContactsChanged);
             self.emit(Event::NearbyChanged);
             self.emit(Event::NetworkChanged);
@@ -1228,6 +1473,28 @@ impl Runtime {
                 current.insert(*author, id);
                 changed |= names.get(author).is_none_or(|previous| previous != &history.name);
                 names.insert(*author, history.name.clone());
+            }
+            let peak = history.high_water;
+            versions.entry(*author).and_modify(|previous| *previous = (*previous).max(peak)).or_insert(peak);
+        }
+        changed
+    }
+
+    /// Learn the signed photos in one conversation, exactly as
+    /// `learn_profiles` learns names.
+    fn learn_photos(&self, histories: &HashMap<SignPk, PhotoHistory>) -> bool {
+        let mut announced = self.announced_photos.lock();
+        let AnnouncedPhotos { photos, versions, current } = &mut *announced;
+        let mut changed = false;
+        for (author, history) in histories {
+            let (version, id) = (history.latest, history.latest.1);
+            if current.get(author).is_none()
+                || versions.get(author).is_none_or(|previous| version > *previous)
+                || current.get(author).is_some_and(|previous| id != *previous && history.ids.contains(previous))
+            {
+                current.insert(*author, id);
+                changed |= photos.get(author).is_none_or(|previous| *previous != history.photo);
+                photos.insert(*author, history.photo.clone());
             }
             let peak = history.high_water;
             versions.entry(*author).and_modify(|previous| *previous = (*previous).max(peak)).or_insert(peak);
@@ -1273,6 +1540,7 @@ impl Runtime {
     }
 
     fn require_admin(&self, space: &SpaceId) -> Result<()> {
+        anyhow::ensure!(!self.is_self_chat(space), "Your personal chat stays private");
         match self.my_role(space) {
             Some(Role::Admin) => Ok(()),
             _ => bail!("only admins can do that"),
@@ -1285,10 +1553,12 @@ impl Runtime {
         }
         let me = self.keys.sign_pk();
         let view = self.view(space)?;
-        let (members, my_role) = self.node.with_space(space, |r| (r.members(), r.my_role()))?;
+        let (members, my_role, private_room) =
+            self.node.with_space(space, |r| (r.members(), r.my_role(), Self::has_private_roster(r)))?;
         let mut members: Vec<Member> = members
             .into_iter()
             .map(|(k, role)| Member {
+                photo: if role == Role::Relay { None } else { self.photo_of(&k.sign_pk) },
                 id: hex_id(&k.sign_pk),
                 name: if role == Role::Relay {
                     format!("{} (keeper)", self.name_of(&k.sign_pk))
@@ -1301,7 +1571,9 @@ impl Runtime {
             .collect();
         members.sort_by_key(|m| (!m.is_me, m.name.to_lowercase()));
         let people: Vec<&Member> = members.iter().filter(|m| !m.is_me && m.role != MemberRole::Keeper).collect();
+        let self_chat = self.is_self_chat(space);
         let title = match &view.title {
+            _ if self_chat => "Message yourself".to_owned(),
             Some(t) => t.clone(),
             None if people.is_empty() => "Just you".to_string(),
             None => people.iter().map(|m| m.name.clone()).collect::<Vec<_>>().join(", "),
@@ -1314,12 +1586,19 @@ impl Runtime {
         let unread = self.unread_in(space, &view);
         // (take the lock once: two guards in one expression would deadlock)
         let inviter = self.requests.lock().get(space).copied();
+        let direct = self_chat || view.direct || (view.title.is_none() && people.len() == 1);
         Ok(ConversationSummary {
             id: space.to_string(),
             aliases: vec![space.to_string()],
             thread_key: space.to_string(),
             title,
-            direct: view.direct || (view.title.is_none() && people.len() == 1),
+            direct,
+            can_invite_by_code: !self.keeper
+                && !direct
+                && !private_room
+                && inviter.is_none()
+                && my_role == Some(Role::Admin),
+            self_chat,
             members,
             last_message: last,
             unread,
@@ -1353,18 +1632,7 @@ impl Runtime {
             reply_to: m.reply_to.map(|r| r.to_string()),
             edited: m.edited,
             deleted: m.deleted,
-            attachments: m
-                .attachments
-                .iter()
-                .map(|a| Attachment {
-                    blob: a.blob.to_string(),
-                    name: sanitize_file_name(&a.name),
-                    mime: a.mime.clone(),
-                    size: a.size,
-                    local_path: self.file_path(a).filter(|p| p.exists()).map(|p| p.to_string_lossy().into_owned()),
-                    public: a.chunked_mode() == Some(true),
-                })
-                .collect(),
+            attachments: m.attachments.iter().map(|a| self.attachment_view(a)).collect(),
             reactions: m
                 .reactions
                 .iter()
@@ -1409,6 +1677,10 @@ impl Runtime {
     }
 
     fn delivery(&self, space: &SpaceId, view: &ChatView, m: &mycel_kit_chat::Message) -> Delivery {
+        if self.is_self_chat(space) {
+            // The local profile is the only intended recipient.
+            return Delivery::Delivered;
+        }
         let Ok((people, sent)) = self.delivery_evidence(space, view, m) else { return Delivery::Local };
         match people.values().min() {
             Some(Delivery::Read) => Delivery::Read,
@@ -1632,6 +1904,7 @@ impl Runtime {
         if spaces.len() == 1 {
             return Ok(result);
         }
+        result.can_invite_by_code = false;
         let views = spaces.iter().map(|s| self.view(s)).collect::<Result<Vec<_>>>()?;
         for (space, view) in spaces[1..].iter().zip(&views[1..]) {
             result.unread = result.unread.saturating_add(self.unread_in(space, view));
@@ -1701,6 +1974,33 @@ impl Runtime {
         self.logical_summary(&spaces).ok()
     }
 
+    fn is_self_chat(&self, space: &SpaceId) -> bool {
+        self.self_chat_id.lock().as_ref() == Some(space)
+    }
+
+    /// Open the one personal chat for this profile. Its identity is local metadata,
+    /// never inferred from a title, a peer's name or the size of a former group.
+    pub fn self_chat(&self) -> Result<ConversationSummary> {
+        let mut id = self.self_chat_id.lock();
+        if let Some(space) = *id {
+            drop(id);
+            let chat = self.summary(&space)?;
+            anyhow::ensure!(chat.members.len() == 1 && chat.members[0].is_me && chat.active, "Invalid personal chat");
+            return Ok(chat);
+        }
+        self.store.check_writable()?;
+        let (space, _) = self.node.create_space()?;
+        // Hold the same lock read by keeper reconciliation until the new space
+        // is marked private. No peer, invitation or shared profile is needed.
+        self.store.kv_batch_durable(vec![(SELF_CHAT.into(), Some(postcard::to_allocvec(&space)?))])?;
+        *id = Some(space);
+        drop(id);
+        self.use_reader_keys(&space);
+        self.touch(space);
+        self.emit(Event::ConversationAdded { conversation: space.to_string() });
+        self.summary(&space)
+    }
+
     pub fn create_conversation(&self, title: Option<String>, members: Vec<PeerId>) -> Result<ConversationSummary> {
         let keys: Vec<MemberKeys> = members.iter().map(|m| self.contact_keys(m)).collect::<Result<_>>()?;
         self.create_with(title, keys)
@@ -1719,15 +2019,18 @@ impl Runtime {
         self.store.check_writable()?;
         let (space, _) = self.node.create_space()?;
         self.use_reader_keys(&space);
-        let name = self.name.lock().clone();
+        let introduction = self.introduction();
         self.node.with_space(&space, |r| -> Result<()> {
             for k in &keys {
                 r.add_member(k.clone(), Role::Writer)?;
             }
             r.append(messages_feed(), ChatOp::Meta { title: title.clone(), direct }.encode())?;
-            r.append(messages_feed(), ChatOp::Profile { name }.encode())?;
+            for op in &introduction {
+                r.append(messages_feed(), op.encode())?;
+            }
             Ok(())
         })??;
+        self.share_photo(space);
         self.touch(space);
         if let Err(error) = self.reconcile_keeper(space) {
             eprintln!("mycel: automatic keeper invitation pending: {error:#}");
@@ -1931,7 +2234,7 @@ impl Runtime {
         }
         let mut refs = Vec::new();
         for path in &attachments {
-            refs.push(self.upload(space, path, public.contains(path)).await?);
+            refs.push(self.upload(space, path, !self.is_self_chat(&space) && public.contains(path)).await?);
         }
         let msg_id = self.post(space, ChatOp::Text { body, reply_to, attachments: refs })?;
         // Files the HTTP UI staged under uploads/ are now in files/; drop the staging copies.
@@ -2000,7 +2303,7 @@ impl Runtime {
                 .await?
                 .with_context(|| format!("couldn't zip the folder {}", path.display()));
             let res = match zipped {
-                Ok(()) => self.encrypt_attachment(space, &out, name, raw, public).await,
+                Ok(()) => self.encrypt_attachment(space, Some(space), &out, name, raw, public).await,
                 Err(e) => Err(e),
             };
             let _ = tokio::fs::remove_dir_all(&dir).await;
@@ -2010,12 +2313,16 @@ impl Runtime {
             bail!("{} isn't a regular file", path.display());
         }
         let name = sanitize_file_name(&path.file_name().unwrap_or_default().to_string_lossy());
-        self.encrypt_attachment(space, &path, name, raw, public).await
+        self.encrypt_attachment(space, Some(space), &path, name, raw, public).await
     }
 
+    /// Seal `src` into the chunk store, kept for `owner`, and keep a
+    /// plaintext copy; with `space`, it also belongs to that conversation
+    /// and is sent on to its members (`Node::add_file`).
     async fn encrypt_attachment(
         &self,
-        space: SpaceId,
+        owner: Hash32,
+        space: Option<SpaceId>,
         src: &Path,
         name: String,
         id: &str,
@@ -2033,13 +2340,16 @@ impl Runtime {
             tokio::task::spawn_blocking(move || {
                 // No holders are named in the file: it would show the
                 // conversation which devices we know.
-                crate::files::seal_chunked(&src, &copy, &store, public, &[], space, |done| progress(done, size))
+                crate::files::seal_chunked(&src, &copy, &store, public, &[], owner, |done| progress(done, size))
             })
         };
         // Kept for the conversation and sent on by the push policy; if a
         // member can't be reached, contacts are asked to hold it.
         let res = match job.await {
-            Ok(Ok(sealed)) => self.node.add_file(space, sealed.root, Vec::new()).await.map(|()| sealed),
+            Ok(Ok(sealed)) => match space {
+                Some(space) => self.node.add_file(space, sealed.root, Vec::new()).await.map(|()| sealed),
+                None => Ok(sealed),
+            },
             Ok(Err(e)) => Err(e),
             Err(e) => Err(e.into()),
         };
@@ -2114,11 +2424,22 @@ impl Runtime {
         hash: Hash32,
         mut paused: tokio::sync::watch::Receiver<bool>,
     ) -> Result<String> {
-        // find the attachment (and its key) in our conversations
+        // This device's own photo: its plaintext copy is kept.
+        let own = self.photo.lock().clone().filter(|p| p.blob == hash);
+        if let Some(out) = own.and_then(|p| self.file_path(&p)).filter(|p| p.exists()) {
+            return Ok(out.to_string_lossy().into_owned());
+        }
+        // find the attachment (and its key) in our conversations: in a
+        // message, or someone's current profile photo
         let mut found = None;
         for space in self.node.space_ids() {
             if let Ok(view) = self.view(&space)
-                && let Some(a) = view.messages.iter().flat_map(|m| &m.attachments).find(|a| a.blob == hash)
+                && let Some(a) = view
+                    .messages
+                    .iter()
+                    .flat_map(|m| &m.attachments)
+                    .chain(view.photos.values())
+                    .find(|a| a.blob == hash)
             {
                 found = Some((space, a.clone()));
                 break;
@@ -2463,8 +2784,10 @@ impl Runtime {
         // Accepted: this device now answers, starting with its reader key.
         self.use_reader_keys(&space);
         if self.my_role(&space).is_some_and(Role::can_write) {
-            let name = self.name.lock().clone();
-            self.post(space, ChatOp::Profile { name })?;
+            self.share_photo(space);
+            for op in self.introduction() {
+                self.post(space, op)?;
+            }
         }
         self.emit(Event::ConversationUpdated { conversation: id.clone() });
         self.logical_summary(&self.conversation_spaces(&space)).map(Some)
@@ -2529,8 +2852,10 @@ impl Runtime {
                 }
                 // A contact added us: introduce ourselves right away.
                 if cleared && self.my_role(&space).is_some_and(Role::can_write) {
-                    let name = self.name.lock().clone();
-                    let _ = self.post(space, ChatOp::Profile { name });
+                    self.share_photo(space);
+                    for op in self.introduction() {
+                        let _ = self.post(space, op);
+                    }
                 }
             }
             // Stranger requests were persisted by invite_policy before
@@ -2628,6 +2953,7 @@ impl Runtime {
     pub async fn start_call(&self, conversation: ConversationId) -> Result<CallInfo> {
         // The space new messages go to: the same on both devices.
         let space = self.posting_space(&parse_space(&conversation)?);
+        anyhow::ensure!(!self.is_self_chat(&space), "You cannot call yourself");
         self.calls.start(space).await.map(|call| self.logical_call(call))
     }
 

@@ -28,6 +28,10 @@ pub const MAX_TITLE: usize = 256;
 pub const MAX_ATTACHMENTS: usize = 10;
 /// Maximum attachment file name / MIME type size in bytes.
 pub const MAX_ATTACHMENT_FIELD: usize = 256;
+/// Maximum profile photo (`Photo`) size in bytes: a 512 × 512 JPEG is typically 40–80 KB.
+pub const MAX_PHOTO: u64 = 256 * 1024;
+/// The only MIME type a profile photo may have.
+pub const PHOTO_MIME: &str = "image/jpeg";
 
 /// A file attached to a message. Field order is part of the wire format.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,6 +61,8 @@ pub enum ChatOp {
     Profile { name: String },
     /// 6: conversation metadata (admins only).
     Meta { title: Option<String>, direct: bool },
+    /// 7: the author's profile photo in this conversation; `None` removes it.
+    Photo { photo: Option<AttachmentRef> },
 }
 
 /// Reject codes returned by `chat-rules` (`Reason::Rule(code)`).
@@ -81,4 +87,7 @@ pub mod codes {
     /// More than [`super::MAX_ATTACHMENTS`] attachments, or an attachment name / MIME type
     /// longer than [`super::MAX_ATTACHMENT_FIELD`] bytes.
     pub const BAD_ATTACHMENT: u32 = 9;
+    /// A profile photo that isn't `image/jpeg`, is over [`super::MAX_PHOTO`] bytes, or has
+    /// a name / MIME type longer than [`super::MAX_ATTACHMENT_FIELD`] bytes.
+    pub const BAD_PHOTO: u32 = 10;
 }

@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.atullal.mycel.nativeapp</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <name>Mycel</name>
+  <summary>Chat over a local network or the internet</summary>
+  <developer id="com.mycel-chat">
+    <name>Mycel contributors</name>
+  </developer>
+  <description>
+    <p>Start a conversation with a contact code. Mycel lets you send messages
+    between devices without a phone number or a central account. Choose Local
+    only to keep a conversation on your network when the internet is down.</p>
+    <ul>
+      <li>Chat one to one or in a group</li>
+      <li>Share photos, voice messages and files</li>
+      <li>Compare safety codes with a contact and block unwanted requests</li>
+      <li>Save an encrypted backup and keep the recovery key separately</li>
+    </ul>
+    <p>This beta is for non-sensitive conversations. A device may need to
+    reconnect or reopen Mycel before a message arrives.</p>
+  </description>
+  <launchable type="desktop-id">com.atullal.mycel.nativeapp.desktop</launchable>
+  <provides>
+    <binary>mycel-gtk</binary>
+  </provides>
+  <url type="homepage">https://mycel-chat.com/</url>
+  <url type="bugtracker">https://github.com/mycel-org/mycel/issues</url>
+  <url type="vcs-browser">https://github.com/mycel-org/mycel</url>
+  <url type="help">https://mycel-chat.com/features/</url>
+  <branding>
+    <color type="primary" scheme_preference="light">#FFFFFF</color>
+    <color type="primary" scheme_preference="dark">#0B0C12</color>
+  </branding>
+  <screenshots>
+    <screenshot type="default">
+      <caption>A group conversation with a voice message and a shared file</caption>
+      <image type="source" width="760" height="502">https://mycel-chat.com/assets/screens/linux-group-light.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1">
+    <content_attribute id="social-chat">intense</content_attribute>
+    <content_attribute id="social-audio">intense</content_attribute>
+    <content_attribute id="social-info">intense</content_attribute>
+  </content_rating>
+  <releases>
+    <release version="0.1.1" date="2026-12-14" type="development">
+      <description>
+        <p>Invite people to a group by code, adjust storage limits and choose whether to help deliver messages for others.</p>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-12-13" type="development">
+      <description>
+        <p>The Linux beta supports group conversations, file transfers and calls.</p>
+      </description>
+      <url type="details">https://github.com/mycel-org/mycel/releases/tag/native-beta-2026-12-12.2</url>
+    </release>
+  </releases>
+</component>

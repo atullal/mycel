@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notification small icon: the flat mark (Paper 32, a vector approximation of the pearl
+     render), white, alpha only, in the 20 dp live area of 24. The system tints it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="120" android:viewportHeight="120">
+    <group android:translateX="10" android:translateY="10">
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="7.5" android:strokeLineCap="round" android:pathData="M50,45 L50,12 M53.54,46.46 L73.33,26.67 M55,50 L88,50 M53.54,53.54 L73.33,73.33 M50,55 L50,88 M46.46,53.54 L26.67,73.33 M45,50 L12,50 M46.46,46.46 L26.67,26.67" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M38,50 a12,12 0 1,0 24,0 a12,12 0 1,0 -24,0 M43,10 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 M68.55,25.25 a6.2,6.2 0 1,0 12.4,0 a6.2,6.2 0 1,0 -12.4,0 M83,50 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 M68.55,74.75 a6.2,6.2 0 1,0 12.4,0 a6.2,6.2 0 1,0 -12.4,0 M43,90 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 M19.05,74.75 a6.2,6.2 0 1,0 12.4,0 a6.2,6.2 0 1,0 -12.4,0 M3,50 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 M19.05,25.25 a6.2,6.2 0 1,0 12.4,0 a6.2,6.2 0 1,0 -12.4,0" />
+    </group>
+</vector>

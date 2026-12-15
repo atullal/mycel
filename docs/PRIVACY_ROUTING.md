@@ -20,7 +20,12 @@ and standard TLS 1.3).
 ### 2.1 Anonymous wake tokens (`services/wake/`, `crates/mycel-native/`, `crates/mycel-crypto/`)
 
 Status: partially implemented — the broker's v2 account paths and the token
-primitives are in; the client still enrolls and wakes through v1.
+primitives are in. Builds with a configured wake service still enroll and
+wake through v1. Release 0.1.1 seals local registration preferences with the
+device key when saved. It can read legacy preferences. A different identity
+or damaged ciphertext leaves wake disabled. Disable the service before a
+downgrade because an older build cannot read the sealed file. Standard
+Android releases have no Firebase SDK or wake endpoint.
 
 Today, `services/wake/broker.py` `/v1/request` and
 `crates/mycel-native/src/wake.rs` store each enrolled device's `sign_pk`, its

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="someone_nearby">Someone nearby</string>
+    <string name="not_in_contacts">not in contacts</string>
+    <string name="someone_nearby_note">Swap codes in person to add each other and start a chat.</string>
+    <string name="swap_codes">Swap codes</string>
+    <string name="request_pill">Request</string>
+    <string name="request_a11y">message request</string>
+    <plurals name="unread_messages">
+        <item quantity="one">%1$d unread message</item>
+        <item quantity="other">%1$d unread messages</item>
+    </plurals>
+    <string name="muted">muted</string>
+    <string name="pinned">pinned</string>
+    <string name="draft_label">Draft:</string>
+    <string name="message_yourself">Message yourself</string>
+    <string name="self_chat_subtitle">Private notes</string>
+    <string name="self_chat_hint">Save notes, links and files on this device.</string>
+    <string name="chat_appearance">Appearance</string>
+    <string name="chat_color">Chat color</string>
+    <string name="chat_color_note">This color applies only to this chat on this device.</string>
+    <string name="chat_color_sample">Your messages look like this.</string>
+    <string name="chat_color_default">Use default</string>
+    <string name="chat_color_petrol">Petrol</string>
+    <string name="chat_color_cranberry">Cranberry</string>
+    <string name="chat_color_pine">Pine</string>
+    <string name="chat_color_periwinkle">Periwinkle</string>
+    <string name="chat_color_apply">Apply</string>
+</resources>

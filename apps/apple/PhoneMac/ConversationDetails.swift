@@ -107,10 +107,10 @@ private struct FriendPicker: View {
 
 // MARK: - Conversation details (Paper: Conversation details, Group details)
 
-private enum DetailsPage: Hashable { case members, media, delivery, safety, sharing }
+private enum DetailsPage: Hashable { case members, media, delivery, safety, sharing, appearance }
 
 private enum DetailsSheet: String, Identifiable {
-    case rename, addPeople, addDevice
+    case rename, addPeople, addDevice, inviteGroup
     var id: String { rawValue }
 }
 
@@ -163,13 +163,31 @@ struct ConversationDetails: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            #if os(macOS)
+            HStack(spacing: Theme.Space.s) {
+                if !pages.isEmpty {
+                    Button(action: pop) { Label("Back", systemImage: "chevron.left") }
+                        .buttonStyle(QuietIconButtonStyle())
+                }
+                Text(pageTitle).mycelType(Theme.Typo.title).foregroundStyle(Theme.ink)
+                    .accessibilityIdentifier("chatInfoTitle")
+                    .lineLimit(1).accessibilityAddTraits(.isHeader)
+                Spacer()
+            }
+            .padding(.horizontal, 20)
+            .frame(height: Theme.chatHeaderHeight)
+            #else
             DetailsPageHeader(title: pageTitle, back: pages.isEmpty ? nil : { pop() }, done: doneAction, close: closeAction)
+            #endif
             Group {
                 switch pages.last {
                 case nil: overview
                 case .members: membersPage
                 case .media: SharedMediaPage(chat: chat)
                 case .delivery: deliveryPage
+                case .appearance:
+                    ChatAppearance(chat: chat)
+                        .modifier(ChatColorModifier(choice: prefs.messageColor))
                 case .safety:
                     if let peer {
                         ScrollView {
@@ -184,6 +202,7 @@ struct ConversationDetails: View {
         }
         .background(Theme.surface)
         #if os(macOS)
+        .ignoresSafeArea(.container, edges: .top)
         .onExitCommand { if pages.isEmpty { close() } else { pop() } }
         #endif
         .task(id: "\(peer?.id ?? "")-\(pages.count)") {
@@ -193,6 +212,16 @@ struct ConversationDetails: View {
         .sheet(item: $sheet) { which in
             Group {
                 switch which {
+                case .inviteGroup:
+                    NavigationStack {
+                        GroupCodeView(group: chat)
+                            .toolbar {
+                                ToolbarItem(placement: .confirmationAction) { Button("Done") { sheet = nil } }
+                            }
+                    }
+                    #if os(macOS)
+                    .frame(minWidth: 430, idealWidth: 480, minHeight: 530, idealHeight: 690)
+                    #endif
                 case .rename: RenameGroupSheet(chat: chat)
                 case .addPeople: AddPeopleSheet(chat: chat, candidates: candidates)
                 case .addDevice: AddDeviceSheet(chat: chat, candidates: candidates.filter { !$0.awaitingKeys })
@@ -209,10 +238,11 @@ struct ConversationDetails: View {
 
     private var pageTitle: String {
         switch pages.last {
-        case nil: "Chat info"
+        case nil: String(localized: "Chat info")
         case .members: peopleCount
         case .media: "Shared media and files"
         case .delivery: "Delivery device"
+        case .appearance: String(localized: "Chat color")
         case .safety: "Safety code"
         case .sharing: "Share with my other devices"
         }
@@ -242,7 +272,7 @@ struct ConversationDetails: View {
 
     // MARK: Overview (SCREENS.md §5)
 
-    private var peopleCount: String { people.count == 1 ? "1 person" : "\(people.count) people" }
+    private var peopleCount: String { people.count == 1 ? String(localized: "1 person") : String(localized: "\(people.count) people") }
 
     private var overview: some View {
         ScrollView {
@@ -270,19 +300,22 @@ struct ConversationDetails: View {
     }
 
     private var subtitle: String? {
-        if chat.request { return "Message request" }
+        if chat.request { return String(localized: "Message request") }
+        if chat.isSelfChat { return String(localized: "Private notes") }
         if !chat.direct { return peopleCount }
-        if !chat.active { return "You’re no longer a member" }
-        return presenceStore.presence(for: chat)?.label ?? "Not reachable right now"
+        if !chat.active { return String(localized: "You’re no longer a member") }
+        return presenceStore.presence(for: chat)?.label ?? String(localized: "No live connection")
     }
 
     private var quickActions: some View {
         HStack(alignment: .top, spacing: 0) {
-            DetailsQuickAction(icon: "phone", title: "Audio") { call(video: false) }
-                .disabled(!chat.canReply || inCall).frame(maxWidth: .infinity)
-            DetailsQuickAction(icon: "video", title: "Video") { call(video: true) }
-                .disabled(!chat.canReply || inCall).frame(maxWidth: .infinity)
-            DetailsQuickAction(icon: "magnifyingglass", title: "Search") { onSearch?() }
+            if !chat.isSelfChat {
+                DetailsQuickAction(icon: "phone", title: String(localized: "Audio")) { call(video: false) }
+                    .disabled(!chat.canReply || inCall).frame(maxWidth: .infinity)
+                DetailsQuickAction(icon: "video", title: String(localized: "Video")) { call(video: true) }
+                    .disabled(!chat.canReply || inCall).frame(maxWidth: .infinity)
+            }
+            DetailsQuickAction(icon: "magnifyingglass", title: String(localized: "Search")) { onSearch?() }
                 .disabled(onSearch == nil)
                 .accessibilityLabel("Search messages").frame(maxWidth: .infinity)
         }
@@ -299,7 +332,11 @@ struct ConversationDetails: View {
     private var peopleCard: some View {
         let shown = Array(people.prefix(5))
         let more = people.count > shown.count
-        return Card(title: peopleCount) {
+        return Card(verbatimTitle: peopleCount) {
+            if canManage && !chat.isSelfChat && chat.canInviteByCode == true {
+                Button { sheet = .inviteGroup } label: { LinkRow(icon: "qrcode", title: "Invite by code") }
+                    .buttonStyle(.plain)
+            }
             if canManage && !candidates.isEmpty {
                 Button { sheet = .addPeople } label: { LinkRow(icon: "plus", title: "Add people") }.buttonStyle(.plain)
             }
@@ -350,9 +387,14 @@ struct ConversationDetails: View {
         let admin = canManage && chat.active
         return Card(title: "This chat") {
             CardRow(icon: "pin", title: "Pin to top") { RowToggle(label: "Pin to top", isOn: preference(\.pinned)) }
-            CardRow(icon: "bell.slash", title: "Mute notifications") {
-                RowToggle(label: "Mute notifications", isOn: preference(\.muted))
+            if !chat.isSelfChat {
+                CardRow(icon: "bell.slash", title: "Mute notifications") {
+                    RowToggle(label: "Mute notifications", isOn: preference(\.muted))
+                }
             }
+            Button { push(.appearance) } label: {
+                LinkRow(icon: "paintpalette", title: "Chat color", value: ChatAppearance.title(prefs.messageColor))
+            }.buttonStyle(.plain).accessibilityIdentifier("chatColor")
             Button { push(.media) } label: {
                 LinkRow(icon: "folder", title: "Shared media and files")
             }.buttonStyle(.plain)
@@ -435,11 +477,11 @@ struct ConversationDetails: View {
                      footer: isAdmin ? "A delivery device stores messages for the chat but can’t read them."
                                      : "Only admins of this chat can change its delivery devices.") {
                     if devices.isEmpty {
-                        CardRow(icon: "moon.zzz", iconTint: Theme.ink3, title: "No delivery device",
+                        CardRow(icon: "moon.zzz", title: "No delivery device",
                                 detail: "Messages wait until the person they’re for is online.", showsDivider: isAdmin)
                     }
                     ForEach(devices) { device in
-                        CardRow(icon: "desktopcomputer", title: device.name, detail: "Keeps new messages while people are offline",
+                        CardRow(icon: "desktopcomputer", titleText: Text(verbatim: device.name), detailText: Text("Keeps new messages while people are offline"),
                                 showsDivider: isAdmin || device.id != devices.last?.id) {
                             if isAdmin {
                                 Button("Remove") { confirm = .removeDevice(device) }
@@ -632,7 +674,7 @@ private struct AddDeviceSheet: View {
                 ScrollView {
                     VStack(spacing: 0) {
                         ForEach(candidates) { friend in
-                            ChoiceRow(title: friend.name, selected: choice == friend.id,
+                            ChoiceRow(verbatim: friend.name, selected: choice == friend.id,
                                       showsDivider: friend.id != candidates.last?.id) { choice = friend.id }
                         }
                     }

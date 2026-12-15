@@ -29,6 +29,10 @@ fn attachment(name: &str, mime: &str) -> AttachmentRef {
     AttachmentRef { blob: [1; 32], key: [2; 32], nonce: [3; 24], name: name.into(), mime: mime.into(), size: 1234 }
 }
 
+fn photo(name: &str, mime: &str, size: u64) -> ChatOp {
+    ChatOp::Photo { photo: Some(AttachmentRef { size, ..attachment(name, mime) }) }
+}
+
 fn with_attachments(atts: Vec<AttachmentRef>) -> ChatOp {
     ChatOp::Text { body: "see attached".into(), reply_to: None, attachments: atts }
 }
@@ -80,6 +84,10 @@ fn chat_accepts_valid_ops() {
         (RoleTag::Writer, ChatOp::Profile { name: String::new() }),
         (RoleTag::Admin, ChatOp::Meta { title: Some("Book club".into()), direct: false }),
         (RoleTag::Admin, ChatOp::Meta { title: None, direct: true }),
+        (RoleTag::Writer, photo("photo.jpg", "image/jpeg", 60_000)),
+        (RoleTag::Writer, photo(&"n".repeat(256), "image/jpeg", 256 * 1024)),
+        (RoleTag::Admin, photo("", "image/jpeg", 0)),
+        (RoleTag::Writer, ChatOp::Photo { photo: None }),
     ];
     for (i, (role, op)) in cases.iter().enumerate() {
         let t = e.validate_traced(&op_input(*role, op));
@@ -117,6 +125,15 @@ fn chat_rejects_invalid_ops() {
             with_attachments(vec![attachment("ok", "image/png"), attachment("a.png", &"m".repeat(257))]),
             codes::BAD_ATTACHMENT,
         ),
+        // profile photos
+        (RoleTag::Reader, photo("photo.jpg", "image/jpeg", 1), codes::NOT_WRITER),
+        (RoleTag::Reader, ChatOp::Photo { photo: None }, codes::NOT_WRITER),
+        (RoleTag::Relay, ChatOp::Photo { photo: None }, codes::NOT_WRITER),
+        (RoleTag::Writer, photo("photo.png", "image/png", 1), codes::BAD_PHOTO),
+        (RoleTag::Writer, photo("photo.jpg", "image/jpg", 1), codes::BAD_PHOTO),
+        (RoleTag::Writer, photo("photo.jpg", "IMAGE/JPEG", 1), codes::BAD_PHOTO),
+        (RoleTag::Writer, photo("photo.jpg", "image/jpeg", 256 * 1024 + 1), codes::BAD_PHOTO),
+        (RoleTag::Writer, photo(&"n".repeat(257), "image/jpeg", 1), codes::BAD_PHOTO),
     ];
     for (i, (role, op, code)) in cases.iter().enumerate() {
         assert_eq!(e.validate(&op_input(*role, op)), rule(*code), "case {i}");
@@ -231,6 +248,19 @@ fn chat_wire_format_matches_mycel_kit_chat() {
             RoleTag::Admin,
             Verdict::Accept,
         ),
+        (
+            kit::ChatOp::Photo { photo: Some(kit_att("photo.jpg", "image/jpeg")) },
+            ChatOp::Photo { photo: Some(attachment("photo.jpg", "image/jpeg")) },
+            RoleTag::Writer,
+            Verdict::Accept,
+        ),
+        (kit::ChatOp::Photo { photo: None }, ChatOp::Photo { photo: None }, RoleTag::Writer, Verdict::Accept),
+        (
+            kit::ChatOp::Photo { photo: Some(kit_att("photo.png", "image/png")) },
+            ChatOp::Photo { photo: Some(attachment("photo.png", "image/png")) },
+            RoleTag::Writer,
+            rule(codes::BAD_PHOTO),
+        ),
     ];
     let e = chat();
     for (i, (kit_op, abi_op, role, verdict)) in cases.iter().enumerate() {
@@ -247,7 +277,29 @@ fn chat_wire_format_matches_mycel_kit_chat() {
     }
     // Every kit variant is covered above (keeps this test honest when variants are added).
     let covered: std::collections::BTreeSet<u8> = cases.iter().map(|(k, ..)| k.encode()[0]).collect();
-    assert_eq!(covered, (0..7).collect());
+    assert_eq!(covered, (0..8).collect());
+    // The reducer ignores the photos the rules refuse, with the same limits.
+    assert_eq!(kit::MAX_PHOTO, mycel_rules_abi::chat::MAX_PHOTO);
+    assert_eq!(kit::PHOTO_MIME, mycel_rules_abi::chat::PHOTO_MIME);
+    assert_eq!(kit::MAX_ATTACHMENT_FIELD, mycel_rules_abi::chat::MAX_ATTACHMENT_FIELD);
+}
+
+/// The bundle in the published beta (commit 303d7110), from before `Photo`. A peer still
+/// running it refuses a Photo, set or removed, as malformed and accepts everything else as
+/// before; `mycel-node` tests that such a peer keeps receiving later messages.
+const CHAT_RULES_BETA: &[u8] = include_bytes!("../fixtures/chat_rules_beta.wasm");
+
+#[test]
+fn the_beta_bundle_refuses_photos_and_nothing_else_new() {
+    let beta = RulesEngine::load(CHAT_RULES_BETA).expect("beta rules load");
+    assert_ne!(beta.hash(), chat().hash(), "adding Photo changed the bundle");
+    for op in [photo("photo.jpg", "image/jpeg", 60_000), ChatOp::Photo { photo: None }] {
+        assert_eq!(beta.validate(&op_input(RoleTag::Writer, &op)), rule(codes::MALFORMED_PAYLOAD));
+        assert_eq!(chat().validate(&op_input(RoleTag::Writer, &op)), Verdict::Accept);
+    }
+    for op in [text("hi"), ChatOp::Profile { name: "Alice".into() }] {
+        assert_eq!(beta.validate(&op_input(RoleTag::Writer, &op)), Verdict::Accept);
+    }
 }
 
 #[test]

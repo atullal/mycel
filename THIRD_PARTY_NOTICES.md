@@ -67,6 +67,9 @@ These are original to Mycel and covered by the project licence:
 
 - App icons: `apps/host/public/mycel.svg` and the PNG, ICNS and ICO renderings
   in `apps/host/src-tauri/icons/` and `apps/host/src-tauri/gen/`.
+- The website splash in `design/brand/splash/` is a cropped, retimed copy of
+  Mycel’s dark onboarding clip, generated from the Mycel mark with Seedance
+  2.5 through Higgsfield.
 - Screenshots in `docs/screenshots/`.
 - WebAssembly rules fixtures in `crates/mycel-rules/fixtures/`, built from
   `rules/` with `rules/build.sh`.
@@ -80,3 +83,14 @@ The benchmarks use third-party tools and datasets (for example The ONE
 simulator and the CRAWDAD contact traces). `bench/fetch.sh` downloads them into
 `bench/external/` and `bench/data/`, which are gitignored. They are not
 redistributed here, and their own licences apply.
+
+## Platform logos on the website
+
+The macOS, Linux, Android and iOS SVGs in `site/assets/platforms/` come from
+[Simple Icons](https://github.com/simple-icons/simple-icons/tree/e435c5fbddb13e490f4746281cda378a3c9e7001/icons).
+The project distributes its contributions under CC0. Each mark belongs to
+its respective owner and identifies platform compatibility.
+
+The Android robot is reproduced or modified from work created and shared
+by Google and used according to terms described in the
+[Creative Commons 3.0 Attribution License](https://creativecommons.org/licenses/by/3.0/).

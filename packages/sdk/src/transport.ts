@@ -4,15 +4,19 @@ import type {
   Contact,
   ConversationId,
   ConversationSummary,
+  GroupInviteCode,
+  GroupInvitePreview,
   MessageId,
   MessageView,
   MessageWindow,
   MycelEvent,
+  NearbyNamePreference,
   NearbyPeer,
   NetworkMode,
   NetworkStatus,
   Notice,
   PeerId,
+  ResourceSettings,
   Profile,
 } from "./types.ts";
 
@@ -23,17 +27,24 @@ import type {
 export interface Commands {
   get_profile: [Record<string, never>, Profile];
   set_name: [{ name: string }, Profile];
+  /** A JPEG of at most 256 KB, or null to remove the photo. `path` is required. */
+  set_photo: [{ path: string | null }, Profile];
+  show_name_nearby: [Record<string, never>, NearbyNamePreference];
+  set_show_name_nearby: [{ showNameNearby: boolean }, NearbyNamePreference];
   add_contact: [{ code: string }, Contact];
   add_nearby_contact: [{ id: PeerId }, Contact];
   remove_contact: [{ id: PeerId }, null];
   list_contacts: [Record<string, never>, Contact[]];
   list_nearby: [Record<string, never>, NearbyPeer[]];
+  resource_settings: [Record<string, never>, ResourceSettings];
+  set_resource_settings: [{ relay?: boolean; cacheMiB?: number }, ResourceSettings];
   network_status: [Record<string, never>, NetworkStatus];
   set_network_mode: [{ mode: NetworkMode }, NetworkStatus];
   /** Native host only: relaunch the app. */
   restart_app: [Record<string, never>, null];
   list_notices: [Record<string, never>, Notice[]];
   dismiss_notice: [{ notice: Notice }, null];
+  self_chat: [Record<string, never>, ConversationSummary];
   list_conversations: [Record<string, never>, ConversationSummary[]];
   get_conversation: [{ id: ConversationId }, ConversationSummary];
   create_conversation: [{ title?: string | null; members: PeerId[] }, ConversationSummary];
@@ -64,6 +75,11 @@ export interface Commands {
   toggle_reaction: [{ id: ConversationId; message: MessageId; emoji: string }, null];
   mark_read: [{ id: ConversationId }, null];
   set_typing: [{ id: ConversationId }, null];
+  group_invite_create: [{ id: ConversationId }, GroupInviteCode];
+  group_invite_revoke: [{ id: ConversationId }, null];
+  group_invite_preview: [{ code: string }, GroupInvitePreview];
+  group_invite_respond: [{ code: string }, GroupInviteCode];
+  group_invite_approve: [{ code: string }, { id: ConversationId }];
   add_members: [{ id: ConversationId; members: PeerId[] }, null];
   remove_member: [{ id: ConversationId; member: PeerId }, null];
   add_keeper: [{ id: ConversationId; keeper: PeerId }, null];

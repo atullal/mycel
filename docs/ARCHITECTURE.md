@@ -1,8 +1,8 @@
 # Mycel architecture
 
-Mycel (after mycelium: an underground network with no centre) is a platform
-for peer-to-peer, end-to-end encrypted apps with no trusted server. Every
-device is a router, and every device checks everything it receives.
+Mycel is a platform for peer-to-peer, end-to-end encrypted apps. Devices
+verify signed changes locally. A device can help route or store encrypted
+messages without having access to their contents.
 
 This document is for engineers who have read the project README and want to
 know how Mycel is put together: its goals, its layers and vocabulary, what
@@ -15,10 +15,10 @@ documents that hold the detail:
 - [RUNTIME_API.md](RUNTIME_API.md): the API that apps use.
 - [RULES_ABI.md](RULES_ABI.md): the contract between the runtime and rules.
 - [CONFIGURATION.md](CONFIGURATION.md): every setting.
-- [PLATFORMS.md](PLATFORMS.md): what works on which platform.
+- [Native clients](../apps/README.md) and [original client](PLATFORMS.md).
 - [TESTING.md](TESTING.md): how Mycel is tested, with measured results.
 
-Mycel is experimental and has had no external security review.
+Mycel is in beta. Its cryptography and trust layer await independent review.
 [Status and limitations](#status-and-limitations) says what is verified and
 what is not. The [documentation index](README.md) lists every document.
 
@@ -56,8 +56,8 @@ Mycel has five goals.
 4. Apps on a shared runtime. Identity, contacts, sync, encryption,
    networking and calls belong to the platform. An app is its data model,
    its rules and its UI. Messaging is the app built on it.
-5. Native. A Rust core in a Tauri 2 shell on macOS, iPhone and iPad,
-   Android, Windows and Linux.
+5. Native clients. SwiftUI, Android Views and GTK 4 use the same Rust
+   runtime. The original Tauri 2 client also supports Windows.
 
 It accepts four limits as non-goals.
 
@@ -72,8 +72,8 @@ It accepts four limits as non-goals.
 ```text
  L7  Apps            Messaging
  ──────────────────────────────────────────────────────────────────────────
- L6  Host            Tauri shell around one runtime: profile, contacts,
-                     nearby, network panel, notices, notifications
+ L6  Host            Native bridge and platform adapters, or Tauri host
+                     Profile, contacts, networking, alerts and permissions
  ──────────────────────────────────────────────────────────────────────────
  L5  SDK + Kits      @mycel/sdk (TypeScript client, transports, React hooks)
                      Chat kit (ops, deterministic reducer, threads, alerts)
@@ -97,9 +97,9 @@ It accepts four limits as non-goals.
                      Untrusted. Anyone runs one.
 ```
 
-As a rule of thumb, L0 to L3 are the network and the storage (like TCP/IP,
-TLS and a database), L4 and L5 are the framework, L6 is the browser and L7
-is the sites.
+L0 to L3 provide networking, trust and storage. L4 and L5 define the
+validation rules and app model. L6 connects each client to the runtime.
+L7 provides the user interface.
 
 | Layer | Code |
 |---|---|
@@ -109,8 +109,8 @@ is the sites.
 | L3 Data and sync | `crates/mycel-sync`, `crates/mycel-net`, `crates/mycel-node` |
 | L4 Rules | `crates/mycel-rules`, `crates/mycel-rules-abi`, `rules/` |
 | L5 SDK and kits | `packages/sdk`, `crates/mycel-kit-chat` |
-| L6 Host | `apps/host`, `crates/mycel-node`, `crates/mycel-cli` |
-| L7 Apps | `apps/messaging` |
+| L6 Host | `crates/mycel-native`, `apps/host`, `crates/mycel-node`, `crates/mycel-cli` |
+| L7 Apps | `apps/apple`, `apps/android`, `apps/linux`, `apps/messaging` |
 | Calls | `crates/mycel-call`, `crates/mycel-video` |
 
 `crates/mycel-node` is the runtime: a facade over the lower crates with the
@@ -147,8 +147,8 @@ link.
 
 Connections are QUIC with TLS 1.3 (preferring hybrid post-quantum
 `X25519MLKEM768` with classical `X25519` fallback), dialled by public key.
-Iroh tries hole punching first and falls back to a relay server, which sees only
-encrypted QUIC traffic.
+Iroh tries hole punching and can fall back to a relay server. The relay
+can observe connection metadata, including timing and traffic volume.
 The remote node ID is a device key, so every connection is authenticated
 to a device, and L2 maps that device to its roles.
 
@@ -202,8 +202,8 @@ for 15 minutes, and remembers the nodes it knows across restarts, so only a
 first start depends on the DHT's well-known bootstrap hosts.
 
 First contact usually comes from a [contact code](#l1-identity), which
-carries the device's current addresses and so works where discovery is
-blocked.
+can carry address hints when local discovery is blocked. A usable route
+is still required.
 
 ### Paths and links
 
@@ -215,7 +215,7 @@ that Mycel adds as an Iroh custom transport (`mycel_net::link::Link`).
 | Link | Medium | Platforms | Code |
 |---|---|---|---|
 | Peer-to-peer Wi-Fi | Apple's AWDL (what AirDrop uses) | macOS, iOS | `crates/mycel-link-awdl` |
-| Bluetooth LE | L2CAP channels, through CoreBluetooth or BlueZ | macOS, iOS, Linux | `crates/mycel-link-ble` |
+| Bluetooth LE | L2CAP channels via CoreBluetooth, Android or BlueZ | macOS, iOS, Android, Linux | `crates/mycel-link-ble` |
 | Network interfaces | Any interface the OS exposes | macOS, iOS, Android, Linux | `crates/mycel-link-iface` |
 | Mesh | Other Mycel devices, hop by hop | All | `crates/mycel-net/src/mesh/` |
 
@@ -259,23 +259,24 @@ This relies on small patches to the vendored Iroh and noq, described in
 
 ## L1 Identity
 
-A device's identity is two keys that are generated on the device and never
-leave it: an Ed25519 key for signing and an X-Wing key (a hybrid of X25519
-and ML-KEM-768) for lockboxes, both from one 32-byte seed. The signing key
-is also the device's Iroh node ID. The identity key is the account: there
-is no recovery if it is lost.
+A device derives its Ed25519 signing key and X-Wing lockbox key (X25519
+and ML-KEM-768) from a 32-byte seed. The public signing key doubles as
+the Iroh node ID. Key storage depends on the build. Options include the
+Apple Keychain, Android Keystore, Linux Secret Service and a private
+`identity.key` file. A failed read of an existing identity stops startup.
 
-iOS keeps the key in a device-only Keychain item, and the other platforms
-in a private `identity.key` file in the data folder. On iOS and Android the
-data folder is kept out of backups, so a restored or new phone starts a new
-identity. A profile is locked while it is open, so one data folder has one
-running copy, and a damaged identity read fails closed and never creates a
-new identity.
+An encrypted profile backup plus its separate recovery key can restore
+the identity, history and included files on a replacement device. There
+is no central reset. Linking preserves both device keys and existing
+private histories. An administrator can add a linked device to selected
+groups with their available history. Sharing future direct messages
+requires a new conversation approved by both people.
 
-A **contact card** holds a device's keys and display name, signed by the
-device. A **contact code** is what a person shares so that others can add
-the device: `mycel:` followed by base64url data and the device's current
-addresses as hints. It has two forms.
+A signed **contact card** binds the device's public keys and a display
+name, which can be empty. In 0.1.1, nearby name sharing defaults to off.
+A native compact `MC1-` code lets a user save a device offline and fetch
+its signed card later. Explicit invitations can include a name and
+address hints. The original `mycel:` codes have two forms.
 
 - The short code is what the profile shows, as text and as a QR code. It
   holds the device key and the name it signed, not the card: the lockbox
@@ -435,7 +436,7 @@ other entries.
 ## L5 SDK and kits
 
 `@mycel/sdk` (`packages/sdk`, TypeScript) is a typed client for the runtime
-API over three transports: Tauri IPC in the app, HTTP against
+API over Tauri IPC in the original client, HTTP against
 `mycel serve`, and an in-memory mock for demos and tests. It also provides
 React hooks (`useConversations`, `useMessages`, `useCalls`, `useTransfer`,
 `useVideoCanvas` and others) and the helpers that decode video and capture
@@ -443,27 +444,22 @@ the camera in a web view.
 
 The Chat kit (`crates/mycel-kit-chat`) is the messaging data model. It
 defines the ops (`Text`, `Edit`, `Delete`, `React`, `Receipt`, `Profile`,
-`Meta`) and a deterministic reducer over the causally ordered feed. Its
+`Meta`, `Photo`) and a deterministic reducer over the causally ordered feed. Its
 `thread` module shows two direct chats that two people started separately
 as one conversation, and its `alerts` module decides which changes deserve
 a private local alert.
 
 ## L6 Host
 
-One native shell (`apps/host`, Tauri 2) runs one runtime and the Messaging
-app. The host owns what apps share: identity, contacts, nearby devices,
-network status, keepers and notices. The UI is a web UI, and under 720 px
-wide it switches to the phone layout.
+The [native clients](../apps/README.md) use `crates/mycel-native` to
+invoke the shared node. They integrate with OS permissions, media,
+notifications and system sharing. The Watch companion reads recent
+conversations from the paired iPhone and queues replies for that profile.
 
-Notifications are independent of the app. A kit decides what is news and
-emits an opaque alert (kind, thread, key, target). The host shows one fixed
-sentence per kind, routes taps through OS ids it never reuses, suppresses
-alerts about what is on screen, and handles permissions. No names, text or
-ids reach the OS.
-
-`mycel serve` (`crates/mycel-cli`) runs the same runtime and UI headless,
-over a token-protected HTTP API on localhost, for scripting and for tests
-that drive a browser.
+The original Tauri 2 host (`apps/host`) embeds the React interface and
+uses the TypeScript SDK. `mycel serve` (`crates/mycel-cli`) exposes the
+runtime over a token-protected HTTP API on localhost for the browser
+interface, scripts and tests.
 
 ## Keepers
 
@@ -530,31 +526,29 @@ recovering after a path change.
 macOS and iOS encode in hardware through VideoToolbox. An encoder session
 that stops answering is replaced by a fallback mode: the default encoder,
 then pictures scaled before encoding, then on a Mac the software encoder.
-On Android, Windows and Linux the web view captures the camera and encodes
-with WebCodecs. On every platform the receiving web view decodes with
-WebCodecs.
+Native Android and GTK use platform media APIs and GStreamer respectively.
+The original web interface uses WebCodecs for decoding and, on Android,
+Windows and Linux, for camera encoding.
 
 ## Messaging on these primitives
 
-Messaging (`apps/messaging`) is the app built on the platform. Its own code
-is the conversation list, the chat screen and the calls UI. Everything else
-comes from the platform and the Chat kit.
+The native clients and the original React client (`apps/messaging`)
+share the chat model. Their controls and feature coverage differ.
 
 | Need | Primitive |
 |---|---|
 | Direct chat or group | A space: two members, or admin and member roles |
 | Messages, replies, edits, deletes, reactions | The `mycel.chat.messages` feed, checked by the chat rules |
-| Read receipts and delivery state | `Receipt` ops in the feed |
+| Delivery and reading | Confirmation from a recipient device and optional `Receipt` ops for reading |
 | Files and media | Blobs, with a key per attachment |
 | Typing | Ephemeral messages |
 | Offline delivery | Peers, keepers and store-and-forward carriers |
 | Calls | `mycel-call` and `mycel-video` legs between members |
 | Permissions | Writers post; authors edit and delete their own messages; admins manage membership and the title |
 
-The app has direct chats and groups, message requests, replies, edits,
-deletes (for everyone, or only on this device), reactions, read receipts,
-typing, search, files of any size, voice notes, members, keepers, leaving,
-and voice and video calls.
+In 0.1.1, **Message yourself** opens a personal chat in one profile.
+Linking devices does not replicate it. A backup can include it and
+a Watch paired to the phone can display recent entries.
 
 ## Reaching devices without a direct link
 
@@ -576,8 +570,8 @@ both, so Alice's packets for Carol go through Bob. Bob need not be a
 contact or a member of anything they share. What he forwards are the QUIC
 packets of Alice's connection to Carol, encrypted and authenticated end to
 end with keys only Alice and Carol hold: he can drop or delay them, but
-cannot read, alter or forge them. There is no server, no coordinator and no
-special node. Every Mycel device is a router.
+cannot read or forge them. Any device with live forwarding enabled can
+play Bob's role.
 
 A hop is a QUIC connection (ALPN `mycel/mesh/1`) between two neighbours:
 devices with a direct path, over any link or the local network. Mesh frames
@@ -676,10 +670,12 @@ still relays between devices near it, which costs no data.
 
 ### Store-and-forward
 
-When there is no live path, data that must arrive later still moves.
-Members of a conversation store and forward for each other through sync
-and keepers, and devices that share nothing with the sender carry it too
-(`mesh/dtn.rs`).
+Members and keepers can retain encrypted messages for later sync.
+A carrier can also hold a sealed message between encounters without
+joining the conversation (`mesh/dtn.rs`). In the native 0.1.0 beta
+carrying is opt-in. In 0.1.1 it starts on where storage is available
+and respects saved choices. Live forwarding and file caching have
+separate controls.
 
 A sync to a member that fails, or is not through within 10 seconds, is
 also handed to carriers as a **bundle**: on current builds, the `SpaceId`,
@@ -716,10 +712,8 @@ per-epoch keys and keeps history.
 
 Rules are Rust compiled to WebAssembly and run by a deterministic
 interpreter. wasmi was chosen over wasmtime and extism for small builds and
-determinism. The UI is TypeScript.
-
-Packaging is host-first. One native shell holds the keys, the network and
-the runtime, and apps reach them only through the SDK.
+determinism. The native bridge and the original client expose the same
+Rust runtime through different platform interfaces.
 
 Mycel runs no hosted push service. An optional, self-hosted wake broker
 ([`services/wake`](../services/wake/README.md)) can wake a suspended phone
@@ -802,24 +796,21 @@ today.
   traffic and drop it. Several routes through distinct neighbours and
   QUIC's dead-path detection limit the damage; [TRUST.md](TRUST.md),
   section 8b, lists the other defences.
-- One device per member. There are no multi-device identities and no
-  account recovery.
+- A linked device retains its own identity. Restoring a lost profile
+  requires both its encrypted backup and recovery key.
 
 ### Platforms and the app
 
-- Bluetooth runs on macOS, iOS and Linux, and peer-to-peer Wi-Fi on macOS
-  and iOS. Android and Windows reach other devices over IP networks and the
-  mesh, and Android also over other network interfaces
-  ([PLATFORMS.md](PLATFORMS.md)).
-- A suspended iPhone or iPad does not receive messages until Mycel is
-  opened again, or gets them later from a keeper or through
-  store-and-forward, unless you self-host the wake service
-  ([`services/wake`](../services/wake/README.md)), which asks the OS to wake
-  it. Calls continue in the background, and Android keeps running in the
-  background.
-- Every device must run the same build. A space does not carry its own
-  rules bundle: every runtime runs the chat rules built into it, and the
-  wire format still changes between builds.
+- Bluetooth links are available on macOS, iOS, Linux and supported Android
+  builds. Peer-to-peer Wi-Fi via AWDL is Apple-specific. Android 0.1.1 can
+  run a 15-minute nearby session subject to permissions and OS limits.
+- Mobile operating systems can suspend the client. The
+  [wake service](../services/wake/README.md) can request background sync
+  for configured installations. Reopening the app may still be necessary.
+- Each runtime embeds its rules. Compatibility depends on the operation.
+  In mixed-version tests a 0.1.0 member could continue exchanging text
+  while 0.1.1 peers used a new group invitation. Creating and accepting
+  that invitation both require 0.1.1.
 - Calls are a full mesh: at most 8 people, and each sends to every other.
 - When two direct chats with one person show as one conversation, a
   message never sorts before this device first saw its space, so two

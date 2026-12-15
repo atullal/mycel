@@ -18,6 +18,8 @@ function pickBuild() {
   let system = visitorSystem();
   if (!offers.some(el => el.dataset.system === system)) system = 'choose';
   for (const el of offers) el.hidden = el.dataset.system !== system;
+  const platforms = document.querySelector('.hero .all-platforms');
+  if (platforms) platforms.hidden = system === 'choose';
   // In the download list, the visitor's row leads with a filled button.
   document.querySelector(`.build[data-system="${system}"]`)?.classList.add('yours');
 }
@@ -32,6 +34,12 @@ function menu() {
   };
   button.addEventListener('click', () => set(button.getAttribute('aria-expanded') !== 'true'));
   nav.addEventListener('click', e => { if (e.target.closest('a')) set(false); });
+  const header = button.closest('header');
+  const dismiss = e => {
+    if (nav.classList.contains('open') && !header.contains(e.target)) set(false);
+  };
+  document.addEventListener('pointerdown', dismiss);
+  document.addEventListener('focusin', dismiss);
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && nav.classList.contains('open')) { set(false); button.focus(); }
   });
@@ -91,32 +99,82 @@ function scrollSpy() {
   }
 }
 
-pickBuild();
-// The opening's mark: Safari gets HEVC with alpha, other browsers VP9 with
-// alpha (design/brand/mark-3d/README.md). Play once and hold the last frame.
-// Reduced motion keeps the poster.
+// Start the splash without waiting for analytics to load.
 function heroMark() {
-  const video = document.querySelector('video.hero-mark');
-  if (!video || navigator.connection?.saveData) return;
-  const ua = navigator.userAgent;
-  const safari = /safari/i.test(ua) && !/chrome|chromium|crios|fxios|android|edg/i.test(ua);
-  const update = () => {
-    if (motionPreference.matches) {
-      video.pause();
-      video.removeAttribute('src');
-      video.load();
+  const mark = document.querySelector('.hero-mark');
+  if (!mark) return;
+  const video = mark.querySelector('video');
+  if (motionPreference.matches || navigator.connection?.saveData) {
+    mark.classList.add('is-still');
+    return;
+  }
+
+  let settleTimer;
+  let observer;
+  function showStill() {
+    if (mark.classList.contains('is-still')) return;
+    // The browser can discard a paused video's frame when it goes offscreen.
+    mark.classList.add('is-still');
+    clearTimeout(settleTimer);
+    observer?.disconnect();
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    motionPreference.removeEventListener('change', onMotionChange);
+    video.onerror = null;
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+  }
+  const onMotionChange = ({ matches }) => {
+    if (matches) showStill();
+  };
+  const play = (url, next) => {
+    const fail = error => {
+      if (video.getAttribute('src') !== url) return;
+      video.onerror = null;
+      if (error?.name === 'NotAllowedError') showStill();
+      else next();
+    };
+    video.onerror = fail;
+    video.src = url;
+    video.play().catch(fail);
+  };
+  function onVisibilityChange() {
+    if (document.hidden) {
+      if (video.hasAttribute('src')) showStill();
       return;
     }
-    if (video.hasAttribute('src')) return;
-    video.src = safari ? video.dataset.hevc : video.dataset.webm;
-    video.play().catch(() => {});
-  };
-  update();
-  motionPreference.addEventListener('change', update);
+    if (motionPreference.matches) {
+      showStill();
+      return;
+    }
+    video.muted = true;
+    settleTimer = setTimeout(showStill, 3500);
+    if (video.canPlayType('video/mp4')) play(video.dataset.mp4, () => play(video.dataset.webm, showStill));
+    else play(video.dataset.webm, showStill);
+  }
+
+  video.addEventListener('playing', () => {
+    clearTimeout(settleTimer);
+    const duration = Number.isFinite(video.duration) ? video.duration * 1000 : 3500;
+    settleTimer = setTimeout(showStill, duration + 1000);
+    video.onerror = showStill;
+    video.addEventListener('pause', showStill, { once: true });
+  }, { once: true });
+  video.addEventListener('ended', showStill, { once: true });
+  if ('IntersectionObserver' in window) {
+    observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) showStill();
+    });
+    observer.observe(mark);
+  }
+  motionPreference.addEventListener('change', onMotionChange);
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  onVisibilityChange();
 }
 
+heroMark();
+pickBuild();
 menu();
-window.addEventListener('load', heroMark, { once: true });
 scrollSpy();
 const globe = document.querySelector('.globe');
 if (globe && typeof routeDemo === 'function') routeDemo(globe);

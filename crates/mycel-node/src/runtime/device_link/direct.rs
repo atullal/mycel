@@ -129,6 +129,11 @@ impl Runtime {
     fn shares(&self) -> Result<Shares> {
         Ok(self.store.kv_decode(SLOT)?.unwrap_or_default())
     }
+    // The room can exist before both signed roster entries have synced.
+    pub(in crate::runtime) fn reserved_private_room(&self, space: mycel_trust::SpaceId) -> Result<bool> {
+        Ok(self.shares()?.rows.values().any(|s| s.offer.body.genesis.id() == space))
+    }
+
     fn save_shares(&self, value: &Shares) -> Result<()> {
         self.store.kv_batch_durable(vec![(SLOT.into(), Some(postcard::to_allocvec(value)?))])
     }

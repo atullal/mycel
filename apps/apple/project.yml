@@ -8,15 +8,26 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: 2
+    MARKETING_VERSION: "0.1.1"
+    CURRENT_PROJECT_VERSION: 5
     DEVELOPMENT_TEAM: G2RU5ZQR8P
     CODE_SIGN_STYLE: Automatic
     ENABLE_USER_SCRIPT_SANDBOXING: NO
 targetTemplates:
   Messenger:
     type: application
-    sources: [Shared, PhoneMac, Assets.xcassets, Loader.xcassets, ../artwork/drawable-nodpi]
+    sources:
+      - Shared
+      - PhoneMac
+      - Sharing
+      - Info/PrivacyInfo.xcprivacy
+      - Assets.xcassets
+      - Loader.xcassets
+      - ../artwork/drawable-nodpi
+      # Inter (SIL OFL, OFL.txt ships with it). The Mac registers these at launch.
+      - path: ../../design/fonts/inter
+        excludes: [InterVariable.ttf]
+        buildPhase: resources
     info:
       path: Info/${target_name}.plist
       properties:
@@ -27,11 +38,14 @@ targetTemplates:
         CFBundleURLTypes:
           - CFBundleURLName: com.atullal.mycel.native.invite
             CFBundleURLSchemes: [mycel, mycel-native]
-        NSCameraUsageDescription: Mycel uses the camera for video calls, photos and scanning a friend’s QR code.
-        NSMicrophoneUsageDescription: Mycel uses the microphone for voice calls and voice notes.
-        NSLocalNetworkUsageDescription: Mycel uses local Wi-Fi to deliver messages to your friends.
-        NSBluetoothAlwaysUsageDescription: Mycel uses Bluetooth to deliver messages when friends are nearby.
+        NSCameraUsageDescription: Mycel uses the camera for video calls, photos you send and scanning a contact’s QR code.
+        NSMicrophoneUsageDescription: Mycel uses the microphone for voice and video calls and for voice messages.
+        NSLocalNetworkUsageDescription: Mycel finds people and your other devices on this network so messages can travel without the internet.
+        NSBluetoothAlwaysUsageDescription: Mycel uses Bluetooth to find people near you and to send messages without the internet.
+        NSPhotoLibraryAddUsageDescription: Mycel saves the photos and videos you choose to your library.
         NSBonjourServices: [_mycel._udp, _mycel-p2p._udp]
+        # Communication notifications and share-sheet suggestions (SCREENS.md §10, §16).
+        NSUserActivityTypes: [INSendMessageIntent, INStartCallIntent]
     settings:
       base:
         PRODUCT_NAME: Mycel
@@ -46,6 +60,36 @@ targetTemplates:
         script: '"$SRCROOT/Bridge/build.sh"'
         basedOnDependencyAnalysis: false
         outputFiles: ["$(DERIVED_FILE_DIR)/libmycel_native.a"]
+  ShareExtension:
+    type: app-extension
+    sources:
+      - ShareExtension
+      - Sharing
+      - Shared/MycelTokens.swift
+      - path: ../../design/fonts/inter
+        excludes: [InterVariable.ttf, Inter-Bold.ttf, InterDisplay-SemiBold.ttf, InterDisplay-Bold.ttf]
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_NAME: MycelShare
+        PRODUCT_BUNDLE_IDENTIFIER: com.atullal.mycel.native.share
+        APPLICATION_EXTENSION_API_ONLY: YES
+    info:
+      properties:
+        CFBundleDisplayName: Mycel
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            IntentsSupported: [INSendMessageIntent]
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsImageWithMaxCount: 10
+              NSExtensionActivationSupportsMovieWithMaxCount: 10
+              NSExtensionActivationSupportsFileWithMaxCount: 10
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsText: true
 targets:
   MycelMacTests:
     type: bundle.ui-testing
@@ -81,30 +125,46 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
     info:
       properties:
-        UILaunchScreen: { UIColorName: LaunchBackground, UIImageName: LaunchMark, UIImageRespectsSafeAreaInsets: true }
+        UILaunchScreen: { UIColorName: LaunchBackground }
+        UIAppFonts: [Inter-Regular.ttf, Inter-Medium.ttf, Inter-SemiBold.ttf, Inter-Bold.ttf, InterDisplay-SemiBold.ttf, InterDisplay-Bold.ttf]
         UIBackgroundModes: [audio, remote-notification]
         MycelAPNSEnvironment: "$(MYCEL_APNS_ENVIRONMENT)"
+        MycelAppGroup: group.com.atullal.mycel.native
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
     dependencies:
       - target: MycelWatch
         embed: true
+      - target: MycelShare
   MycelMac:
     templates: [Messenger]
     platform: macOS
     settings:
       base:
-        CURRENT_PROJECT_VERSION: 3
+        ENABLE_HARDENED_RUNTIME: YES
+        MYCEL_MAC_ENTITLEMENTS: Info/MycelMac.entitlements
         CODE_SIGN_ENTITLEMENTS: "$(MYCEL_MAC_ENTITLEMENTS)"
     info:
       properties:
         MycelMacKeychain: "$(MYCEL_MAC_KEYCHAIN)"
         MycelKeychainGroup: "$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)"
+        MycelAppGroup: "$(TeamIdentifierPrefix)com.atullal.mycel.native"
+        NSFocusStatusUsageDescription: Mycel stays quiet for incoming calls while a Focus is on.
         LSApplicationCategoryType: public.app-category.social-networking
+    dependencies:
+      - target: MycelMacShare
   MycelWatch:
     type: application
     platform: watchOS
-    sources: [Shared, Watch, Assets.xcassets, ../artwork/drawable-nodpi]
+    sources:
+      - Shared
+      - Watch
+      - Info/Watch/PrivacyInfo.xcprivacy
+      - Assets.xcassets
+      - ../artwork/drawable-nodpi
+      - path: ../../design/fonts/inter
+        excludes: [InterVariable.ttf, Inter-Bold.ttf, InterDisplay-Bold.ttf]
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.atullal.mycel.native.watchkitapp
@@ -119,7 +179,32 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         WKApplication: true
+        UIAppFonts: [Inter-Regular.ttf, Inter-Medium.ttf, Inter-SemiBold.ttf, InterDisplay-SemiBold.ttf]
         WKCompanionAppBundleIdentifier: com.atullal.mycel.native
+  # Share extensions (SCREENS.md §16). They never open the profile: they hand what is
+  # shared to the app through the App Group (Sharing/ShareInbox.swift).
+  MycelShare:
+    templates: [ShareExtension]
+    platform: iOS
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_ENTITLEMENTS: Info/MycelShare.entitlements
+    info:
+      path: Info/MycelShare.plist
+      properties:
+        MycelAppGroup: group.com.atullal.mycel.native
+  MycelMacShare:
+    templates: [ShareExtension]
+    platform: macOS
+    settings:
+      base:
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_ENTITLEMENTS: Info/MycelMacShare.entitlements
+    info:
+      path: Info/MycelMacShare.plist
+      properties:
+        MycelAppGroup: "$(TeamIdentifierPrefix)com.atullal.mycel.native"
 schemes:
   MycelMobile:
     build:
@@ -137,3 +222,11 @@ schemes:
     build:
       targets:
         MycelWatch: all
+  MycelShare:
+    build:
+      targets:
+        MycelShare: all
+  MycelMacShare:
+    build:
+      targets:
+        MycelMacShare: all

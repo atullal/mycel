@@ -1,5 +1,5 @@
 # New advisories against unchanged code: checks the locked dependencies of
-# both Cargo workspaces and of npm every day. (Pull requests run the same
+# all Cargo workspaces and of npm every day. (Pull requests run the same
 # checks in ci.yml.)
 name: Audit
 
@@ -27,7 +27,7 @@ jobs:
           persist-credentials: false
       # cargo-deny reads the dependency graph with this toolchain's cargo.
       - run: rustup toolchain install --no-self-update
-      - uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8 # v2.87.28
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: cargo-deny@0.20.2
       - name: Rust (main workspace)
@@ -36,8 +36,35 @@ jobs:
         run: |
           cargo deny --locked --manifest-path rules/Cargo.toml --target wasm32-unknown-unknown \
             check advisories -A advisory-not-detected
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Standalone QUIC test dependencies
+        run: |
+          for crate in noq noq-proto; do
+            cargo deny --locked --config scripts/ci/noq-deny.toml --manifest-path "vendor/$crate/Cargo.toml" check advisories
+          done
+      - name: Rust (fuzz workspace)
+        run: cargo deny --locked --manifest-path fuzz/Cargo.toml check advisories -A advisory-not-detected
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: npm
         run: npm audit --omit=dev
+
+  fuzz:
+    name: Chat wire format (cargo-fuzz)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install nightly-2026-10-19 --profile minimal --no-self-update
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        with:
+          tool: cargo-fuzz@0.13.2
+      - name: Exercise strict decoding and round trips
+        run: |
+          cargo +nightly-2026-10-19 fetch --manifest-path fuzz/Cargo.toml --locked
+          cargo +nightly-2026-10-19 fuzz run chat_roundtrip -- -max_total_time=120 -max_len=32768 -timeout=5
+          git diff --exit-code -- fuzz/Cargo.lock

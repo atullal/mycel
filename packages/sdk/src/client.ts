@@ -11,15 +11,19 @@ import type {
   ConversationSummary,
   EventOf,
   EventType,
+  GroupInviteCode,
+  GroupInvitePreview,
   MessageId,
   MessageView,
   MessageWindow,
   MycelEvent,
+  NearbyNamePreference,
   NearbyPeer,
   NetworkMode,
   NetworkStatus,
   Notice,
   PeerId,
+  ResourceSettings,
   Profile,
 } from "./types.ts";
 
@@ -78,6 +82,8 @@ export interface Mycel {
     get(): Promise<Profile>;
     /** `set_name` */
     setName(name: string): Promise<Profile>;
+    /** `set_photo`: a JPEG of at most 256 KB (crop and strip it first), or null to remove it. */
+    setPhoto(path: string | null): Promise<Profile>;
   };
 
   contacts: {
@@ -94,9 +100,15 @@ export interface Mycel {
   nearby: {
     /** `list_nearby` */
     list(): Promise<NearbyPeer[]>;
+    /** `show_name_nearby` */
+    showsName(): Promise<NearbyNamePreference>;
+    /** `set_show_name_nearby`: whether strangers nearby see this device's name. */
+    setShowName(show: boolean): Promise<NearbyNamePreference>;
   };
 
   network: {
+    resources(): Promise<ResourceSettings>;
+    setResources(changes: ArgsOf<"set_resource_settings">): Promise<ResourceSettings>;
     /** `network_status` */
     status(): Promise<NetworkStatus>;
     /** `set_network_mode`: takes effect after a restart. */
@@ -116,6 +128,8 @@ export interface Mycel {
   };
 
   chat: {
+    /** Open or create this profile’s private notes. */
+    self(): Promise<ConversationSummary>;
     /** `list_conversations` (newest activity first) */
     list(): Promise<ConversationSummary[]>;
     /** `get_conversation` */
@@ -148,6 +162,15 @@ export interface Mycel {
     markRead(id: ConversationId): Promise<void>;
     /** `set_typing`: call while the user types; peers show it for ~4 s. */
     typing(id: ConversationId): Promise<void>;
+    /** Creates a signed, short-lived offer. Replaces the preceding offer for this group. */
+    createGroupInvite(id: ConversationId): Promise<GroupInviteCode>;
+    revokeGroupInvite(id: ConversationId): Promise<void>;
+    /** Read-only. Show the peer, group and reference before asking for confirmation. */
+    previewGroupInvite(code: string): Promise<GroupInvitePreview>;
+    /** On confirmation, save the admin as a contact and sign a response. */
+    respondGroupInvite(code: string): Promise<GroupInviteCode>;
+    /** On admin confirmation, grant the applicant membership including prior group history. */
+    approveGroupInvite(code: string): Promise<{ id: ConversationId }>;
     /** `add_members` (admins) */
     addMembers(id: ConversationId, members: PeerId[]): Promise<void>;
     /** `remove_member` (admins; or yourself, to leave) */
@@ -262,6 +285,7 @@ export function createMycel(transport: Transport): Mycel {
     profile: {
       get: () => call("get_profile", none),
       setName: (name) => call("set_name", { name }),
+      setPhoto: (path) => call("set_photo", { path }),
     },
     contacts: {
       list: () => call("list_contacts", none),
@@ -271,8 +295,12 @@ export function createMycel(transport: Transport): Mycel {
     },
     nearby: {
       list: () => call("list_nearby", none),
+      showsName: () => call("show_name_nearby", none),
+      setShowName: (show) => call("set_show_name_nearby", { showNameNearby: show }),
     },
     network: {
+      resources: () => call("resource_settings", none),
+      setResources: (changes) => call("set_resource_settings", changes),
       status: () => call("network_status", none),
       setMode: (mode) => call("set_network_mode", { mode }),
       restart: () => call("restart_app", none),
@@ -282,6 +310,7 @@ export function createMycel(transport: Transport): Mycel {
       dismiss: (notice) => call("dismiss_notice", { notice }),
     },
     chat: {
+      self: () => call("self_chat", none),
       list: () => call("list_conversations", none),
       get: (id) => call("get_conversation", { id }),
       create: (title, members) => call("create_conversation", title ? { title, members } : { members }),
@@ -312,6 +341,11 @@ export function createMycel(transport: Transport): Mycel {
       react: (id, message, emoji) => call("toggle_reaction", { id, message, emoji }).then(done),
       markRead: (id) => call("mark_read", { id }).then(done),
       typing: (id) => call("set_typing", { id }).then(done),
+      createGroupInvite: (id) => call("group_invite_create", { id }),
+      revokeGroupInvite: (id) => call("group_invite_revoke", { id }).then(done),
+      previewGroupInvite: (code) => call("group_invite_preview", { code }),
+      respondGroupInvite: (code) => call("group_invite_respond", { code }),
+      approveGroupInvite: (code) => call("group_invite_approve", { code }),
       addMembers: (id, members) => call("add_members", { id, members }).then(done),
       removeMember: (id, member) => call("remove_member", { id, member }).then(done),
       addKeeper: (id, keeper) => call("add_keeper", { id, keeper }).then(done),

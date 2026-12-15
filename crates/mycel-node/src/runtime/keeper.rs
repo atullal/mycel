@@ -135,6 +135,7 @@ impl Runtime {
 
     /// A manual add takes ownership of the membership even if the same keeper was already automatic.
     pub(super) fn manual_keeper(&self, space: SpaceId, keys: MemberKeys) -> Result<()> {
+        ensure!(!self.is_self_chat(&space), "Your personal chat stays private");
         let mut plan = self.default_keeper.lock();
         self.node.with_space(&space, |r| {
             if r.is_member(&keys.sign_pk) {
@@ -152,6 +153,9 @@ impl Runtime {
     }
 
     fn apply_keeper(&self, plan: &mut KeeperPlan, space: SpaceId) -> Result<()> {
+        if self.is_self_chat(&space) {
+            return Ok(());
+        }
         let desired = plan.target.as_ref().filter(|c| !self.blocked.lock().contains(&c.keys.sign_pk)).cloned();
         let mut changed = false;
         self.node.with_space(&space, |r| -> Result<()> {

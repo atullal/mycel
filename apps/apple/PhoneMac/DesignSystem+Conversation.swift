@@ -10,11 +10,11 @@ extension Theme {
     /// Message text inside bubbles: body (16/22 phone, 14/20 desktop).
     static let bubbleText = Typo.body.font
     /// Day separators: bubbleMeta 600.
-    static let separator = Font.system(size: Typo.bubbleMeta.size, weight: .semibold)
+    static let separator = Typo.bubbleMeta.font.weight(.semibold)
     /// The time, "edited" and the delivery glyph inside a bubble.
     static let bubbleMeta = Typo.bubbleMeta.font
     /// Sender names above a run in a group chat: meta 600.
-    static let author = Font.system(size: Typo.meta.size, weight: .semibold)
+    static let author = Typo.meta.font.weight(.semibold)
     /// The chat name in the header: title type.
     static let chatTitle = Typo.title.font
     /// The status under the name: meta.
@@ -29,8 +29,67 @@ extension Theme {
     static let chatHeaderHeight: CGFloat = Size.chatHeader
     /// Widest the thread and composer grow before centring.
     static let threadWidth: CGFloat = 780
-    /// Width of the chat info inspector beside the chat.
+    /// Width of the chat info inspector beside the chat: 280 to 400, 320 at rest.
     static let detailsWidth: CGFloat = 320
+    static let detailsMinWidth: CGFloat = 280
+    static let detailsMaxWidth: CGFloat = 400
+    /// Below this chat column width on the Mac, the inspector closes itself.
+    static let chatColumnMin: CGFloat = 420
+}
+
+// MARK: - Your bubbles' gradient (hig-audit §2)
+
+/// The coordinate space of the visible chat column. Your bubbles' gradient spans it, so a
+/// bubble near the top is lighter than one near the composer, and the colour holds still
+/// while the thread scrolls under it.
+enum ChatColumn {
+    static let space = "mycel.chatColumn"
+}
+
+/// Fills `shape` with your bubbles' gradient, anchored to the chat column rather than to
+/// the bubble. Outside the column (a context-menu preview, a sheet) it falls back to the
+/// selected solid fill, so the bubble keeps its colour.
+struct MineFill<S: Shape>: View {
+    @Environment(\.outgoingPalette) private var palette
+    let shape: S
+    @Environment(\.colorSchemeContrast) private var contrast
+    var body: some View {
+        GeometryReader { proxy in
+            if contrast == .increased {
+                shape.fill(palette.fill)
+            } else if let column = proxy.bounds(of: .named(ChatColumn.space)), proxy.size.height > 0, column.height > 0 {
+                let start = UnitPoint(x: 0.5, y: column.minY / proxy.size.height)
+                let end = UnitPoint(x: 0.5, y: column.maxY / proxy.size.height)
+                if #available(iOS 18.0, macOS 15.0, *) {
+                    shape.fill(.linearGradient(Gradient(colors: [palette.top, palette.bottom]).colorSpace(.perceptual),
+                                               startPoint: start, endPoint: end))
+                } else {
+                    shape.fill(LinearGradient(colors: [palette.top, palette.bottom], startPoint: start, endPoint: end))
+                }
+            } else {
+                shape.fill(palette.fill)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Keyboard focus and "this is the one" on a bubble: a 2 focus ring outside the bubble with
+/// a 2 gap of ground between, so it reads on the gradient, on a tint and on a photo.
+struct BubbleRing<S: Shape>: View {
+    let shape: S
+    var body: some View {
+        shape.stroke(Theme.focusRing, lineWidth: 2).padding(-3).accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// Grows the tappable area by `outset` on every side without changing the layout, for
+    /// small controls such as reaction chips and the delivery glyph (hig-audit §6). Apply
+    /// it inside a button's label, where the button's gesture sees it.
+    func touchArea(_ outset: CGFloat) -> some View {
+        padding(outset).contentShape(Rectangle()).padding(-outset)
+    }
 }
 
 // MARK: - Motion (design tokens: no overshoot, no bounce)
@@ -47,6 +106,8 @@ extension Animation {
     static func mycelEnter(duration: Double) -> Animation { curve(MycelTokens.easeEnter, duration) }
     /// Small state changes in place: hover, focus, highlight.
     static let mycelMove = curve(MycelTokens.easeMove, MycelTokens.durExit)
+    /// A short cross-fade that stands in for movement under Reduce Motion.
+    static let mycelFadeOnly = Animation.linear(duration: 0.15)
 }
 
 extension AnyTransition {
@@ -54,6 +115,10 @@ extension AnyTransition {
     static func mycelSlide(_ edge: Edge) -> AnyTransition {
         .asymmetric(insertion: .move(edge: edge).combined(with: .opacity).animation(.mycelEnter),
                     removal: .move(edge: edge).combined(with: .opacity).animation(.mycelExit))
+    }
+    /// Slides, or only fades under Reduce Motion.
+    static func mycelSlide(_ edge: Edge, reduceMotion: Bool) -> AnyTransition {
+        reduceMotion ? mycelFade : mycelSlide(edge)
     }
     static var mycelFade: AnyTransition {
         .asymmetric(insertion: .opacity.animation(.mycelEnter), removal: .opacity.animation(.mycelExit))
@@ -69,8 +134,9 @@ struct PopShadow<S: Shape>: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay { if scheme == .light { shape.stroke(Theme.ink.opacity(0.05), lineWidth: 1) } }
-            .shadow(color: Theme.ink.opacity(0.08), radius: 2, y: 1)
-            .shadow(color: Theme.ink.opacity(0.14), radius: 16, y: 8)
+            // A black shadow in dark mode, never a light halo (gap audit M4).
+            .shadow(color: Theme.shadow.opacity(scheme == .dark ? 0.4 : 0.08), radius: 2, y: 1)
+            .shadow(color: Theme.shadow.opacity(scheme == .dark ? 0.5 : 0.14), radius: 16, y: 8)
     }
 }
 extension View {
@@ -185,19 +251,6 @@ struct HeaderIconButtonStyle: ButtonStyle {
     }
 }
 
-/// The "Encrypted" pill in the header (host .mx-e2e).
-struct EncryptedPill: View {
-    var body: some View {
-        Label("Encrypted", systemImage: "lock")
-            .font(.system(size: 12, weight: .semibold))
-            .labelStyle(TightLabelStyle())
-            .foregroundStyle(Theme.accent)
-            .padding(.leading, 8).padding(.trailing, 10).padding(.vertical, 4)
-            .background(Theme.accentSoft, in: Capsule())
-            .help("End-to-end encrypted. Only the people in this chat can read it.")
-    }
-}
-
 struct TightLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 5) { configuration.icon.font(.system(size: 11, weight: .semibold)); configuration.title }
@@ -228,49 +281,77 @@ struct BubbleShape: Shape {
     }
 }
 
-/// The delivery mark beside the time in your own bubbles (host DeliveryMark): a clock while
-/// it waits on this device, one tick once sent, two when delivered, two in the read colour
-/// when read.
+/// The delivery mark beside the time in your own bubbles (hig-audit §4): a clock while it
+/// waits on this device, one tick once sent, two when delivered, and a filled disc with the
+/// two ticks cut out of it when read, so "read" never depends on colour alone. A failed
+/// send shows the alert circle in danger.
 struct DeliveryTick: View {
+    @Environment(\.outgoingPalette) private var palette
     let delivery: String
-    /// The meta colour of the bubble; read glyphs use the read colour instead.
-    var tint: Color = Theme.mineMeta
-    /// Glyph 14 in bubbles, 16 in the list (DESIGN.md §7.4); stroke 2.
-    var size: CGFloat = 14
+    /// The meta colour around the mark.
+    var tint: Color
+    /// Inside your own bubble: delivered and read use the bubble's own delivered and read
+    /// colours; elsewhere the read disc takes `Theme.read`.
+    var onMine = true
+    /// Glyph 14 in bubbles, 16 in the list (DESIGN.md §7.4).
+    @ScaledMetric(relativeTo: .caption2) private var scaled: CGFloat = 14
+    var size: CGFloat? = nil
+
+    private var side: CGFloat { size ?? scaled }
+
     var body: some View {
         Group {
-            if delivery == "local" {
-                ClockGlyph().stroke(style: StrokeStyle(lineWidth: size / 12 * 1.4, lineCap: .round, lineJoin: .round))
-            } else if delivery == "failed" {
-                Image(systemName: "exclamationmark.circle").font(.system(size: size - 2, weight: .semibold))
-            } else {
-                TicksGlyph(double: delivery != "sent")
-                    .stroke(style: StrokeStyle(lineWidth: size / 12 * 1.4, lineCap: .round, lineJoin: .round))
+            switch delivery {
+            case "local":
+                ClockGlyph().stroke(style: stroke)
+            case "failed":
+                AlertGlyph().stroke(style: stroke)
+            case "read":
+                ReadDisc()
+            default:
+                TicksGlyph(double: delivery != "sent").stroke(style: stroke)
             }
         }
-        .frame(width: size, height: size)
-        .foregroundStyle(delivery == "read" ? Theme.read : delivery == "failed" ? Theme.danger : tint)
+        .frame(width: side, height: side)
+        .foregroundStyle(colour)
         .accessibilityHidden(true)
     }
 
-    /// What the mark means, in the host's words.
+    private var stroke: StrokeStyle {
+        StrokeStyle(lineWidth: side / 24 * 2.2, lineCap: .round, lineJoin: .round)
+    }
+
+    private var colour: Color {
+        switch delivery {
+        case "failed": Theme.danger
+        case "read": onMine ? palette.read : Theme.read
+        case "delivered": onMine ? palette.delivered : tint
+        default: tint
+        }
+    }
+
+    /// What the mark means, for VoiceOver and the pointer help.
     static func label(_ delivery: String) -> String {
         switch delivery {
-        case "local": "Waiting"
-        case "sent": "Sent"
-        case "delivered": "Delivered"
-        case "read": "Read"
-        case "failed": "Not sent"
+        case "local": String(localized: "Waiting")
+        case "sent": String(localized: "Sent")
+        case "delivered": String(localized: "Delivered")
+        case "read": String(localized: "Read")
+        case "failed": String(localized: "Not sent")
         default: ""
         }
+    }
+
+    /// Points on the 24 grid, scaled to the frame.
+    private static func grid(_ rect: CGRect) -> (CGFloat, CGFloat) -> CGPoint {
+        let s = rect.width / 24
+        return { x, y in CGPoint(x: rect.minX + x * s, y: rect.minY + y * s) }
     }
 
     private struct TicksGlyph: Shape {
         let double: Bool
         func path(in rect: CGRect) -> Path {
-            // Lucide check and check-check on a 24 grid, scaled to the frame.
-            let s = rect.width / 24
-            func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * s, y: rect.minY + y * s) }
+            let p = DeliveryTick.grid(rect)
             var path = Path()
             if double {
                 path.move(to: p(18, 6)); path.addLine(to: p(7, 17)); path.addLine(to: p(2, 12))
@@ -282,14 +363,42 @@ struct DeliveryTick: View {
         }
     }
 
+    /// The read mark: a disc of radius 11 with the two ticks (stroke 2.2, round) cut out.
+    private struct ReadDisc: View {
+        var body: some View {
+            Canvas { context, size in
+                let rect = CGRect(origin: .zero, size: size)
+                let p = DeliveryTick.grid(rect)
+                let s = size.width / 24
+                context.fill(Path(ellipseIn: CGRect(x: s, y: s, width: 22 * s, height: 22 * s)), with: .foreground)
+                var ticks = Path()
+                ticks.move(to: p(15.5, 8.5)); ticks.addLine(to: p(9, 15)); ticks.addLine(to: p(6, 12))
+                ticks.move(to: p(19, 10.5)); ticks.addLine(to: p(14.5, 15)); ticks.addLine(to: p(13.7, 14.2))
+                context.blendMode = .destinationOut
+                context.stroke(ticks, with: .color(.black),
+                               style: StrokeStyle(lineWidth: 2.2 * s, lineCap: .round, lineJoin: .round))
+            }
+            .compositingGroup()
+        }
+    }
+
     private struct ClockGlyph: Shape {
         func path(in rect: CGRect) -> Path {
-            // Lucide clock on a 24 grid.
+            let p = DeliveryTick.grid(rect)
             let s = rect.width / 24
             var path = Path(ellipseIn: CGRect(x: rect.minX + 2 * s, y: rect.minY + 2 * s, width: 20 * s, height: 20 * s))
-            path.move(to: CGPoint(x: rect.minX + 12 * s, y: rect.minY + 6 * s))
-            path.addLine(to: CGPoint(x: rect.minX + 12 * s, y: rect.minY + 12 * s))
-            path.addLine(to: CGPoint(x: rect.minX + 16 * s, y: rect.minY + 14 * s))
+            path.move(to: p(12, 6)); path.addLine(to: p(12, 12)); path.addLine(to: p(16, 14))
+            return path
+        }
+    }
+
+    private struct AlertGlyph: Shape {
+        func path(in rect: CGRect) -> Path {
+            let p = DeliveryTick.grid(rect)
+            let s = rect.width / 24
+            var path = Path(ellipseIn: CGRect(x: rect.minX + 2 * s, y: rect.minY + 2 * s, width: 20 * s, height: 20 * s))
+            path.move(to: p(12, 8)); path.addLine(to: p(12, 12))
+            path.move(to: p(12, 16)); path.addLine(to: p(12.01, 16))
             return path
         }
     }
@@ -339,7 +448,7 @@ struct PillButtonStyle: ButtonStyle {
     }
 }
 
-/// A short panel presented as a sheet or popover: serif title, close button, content.
+/// A short panel presented as a sheet or popover: title, close button, content.
 /// Matches the Paper "Message actions", "Forward message" and "Delete message?" panels.
 struct PanelSheet<Content: View>: View {
     let title: String
@@ -388,8 +497,8 @@ struct QuotePreview: View {
         HStack(spacing: 10) {
             RoundedRectangle(cornerRadius: 1).fill(Theme.accent).frame(width: 2)
             VStack(alignment: .leading, spacing: 2) {
-                Text(author).font(Theme.author).foregroundStyle(Theme.accent).lineLimit(1)
-                Text(text).font(.system(size: pd(14, 13))).foregroundStyle(Theme.ink2).lineLimit(lines)
+                Text(author).mycelType(Theme.Typo.meta.weight(.semibold)).foregroundStyle(Theme.accentHover).lineLimit(1)
+                Text(text).mycelType(Theme.Typo.quote).foregroundStyle(Theme.ink2).lineLimit(lines)
             }
             Spacer(minLength: 0)
         }
@@ -442,7 +551,7 @@ struct InfoRow: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(title).font(Theme.bodyStrong).foregroundStyle(Theme.ink)
+                Text(title).font(Theme.name).foregroundStyle(Theme.ink)
                 Spacer(minLength: Theme.Space.s)
                 if let value { Text(value).font(Theme.meta).foregroundStyle(Theme.ink2).multilineTextAlignment(.trailing) }
             }.padding(.vertical, 11)
@@ -509,31 +618,11 @@ struct ProgressRing: View {
     }
 }
 
-/// Bars that stand for a voice note or audio file. `levels` are 0…1; `progress`
-/// colours the played part in the accent and the rest in a quieter ink.
+/// Bars that stand for a voice message or audio file. `levels` are 0…1, measured from
+/// the audio (`VoiceLevels`). `progress` colours the played part in `played` and the rest
+/// in `rest` (wave-rest, or mine-wave-rest inside your bubble).
 struct Waveform: View {
-    let levels: [Float]
-    var progress: Double = 1
-    var height: CGFloat = 34
-    var body: some View {
-        GeometryReader { geo in
-            let count = max(levels.count, 1)
-            let spacing: CGFloat = 2
-            let bar = max(1.5, (geo.size.width - spacing * CGFloat(count - 1)) / CGFloat(count))
-            HStack(alignment: .center, spacing: spacing) {
-                ForEach(Array(levels.enumerated()), id: \.offset) { index, level in
-                    Capsule()
-                        .fill(Double(index) / Double(count) < progress ? Theme.accent : Theme.ink3)
-                        .frame(width: bar, height: max(3, CGFloat(level) * geo.size.height))
-                }
-            }
-            .frame(width: geo.size.width, height: geo.size.height)
-        }
-        .frame(height: height)
-        .accessibilityHidden(true)
-    }
-
-    /// A stable, pleasant-looking set of levels for audio we haven't analysed (keyed by file).
+    // Keep the existing fallback for received files without measured levels.
     static func placeholder(seed: String, count: Int = 36) -> [Float] {
         var state = seed.utf8.reduce(UInt32(2166136261)) { ($0 ^ UInt32($1)) &* 16777619 }
         return (0..<count).map { index in
@@ -543,25 +632,60 @@ struct Waveform: View {
             return max(0.15, min(1, (0.25 + noise * 0.75) * envelope))
         }
     }
+
+    let levels: [Float]
+    var progress: Double = 1
+    var height: CGFloat = 34
+    var played: Color = Theme.accent
+    var rest: Color = Theme.waveRest
+    var body: some View {
+        GeometryReader { geo in
+            let count = max(levels.count, 1)
+            let spacing: CGFloat = 2
+            let bar = max(1.5, (geo.size.width - spacing * CGFloat(count - 1)) / CGFloat(count))
+            HStack(alignment: .center, spacing: spacing) {
+                ForEach(Array(levels.enumerated()), id: \.offset) { index, level in
+                    Capsule()
+                        .fill(Double(index) / Double(count) < progress ? played : rest)
+                        .frame(width: bar, height: max(3, CGFloat(level) * geo.size.height))
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .frame(height: height)
+        .accessibilityHidden(true)
+    }
 }
 
-/// Toast (DESIGN.md §7.15): an ink pill, height 44, padding 0 × 18 (0 × 6 × 0 × 18 with
-/// an action), 15/20 medium accent-ink, the action 15/20 semibold in the dark-theme
-/// accent, shadow-pop.
+/// Toast (DESIGN.md §7.15): an ink pill at least 44 high, the text in the ground colour
+/// and the action in the other theme's accent. The text wraps to three lines; at
+/// accessibility sizes the action moves under the text.
 struct UndoToast: View {
-    let message: String
+    let message: LocalizedStringKey
+    var action: LocalizedStringKey = "Undo"
     let undo: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
-        HStack(spacing: Theme.Space.s) {
-            Text(message).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.onAccent)
-            Button("Undo", action: undo).buttonStyle(.plain)
-                .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.toastAction)
-                .padding(.horizontal, Theme.Space.m).frame(height: 44).contentShape(Rectangle())
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: Theme.Space.s))
+        layout {
+            Text(message).mycelType(Theme.Typo.toast).foregroundStyle(Theme.toastInk)
+                .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, Theme.Space.s)
+            Button(action: undo) {
+                Text(action).mycelType(Theme.Typo.toast).fontWeight(.semibold).foregroundStyle(Theme.toastAction)
+                    .padding(.horizontal, Theme.Space.m).frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, typeSize.isAccessibilitySize ? -Theme.Space.m : 0)
         }
         .padding(.leading, 18).padding(.trailing, 6)
-        .frame(height: 44)
-        .background(Color(light: MycelTokens.ink.light, dark: MycelTokens.ink.light), in: Capsule())
-        .popShadow(Capsule())
-        .environment(\.colorScheme, .light)
+        .frame(minHeight: 44)
+        .background(Theme.toastGround, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .popShadow(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityAction(named: Text(action), undo)
     }
 }

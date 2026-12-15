@@ -8,6 +8,7 @@ import UIKit
 final class BackgroundDelivery: ObservableObject {
     private struct Consent: Codable { let endpoint: String; let enabled: Bool; let pendingDisable: Bool?; let callsEnabled: Bool?; let pendingCallsDisable: Bool? }
     @Published private(set) var enabled = false
+    @Published private(set) var pausedForNetwork = true
     @Published private(set) var changing = false
     @Published private(set) var callsEnabled = false
     private var pendingCallsDisable = false
@@ -41,6 +42,7 @@ final class BackgroundDelivery: ObservableObject {
         self.model = model
         guard !loaded else { return }
         let location = try await model.engine.profileLocation().appendingPathComponent("native-wake-preference.json")
+        let network: MycelNetwork = try await model.engine.call("network_status")
         guard !loaded else { return }
         file = location
         if FileManager.default.fileExists(atPath: location.path) {
@@ -54,6 +56,21 @@ final class BackgroundDelivery: ObservableObject {
             pendingDisable = consent.pendingDisable == true || (consent.enabled && !enabled)
         }
         loaded = true
+        networkChanged(network, model: model)
+    }
+
+    /// Honor both the current and requested network mode, matching the core.
+    /// Keep saved consent intact, including a pending removal while offline.
+    func networkChanged(_ network: MycelNetwork, model: ChatsModel) {
+        pausedForNetwork = network.mode != "internet" || network.nextMode != "internet"
+        if pausedForNetwork {
+            #if os(iOS)
+            if enrolledVoIP != nil || callsEnabled { VoIPDelivery.shared.disable() }
+            enrolledVoIP = nil
+            #endif
+            registeredToken = nil
+            return
+        }
         if pendingDisable { Task { await setEnabled(false, model: model) } }
         #if os(iOS)
         if enabled { UIApplication.shared.registerForRemoteNotifications() }
@@ -70,11 +87,11 @@ final class BackgroundDelivery: ObservableObject {
             try await prepare(model)
             if allow {
                 guard let endpoint else { throw MycelError("This build has no background delivery service configured.") }
-                struct Network: Decodable { let mode: String; let nextMode: String }
-                let network: Network = try await model.engine.call("network_status")
+                let network: MycelNetwork = try await model.engine.call("network_status")
                 guard network.mode == "internet" && network.nextMode == "internet" else {
                     throw MycelError("Choose Any network under Reach people over and restart Mycel, then turn this on.")
                 }
+                pausedForNetwork = false
                 #if os(iOS)
                 try save(true, endpoint: endpoint.absoluteString)
                 enabled = true
@@ -113,7 +130,7 @@ final class BackgroundDelivery: ObservableObject {
     #if os(iOS)
     func register(_ value: String) async {
         token = value
-        guard enabled, registeredToken != value, let model, let endpoint else { return }
+        guard enabled, !pausedForNetwork, registeredToken != value, let model, let endpoint else { return }
         do {
             try await model.engine.wakeAction("wake_register", ["endpoint": endpoint.absoluteString, "platform": "apns", "token": value])
             guard enabled && token == value else { return }
@@ -125,7 +142,7 @@ final class BackgroundDelivery: ObservableObject {
 
     var pendingVoIPRemoval: Bool { pendingCallsDisable }
     func setCalls(_ allow: Bool, model: ChatsModel) async {
-        guard enabled, !allow || VoIPDelivery.configured, let endpoint, !changing else { return }
+        guard enabled, !allow || (VoIPDelivery.configured && !pausedForNetwork), let endpoint, !changing else { return }
         changing = true
         defer { changing = false }
         do {
@@ -146,7 +163,7 @@ final class BackgroundDelivery: ObservableObject {
     }
 
     func registerVoIP(_ token: String) async {
-        guard enabled, callsEnabled, registeredToken != nil, enrolledVoIP != token, let model else { return }
+        guard enabled, !pausedForNetwork, callsEnabled, registeredToken != nil, enrolledVoIP != token, let model else { return }
         do {
             try await model.engine.wakeAction("wake_voip_register", ["token": token])
             if enabled && callsEnabled && VoIPDelivery.shared.token == token { enrolledVoIP = token }
@@ -163,7 +180,7 @@ final class BackgroundDelivery: ObservableObject {
         do {
             _ = try await model.engine.revision()
             try await prepare(model)
-            guard enabled else { return .noData }
+            guard enabled, !pausedForNetwork else { return .noData }
             if let challenge = payload["mycel_challenge"] as? String {
                 guard !challenge.isEmpty && challenge.utf8.count <= 4096 else { return .failed }
                 try await model.engine.wakeAction("wake_confirm", ["challenge": challenge])
@@ -191,9 +208,19 @@ final class BackgroundDelivery: ObservableObject {
 @MainActor
 final class WakeAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        // The alert delegate must be in place before launch ends, so an alert action that
+        // launched Mycel in the background is delivered.
+        _ = ChatsModel.shared.alerts
+        QuickAction.install()
         VoIPDelivery.shared.prepare()
-        if VoIPDelivery.configured { Task { try? await ChatsModel.shared.backgroundDelivery.prepare(ChatsModel.shared) } }
+        if VoIPDelivery.configured && !ChatsModel.shared.choosingNetwork { Task { try? await ChatsModel.shared.backgroundDelivery.prepare(ChatsModel.shared) } }
         return true
+    }
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
+        configuration.delegateClass = QuickActionSceneDelegate.self
+        return configuration
     }
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         let value = deviceToken.map { String(format: "%02x", $0) }.joined()

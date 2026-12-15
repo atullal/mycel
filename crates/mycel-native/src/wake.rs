@@ -30,6 +30,7 @@ struct Preferences {
 pub(super) struct Wake {
     prefs: Mutex<Option<Preferences>>,
     voip_allowed: AtomicBool,
+    unreadable: AtomicBool,
     path: PathBuf,
     node: Weak<Runtime>,
 }
@@ -53,10 +54,36 @@ fn origin(raw: &str) -> Result<String> {
     Ok(url.origin().ascii_serialization())
 }
 
-fn persist(path: &Path, prefs: &Option<Preferences>) -> Result<()> {
+const STORAGE: &str = "mycel/v1/native-wake-preferences";
+const SEALED: &[u8] = b"MW2\0";
+
+fn read_prefs(path: &Path, node: &Runtime) -> Result<Option<Preferences>> {
+    let raw = match std::fs::read(path) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let plain;
+    let bytes = if let Some(ct) = raw.strip_prefix(SEALED) {
+        plain = mycel_crypto::Zeroizing::new(node.node().keys().open_stored(STORAGE, FILENAME.as_bytes(), ct)?);
+        plain.as_slice()
+    } else {
+        raw.as_slice()
+    };
+    let value: Value = serde_json::from_slice(bytes)?;
+    if let Some(account) = value.get("private").filter(|v| !v.is_null()) {
+        ensure!(raw.starts_with(SEALED) && account.is_object(), "Invalid wake account");
+        anyhow::bail!("This wake account requires private wake support");
+    }
+    Ok(serde_json::from_value(value)?)
+}
+
+fn persist(path: &Path, prefs: &Option<Preferences>, node: &Runtime) -> Result<()> {
     let dir = path.parent().context("missing profile directory")?;
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
-    file.write_all(&serde_json::to_vec(prefs)?)?;
+    let data = mycel_crypto::Zeroizing::new(serde_json::to_vec(prefs)?);
+    file.write_all(SEALED)?;
+    file.write_all(&node.node().keys().seal_stored(STORAGE, FILENAME.as_bytes(), &data)?)?;
     file.as_file().sync_all()?;
     file.persist(path)?;
     #[cfg(unix)]
@@ -67,14 +94,18 @@ fn persist(path: &Path, prefs: &Option<Preferences>) -> Result<()> {
 impl Wake {
     pub(super) fn open(node: &Arc<Runtime>) -> Self {
         let path = node.data_dir().join(FILENAME);
-        let prefs: Option<Preferences> =
-            std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).flatten();
+        let read = read_prefs(&path, node);
+        let unreadable = AtomicBool::new(read.is_err());
+        let prefs = read.unwrap_or_else(|_| {
+            eprintln!("mycel: wake preferences unavailable, leaving wake notifications off");
+            None
+        });
         let voip_allowed = AtomicBool::new(
             prefs
                 .as_ref()
                 .is_some_and(|p| !p.disabling && p.platform.as_deref() == Some("apns") && p.voip_token.is_some()),
         );
-        Self { prefs: Mutex::new(prefs), voip_allowed, path, node: Arc::downgrade(node) }
+        Self { prefs: Mutex::new(prefs), unreadable, voip_allowed, path, node: Arc::downgrade(node) }
     }
 
     async fn request(&self, p: &Preferences, action: &str, fields: Value) -> Result<()> {
@@ -86,30 +117,7 @@ impl Wake {
             "nonce":hex::encode(mycel_crypto::random::<16>()),"data":fields})
         .to_string();
         let signature = node.node().keys().sign(DOMAIN, &[body.as_bytes()]);
-        // Pin the public root set, including on platforms without a process-wide TLS provider.
-        let roots = rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        #[cfg(feature = "pq-tls")]
-        let provider = mycel_node::transport_crypto();
-        #[cfg(not(feature = "pq-tls"))]
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let tls = rustls::ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()?
-            .with_root_certificates(roots)
-            .with_no_client_auth();
-        let client = Client::builder()
-            .timeout(Duration::from_secs(8))
-            .https_only(true)
-            .redirect(reqwest::redirect::Policy::none())
-            .tls_backend_preconfigured(tls)
-            .build()?;
-        let response = client
-            .post(format!("{}/v1/request", origin(&p.endpoint)?))
-            .json(&json!({"body":body,"signature":hex::encode(signature.0)}))
-            .send()
-            .await
-            .map_err(|_| anyhow!("Wake service could not be reached"))?;
-        ensure!(response.status().is_success(), "Wake service returned {}", response.status().as_u16());
-        Ok(())
+        post(&p.endpoint, "v1/request", json!({"body":body,"signature":hex::encode(signature.0)})).await
     }
 
     async fn enroll(&self, p: &Preferences, node: &Runtime) -> Result<()> {
@@ -135,14 +143,22 @@ impl Wake {
         if cmd == "wake_status" {
             return Ok(json!({"enabled":slot.as_ref().is_some_and(|p| !p.disabling)}));
         }
+        if self.unreadable.load(Ordering::Acquire) {
+            // Never silently register with a different scheme after a downgrade or
+            // failed decryption. Only an explicit local reset permits new enrollment.
+            ensure!(cmd == "wake_disable", "Reset wake notifications before registering this device again.");
+            persist(&self.path, &None, &node)?;
+            self.unreadable.store(false, Ordering::Release);
+            return Ok(Value::Null);
+        }
         if cmd == "wake_disable" {
             if let Some(p) = slot.as_mut() {
                 p.disabling = true;
-                persist(&self.path, &slot)?;
+                persist(&self.path, &slot, &node)?;
                 if let Some(p) = slot.as_ref()
                     && (p.platform.is_none() || self.request(p, "disable", json!({})).await.is_ok())
                 {
-                    persist(&self.path, &None)?;
+                    persist(&self.path, &None, &node)?;
                     *slot = None;
                 }
             }
@@ -168,7 +184,7 @@ impl Wake {
                 Some(token.to_ascii_lowercase())
             };
             let updated = p.clone();
-            persist(&self.path, &slot)?;
+            persist(&self.path, &slot, &node)?;
             self.voip_allowed.store(updated.voip_token.is_some(), Ordering::Release);
             if internet(&node) {
                 self.enroll(&updated, &node).await?;
@@ -210,7 +226,7 @@ impl Wake {
             anyhow::bail!("Disable receiving before switching to sender only");
         }
         let new = Some(p.clone());
-        persist(&self.path, &new)?;
+        persist(&self.path, &new, &node)?;
         *slot = new;
         self.voip_allowed.store(p.voip_token.is_some(), Ordering::Release);
         self.enroll(&p, &node).await?;
@@ -229,7 +245,7 @@ impl Wake {
             return;
         }
         if p.disabling {
-            if self.request(p, "disable", json!({})).await.is_ok() && persist(&self.path, &None).is_ok() {
+            if self.request(p, "disable", json!({})).await.is_ok() && persist(&self.path, &None, &node).is_ok() {
                 *slot = None;
             }
         } else {
@@ -267,5 +283,72 @@ impl Wake {
         for ids in ids.chunks(128) {
             let _ = self.request(&p, "wake", json!({"recipients":ids})).await;
         }
+    }
+}
+
+async fn post(endpoint: &str, route: &str, envelope: Value) -> Result<()> {
+    // Pin the public root set, including on platforms without a process-wide TLS provider.
+    let roots = rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    #[cfg(feature = "pq-tls")]
+    let provider = mycel_node::transport_crypto();
+    #[cfg(not(feature = "pq-tls"))]
+    #[expect(deprecated, reason = "The non-PQ build intentionally uses ring without aws-lc-rs.")]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let tls = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let client = Client::builder()
+        .timeout(Duration::from_secs(8))
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
+        .tls_backend_preconfigured(tls)
+        .build()?;
+    let response = client
+        .post(format!("{}/{route}", origin(endpoint)?))
+        .json(&envelope)
+        .send()
+        .await
+        .map_err(|_| anyhow!("Wake service could not be reached"))?;
+    ensure!(response.status().is_success(), "Wake service returned {}", response.status().as_u16());
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mycel_node::api::NetworkMode;
+
+    #[tokio::test]
+    async fn wake_preferences_upgrade_without_exposing_tokens_or_reusing_another_identity() {
+        let profiles = tempfile::tempdir().unwrap();
+        let local = Runtime::open(profiles.path().join("a"), NetworkMode::Local, None).await.unwrap();
+        let other = Runtime::open(profiles.path().join("b"), NetworkMode::Local, None).await.unwrap();
+        let path = local.data_dir().join(FILENAME);
+        let token = "a".repeat(64);
+        std::fs::write(&path, json!({"endpoint":"https://wake.example","platform":"apns","token":token}).to_string())
+            .unwrap();
+        let p = read_prefs(&path, &local).unwrap();
+        assert_eq!(p.as_ref().unwrap().token.as_ref(), Some(&token));
+        persist(&path, &p, &local).unwrap();
+        let mut raw = std::fs::read(&path).unwrap();
+        assert!(raw.starts_with(SEALED));
+        assert!(!raw.windows(token.len()).any(|w| w == token.as_bytes()));
+        assert!(read_prefs(&path, &other).is_err());
+        assert_eq!(read_prefs(&path, &local).unwrap().unwrap().token.unwrap(), token);
+        let wake = Wake::open(&local);
+        assert!(
+            wake.configure("wake_register", json!({"endpoint":"https://wake.example","platform":"apns","token":token}))
+                .await
+                .is_err()
+        );
+        wake.configure("wake_disable", json!({})).await.unwrap();
+        assert!(read_prefs(&path, &local).unwrap().unwrap().disabling);
+        raw[10] ^= 1;
+        std::fs::write(&path, raw).unwrap();
+        assert!(read_prefs(&path, &local).is_err());
+        assert!(!Wake::open(&local).configure("wake_status", json!({})).await.unwrap()["enabled"].as_bool().unwrap());
+        local.shutdown().await.unwrap();
+        other.shutdown().await.unwrap();
     }
 }

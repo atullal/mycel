@@ -144,11 +144,12 @@ including the documentation build and the rules workspace.
 
 ## How changes land
 
-Every change reaches `main` through a pull request. A pull request can be
-merged once it has one approving review from a code owner
-(`.github/CODEOWNERS`) and the `CI result` check has passed. `CI result` is
-the last job of the CI workflow, and it fails if any other job failed. Pull
-requests are merged as a squash or as a merge commit.
+Open a pull request against `main` and keep it current with the base branch.
+Resolve review threads and request approval from a [code owner](.github/CODEOWNERS).
+Branch protection requires the aggregate `CI result`, all three CodeQL analyses
+and the CodeQL findings check. The aggregate includes native builds for code
+changes. See [Testing](docs/TESTING.md#what-ci-runs) for the commands and
+expected skips. Merge with a squash or merge commit.
 
 A pull request should follow these rules:
 
@@ -156,8 +157,8 @@ A pull request should follow these rules:
 - Add or update tests for every behaviour change, and docs for every
   user-visible one.
 - Say so in the pull request if your change alters what goes over the
-  network or what is stored on disk. Mycel doesn't yet promise compatibility
-  between builds: every device has to run the same build.
+  network or what is stored on disk. Describe mixed-version behavior and how to test an upgrade
+  without losing existing profiles or history.
 - Write commit subjects in the imperative ("Fix…", "Add…"), under 72
   characters. Use the body to explain why.
 - Don't commit secrets, signing keys, personal data or build output.
@@ -247,7 +248,7 @@ its upstream and its licence.
 ## Where to ask
 
 Questions, bug reports and proposals all go to the
-[issue tracker](https://github.com/atullal/mycel/issues/new/choose).
+[issue tracker](https://github.com/mycel-org/mycel/issues/new/choose).
 
 - For a bug, use the bug report form. Say which platform and build you ran,
   what you did, what you expected, and what happened. Attach `mycel.log`

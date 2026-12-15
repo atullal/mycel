@@ -68,9 +68,10 @@ final class PhoneCompanion: NSObject, WCSessionDelegate {
                 guard message["expectedProfile"] as? String == account.id else { throw MycelError("Your iPhone profile changed.") }
                 let chat: Chat = try await engine.call("get_conversation", ["id": id])
                 guard !chat.request else { throw MycelError("Review this chat on your iPhone.") }
-                let rows: [ChatMessage] = try await engine.call("list_messages", ["id": id, "limit": 10])
+                let rows: [AuthoredMessage] = try await engine.call("list_messages", ["id": id, "limit": 10])
                 if chat.unread > 0 { try? await engine.markRead(id) }
-                return ["rows": try JSONEncoder().encode(rows.map(WatchLine.init)), "profile": account.id]
+                let lines = rows.map { WatchLine($0.message, author: $0.author, showsDelivery: !chat.isSelfChat) }
+                return ["rows": try JSONEncoder().encode(lines), "profile": account.id]
             case "send":
                 struct Receipt: Decodable { let messageId: String }
                 guard let body = message["body"] as? String, let token = message["requestId"] as? String,
@@ -90,6 +91,14 @@ final class PhoneCompanion: NSObject, WCSessionDelegate {
     }
 
     func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        // Reply or Mark as Read on an alert the Watch mirrored. The alert id resolves
+        // through this profile's alert routes, so an alert from another profile does nothing.
+        if userInfo["action"] as? String == "alert", let alert = userInfo["alert"] as? String,
+           let kind = userInfo["kind"] as? String, kind == AlertCategory.reply || kind == AlertCategory.markRead {
+            let text = userInfo["body"] as? String
+            Task { @MainActor in try? await ChatsModel.shared.alerts.perform(kind, on: alert, text: text) }
+            return
+        }
         guard userInfo["action"] as? String == "send" else { return }
         Task { @MainActor in
             let result = await process(userInfo)

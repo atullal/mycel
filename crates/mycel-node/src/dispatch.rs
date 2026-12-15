@@ -33,6 +33,12 @@ struct Name {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ShowNameNearby {
+    show_name_nearby: bool,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Code {
     code: String,
@@ -224,6 +230,17 @@ pub async fn dispatch(rt: &Runtime, cmd: &str, a: Value) -> Result<Value> {
     match cmd {
         "get_profile" => ok(rt.profile()),
         "set_name" => ok(rt.set_name(args::<Name>(a)?.name)?),
+        "set_photo" => {
+            // `path` must be given: a JPEG, or `null` to remove the photo.
+            let path = match a.get("path") {
+                Some(Value::String(path)) => Some(path.clone()),
+                Some(Value::Null) => None,
+                _ => return Err(anyhow!("bad arguments: set_photo takes {{\"path\": string | null}}")),
+            };
+            ok(rt.set_photo(path).await?)
+        }
+        "show_name_nearby" => ok(rt.show_name_nearby()),
+        "set_show_name_nearby" => ok(rt.set_show_name_nearby(args::<ShowNameNearby>(a)?.show_name_nearby)?),
         "add_contact" => ok(rt.add_contact(args::<Code>(a)?.code)?),
         "add_nearby_contact" => ok(rt.add_nearby_contact(args::<Id>(a)?.id).await?),
         "remove_contact" => ok(rt.remove_contact(args::<Id>(a)?.id)?),
@@ -234,12 +251,25 @@ pub async fn dispatch(rt: &Runtime, cmd: &str, a: Value) -> Result<Value> {
             let choice = args::<DefaultKeeper>(a)?;
             ok(rt.set_default_keeper(choice.enabled, choice.code)?)
         }
+        "resource_settings" => ok(rt.resource_settings()),
+        "set_resource_settings" => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Resources {
+                relay: Option<bool>,
+                #[serde(rename = "cacheMiB")]
+                cache_mib: Option<u64>,
+            }
+            let choice: Resources = args(a)?;
+            ok(rt.set_resource_settings(choice.relay, choice.cache_mib)?)
+        }
         "carrier_status" => ok(rt.carrier_status()),
         "set_carrier" => ok(rt.set_carrier(args::<Enabled>(a)?.enabled)?),
         "network_status" => ok(rt.network_status()),
         "list_notices" => ok(rt.notices()),
         "dismiss_notice" => ok(rt.dismiss_notice(args::<DismissNotice>(a)?.notice)?),
         "set_network_mode" => ok(rt.set_network_mode(args::<Mode>(a)?.mode)?),
+        "self_chat" => ok(rt.self_chat()?),
         "list_conversations" => ok(rt.conversations()),
         "get_conversation" => ok(rt.conversation(args::<Id>(a)?.id)?),
         "create_conversation" => {
@@ -323,6 +353,11 @@ pub async fn dispatch(rt: &Runtime, cmd: &str, a: Value) -> Result<Value> {
         }
         "mark_read" => ok(rt.mark_read(args::<Id>(a)?.id)?),
         "set_typing" => ok(rt.set_typing(args::<Id>(a)?.id)?),
+        "group_invite_create" => rt.create_group_invite(&args::<Id>(a)?.id),
+        "group_invite_revoke" => ok(rt.revoke_group_invite(&args::<Id>(a)?.id)?),
+        "group_invite_preview" => rt.preview_group_invite(&args::<Code>(a)?.code),
+        "group_invite_respond" => rt.respond_group_invite(&args::<Code>(a)?.code),
+        "group_invite_approve" => rt.approve_group_invite(&args::<Code>(a)?.code),
         "add_members" => {
             let m: Members = args(a)?;
             ok(rt.add_members(m.id, m.members)?)

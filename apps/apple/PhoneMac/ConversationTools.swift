@@ -50,14 +50,14 @@ struct ConversationSearch: View {
                 Text(countLabel).font(Theme.meta).foregroundStyle(Theme.ink2).monospacedDigit()
                     .lineLimit(1).fixedSize()
                 Button { step(older: true) } label: { Image(systemName: "chevron.up") }
-                    .buttonStyle(IconButtonStyle()).accessibilityLabel("Earlier match")
+                    .buttonStyle(QuietIconButtonStyle()).accessibilityLabel("Earlier match")
                     .keyboardShortcut("g", modifiers: [.command, .shift])
                     .disabled(hits.isEmpty || index == 0)
                 Button { step(older: false) } label: { Image(systemName: "chevron.down") }
-                    .buttonStyle(IconButtonStyle()).accessibilityLabel("Later match")
+                    .buttonStyle(QuietIconButtonStyle()).accessibilityLabel("Later match")
                     .keyboardShortcut("g", modifiers: .command)
                     .disabled(hits.isEmpty || index == nil || index == hits.count - 1)
-                Button("Done", action: close).buttonStyle(.plain).font(Theme.bodyStrong).foregroundStyle(Theme.accent)
+                Button("Done", action: close).buttonStyle(.plain).font(Theme.name).foregroundStyle(Theme.accent)
             }
             .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.s)
 
@@ -144,6 +144,7 @@ private struct SearchResultRow: View {
 // MARK: - Message info (Paper 1MT-0, 1O5-0, 4GZ-0)
 
 struct MessageDeliveryInfo: View {
+    @Environment(\.outgoingPalette) private var palette
     let message: ChatMessage
     let chat: Chat
     var explainFirst = false
@@ -182,15 +183,15 @@ struct MessageDeliveryInfo: View {
                 VStack(alignment: .leading, spacing: Theme.Space.l) {
                     HStack {
                         Spacer(minLength: Theme.Space.xxl)
-                        Text(message.text).font(Theme.bubbleText).foregroundStyle(Theme.mineInk).lineLimit(4)
+                        Text(message.text).font(Theme.bubbleText).foregroundStyle(palette.ink).lineLimit(4)
                             .padding(.horizontal, 13).padding(.vertical, 8)
-                            .background(Theme.mine, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
+                            .background(palette.fill, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
                     }
                     if message.delivery == "local" {
                         VStack(alignment: .leading, spacing: Theme.Space.s) {
                             Label("Waiting to send", systemImage: "clock").font(Theme.title).foregroundStyle(Theme.ink)
                                 .labelStyle(AccentIconLabel())
-                            Text("Saved on this device. Mycel will try again when a connection is available.")
+                            Text("Saved here. Mycel will try again when there’s a route, including through other devices.")
                                 .font(Theme.body).foregroundStyle(Theme.ink2).fixedSize(horizontal: false, vertical: true)
                         }
                         PanelRow(icon: "info.circle", title: "Connection details") { explaining = true }
@@ -243,10 +244,12 @@ private struct ConnectionExplanation: View {
                 Label(reachable ? "Reconnecting" : "No connection yet", systemImage: "clock")
                     .font(Theme.title).foregroundStyle(Theme.ink).labelStyle(AccentIconLabel())
                 Text(reachable
-                     ? "Mycel can reach \(name) again and will send your message shortly."
-                     : "Mycel hasn’t found a way to reach \(name). Your message is saved here.")
+                     ? "A route to \(name) is available again. Mycel will retry your message."
+                     : "Other devices can carry your encrypted message to \(name), even if you leave. Keep Mycel open for nearby connections.")
                     .font(Theme.body).foregroundStyle(Theme.ink2).fixedSize(horizontal: false, vertical: true)
             }
+            Text("Delivered means the recipient’s device confirmed it. That confirmation can take time to get back to you.")
+                .mycelType(Theme.Typo.meta).foregroundStyle(Theme.ink2)
             if let network {
                 VStack(spacing: 0) {
                     InfoRow(title: "Nearby devices",
@@ -347,7 +350,7 @@ struct ForwardMessage: View {
                             Button { chosen = chat.id } label: {
                                 HStack(spacing: Theme.Space.m) {
                                     Avatar(key: chat.portraitKey, size: 34)
-                                    Text(chat.title).font(Theme.bodyStrong).foregroundStyle(Theme.ink).lineLimit(1)
+                                    Text(chat.title).font(Theme.name).foregroundStyle(Theme.ink).lineLimit(1)
                                     Spacer()
                                     SelectionMark(selected: chosen == chat.id)
                                 }
@@ -436,8 +439,8 @@ enum MessageTime {
     static func long(_ date: Date) -> String {
         let calendar = Calendar.current
         let time = short(date)
-        if calendar.isDateInToday(date) { return "Today, " + time }
-        if calendar.isDateInYesterday(date) { return "Yesterday, " + time }
+        if calendar.isDateInToday(date) { return String(localized: "Today") + ", " + time }
+        if calendar.isDateInYesterday(date) { return String(localized: "Yesterday") + ", " + time }
         if let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date),
                                               to: calendar.startOfDay(for: Date())).day, days < 7 {
             return date.formatted(.dateTime.weekday(.wide)) + ", " + time

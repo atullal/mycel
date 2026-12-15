@@ -25,6 +25,18 @@ import java.util.*;
  * The video panel owns camera capture and rendering while visible. Audio stays with the Rust call.
  */
 public final class VideoCallActivity extends Activity {
+    static android.content.Intent intent(android.content.Context context, String call) {
+        return new android.content.Intent(context, VideoCallActivity.class).putExtra("call", call);
+    }
+
+    @Override protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        if (call != null && !call.equals(intent.getStringExtra("call"))) {
+            setIntent(intent);
+            recreate();
+        }
+    }
+
     private String call;
     private HandlerThread thread;
     private Handler worker;

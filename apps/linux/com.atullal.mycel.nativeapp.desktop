@@ -1,11 +1,14 @@
 [Desktop Entry]
 Type=Application
 Name=Mycel
-Comment=Chat with friends
+Comment=Chat over a local network or the internet
+Keywords=chat;messaging;calls;files;local network;
 Exec=mycel-gtk %u
 Icon=com.atullal.mycel.nativeapp
 Terminal=false
 DBusActivatable=true
 StartupNotify=true
+X-GNOME-UsesNotifications=true
+SingleMainWindow=true
 Categories=Network;InstantMessaging;
 MimeType=x-scheme-handler/mycel;x-scheme-handler/mycel-native;

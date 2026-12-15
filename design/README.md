@@ -19,6 +19,24 @@ Never edit a generated file. Each starts with a "Do not edit" header.
 | Android | `res/values/mycel_tokens.xml`, `res/values-night/mycel_tokens.xml`, `MycelTokens.java` |
 | Linux | `apps/linux/mycel-tokens.css`, `mycel-tokens-dark.css`, `mycel-tokens-vars.css` (GTK 4.16 and later), `mycel_tokens.py` |
 
+## Chat appearance
+
+The app default uses the base `colors` table. In `chatColors`, each stable
+ID overrides a subset of the accent and outgoing-message colours with a
+light and dark OKLCH pair. Petrol currently inherits the base values. When
+changing the default, retain the previous palette under its original ID.
+Add localized names in each picker when adding a palette. Never use a
+translated label, list position or raw colour as a saved preference.
+
+The generator writes `MycelChatColors.swift`, `MycelChatColors.java`,
+`CHAT_COLORS` in Python and the Apple accent asset. Run
+`node scripts/check-design-contrast.mjs` to verify every palette. The website
+uses generated `--band-*` values on black backgrounds.
+
+Keep each new option independent of chat color. Missing and unrecognized
+values fall back to the app default. Resetting one option must preserve
+the other options, the draft and the chat history.
+
 ## Names
 
 Take the CSS variable, drop `--`, then:
@@ -34,7 +52,7 @@ Take the CSS variable, drop `--`, then:
 | `--size-chat-row` | `MycelTokens.Sizes.chatRow.current` | `@dimen/mycel_size_chat_row` | `SIZE_CHAT_ROW` |
 | `--shadow-pop` | `MycelTokens.shadowPop` | `MycelTokens.SHADOW_POP_LIGHT` | `SHADOWS_LIGHT["pop"]` |
 
-Type and sizes come in phone and desktop forms. Swift's `.current` picks desktop on macOS and phone elsewhere. Android carries the phone values; Linux's flat constants and GTK variables carry the desktop values, with `TYPE_PHONE` and `SIZES_PHONE` beside them. On Android, semibold is drawn as Medium (500) because Roboto has no 600; `TYPE_*` already says so.
+Type and sizes come in phone and desktop forms. Swift's `.current` picks desktop on macOS and phone elsewhere. Android carries the phone values; Linux's flat constants and GTK variables carry the desktop values, with `TYPE_PHONE` and `SIZES_PHONE` beside them. Semibold uses the bundled Inter 600 face.
 
 Derived colours are an existing token at an alpha, never a new hue: Swift `AlphaPair`, Android `#AARRGGBB`, GTK `alpha(@mycel_ink, 0.06)`, CSS `color-mix`. The scrim's dark form is black at 50 %, because ink is light in the dark theme.
 

@@ -1,27 +1,51 @@
 # Mycel native messenger production roadmap
 
-**Review draft · December 2, 2026 · Native build on `native/apple-chats` at `06fbde5d`, including local changes.**
+## Release status · 14 December 2026
 
-## Implementation update · December 2
+- The [public native beta](https://mycel-chat.com/#download) is **0.1.0**
+  for macOS, Android and Ubuntu. The [invite page](https://mycel-chat.com/invite/),
+  [support](https://mycel-chat.com/support/), [app privacy](https://mycel-chat.com/app-privacy/)
+  and [terms](https://mycel-chat.com/terms/) are live.
+- **0.1.1 is a private candidate.** The Mac disk image was signed, notarised
+  and stapled. The iOS distribution package was exported and signed locally.
+  There is no public iPhone, iPad or Watch installation link. Signing alone
+  does not establish store approval or hardware readiness.
+- Three loopback runs with two current peers and a 0.1.0 peer retained
+  group membership across restart and delivered each text once. The admin
+  and joining peer used 0.1.1. Android 14 and 16 emulator upgrades from
+  0.1.0 preserved the profile name and identity.
+- **Message yourself** keeps notes with a profile. Linking shares selected
+  groups and leaves previous private conversations separate. See the
+  [user guide](USER_GUIDE.md#link-devices-or-move-a-profile) for the Mac beta
+  linking limitation, consent for future messages and backup recovery.
+- Physical-device upgrades, locked-phone delivery, paired Watch replies,
+  radio and router handoffs, accessibility, resource use and independent
+  security review remain open. Use the [native guide](../apps/README.md)
+  and [release checklist](#go-or-no-go) when qualifying a new package.
 
-The native working tree now supports private-beta builds. The review below records the starting point. Its descriptions of the restart regression, in-memory carrier and missing client actions describe the earlier build.
+## Historical review · 2 December 2026
 
-| Delivered in the working tree | Evidence from this implementation |
+The following evidence and original proposals record the starting point at
+`06fbde5d` with local changes. The feature matrix and estimates describe that
+review. Use the status above for availability and the [release review
+guide](PRODUCTION_PLANNING_PROMPT.md) for current checks.
+
+### Implementation update
+
+| Delivered by 2 December | Evidence from that implementation |
 | --- | --- |
 | **Direct messages and groups.** The native conversation screens expose message actions, history search, drafts, group membership and verification. Recent Chats retains the Paper design. Invites keep their link, camera and copyable-code paths. | Android exchanged text, replies, edits and reactions with an independent identity. Two independent identities displayed the same verification fingerprint. iPhone simulator tests exercised a composer draft through relaunch. |
-| **Delivery across interruptions.** Receipts persist with the original recipient set. A trusted keeper can hold encrypted history. An opted-in carrier can hold a first-contact message and return the end recipient’s signed receipt. | With IP disabled and radios emulated, three independently keyed runtimes carried a first message to its recipient. After two carrier restarts and a separate return encounter, the sender saw Delivered once and retained it after its own restart. A keeper could not produce a reader receipt. |
+| **Delivery across interruptions.** Receipts persist with the original recipient set. A keeper can hold encrypted history without reading it. An opted-in carrier can hold a first-contact message and return the end recipient’s signed receipt. | With IP disabled and radios emulated, three independently keyed runtimes carried a first message to its recipient. After two carrier restarts and a separate return encounter, the sender saw Delivered once and retained it after its own restart. A keeper could not produce a reader receipt. |
 | **Media, calls and alerts.** The native clients expose media, voice notes, voice/video calling and notification controls. The optional wake broker queues approved hints durably and integrates with APNs, PushKit and FCM. | Android camera capture sent encoded H.264 frames to an independent peer. A 4 MiB received file matched its sender’s hash. Tapping a generic Android background alert opened the correct message. Shared runtime tests covered voice and group calls. Local broker tests covered contact authorization, queue recovery and withdrawal of call consent. Vendor delivery to a locked handset needs a provisioned deployment. |
 | **Devices and recovery.** A linked device has its own key, can join selected groups and can participate in a new private continuation approved by both friends. Encrypted backups restore an identity, conversations and included files. | A four-device test covered approval and revocation. After both original devices upgraded, Android Message info showed the receiving person once. The receiving person’s companion could independently confirm delivery and reading. A replacement profile received a reply from the original friend. Android restored a backup on a clean emulator. Watch replies have a durable, profile-bound request ID so a retry commits once. |
 
-The remaining identity work includes a stable person identity across new conversations, cross-conversation preference sync and choosing past private history to transfer as part of linking. Existing private continuations start at approval. Supported legacy file-key profiles can migrate. The updated original client provides a native handover for a live, unlocked identity. Qualifying that upgrade on historically signed mobile installations remains a release gate. Production qualification still requires provider credentials, the published invite page and domain associations, distribution signing, paired physical phones and Watch, routed WAN and radio handoffs, accessibility and battery checks, and independent security review. See the [native build and install guide](../apps/README.md), [wake service](../services/wake/README.md) and [keeper deployment](../services/keeper/README.md).
+The original client’s encrypted handover compiled for Mac, Android and iOS.
+The initial review found that the public invitation path failed and a
+delivery mark could regress on restart. The later tests above covered
+receipt persistence. Verify the invitation and the update independently
+on each supported device.
 
-The local Mac candidate is an optimized, ad-hoc-signed Apple silicon build. The development iPhone/iPad package embeds the Watch app and requires a provisioned device. Android provides a local development APK and a release-configuration APK/AAB signed with a disposable test key. The arm64 Linux package opened its native GTK window and initialized an isolated profile on Debian 12. The update to the original client’s handover compiled for Mac, Android and iOS. Three hundred seven core, sync, topology and relay tests passed, with seven designated cases ignored. The final iPhone simulator invite, Message info, draft and search flow passed. Xcode emitted one SwiftUI state-update warning without a source location. Hardware sign-off remains open.
-
-## Original review
-
-**Mycel is ready for an internal alpha.** Keep the native clients and the Rust engine. The first release candidate should let two people open an invite, exchange a message, close both apps, and trust the same conversation when they come back. Today the public invite page returns HTTP 404, a delivered message can revert to “Waiting to send” after restart, and a sleeping phone has no dependable native notification path. Those failures affect a friend’s very first conversation.
-
-## What works today
+### Initial observations
 
 | Evidence | What happened | What that establishes |
 | --- | --- | --- |
@@ -35,13 +59,13 @@ The local Mac candidate is an optimized, ad-hoc-signed Apple silicon build. The 
 | Receipt regression | A recipient held a message. The sender showed Delivered. With the recipient offline, restarting the sender changed the same message to Waiting to send. Five separate immediate-exit trials retained newly sent offline texts. | The message and the evidence of its delivery have different durability. The five trials leave other crash boundaries to test. [Delivery calculation](../crates/mycel-node/src/runtime.rs) · [Peer holding evidence](../crates/mycel-sync/src/lib.rs) |
 | Core integration | All 11 runtime scenarios passed, including concurrent direct chats, requests and blocking, edits/reactions, group removal, a byte-exact 120 MiB attachment, sender-offline delivery through a keeper, and individual/group calls with synthetic audio. All eight selected global routing and relay cases passed with local nodes and emulated paths. | Reuse these implementations and keep the tests. Actual NATs, radio partitions, storage pressure, microphones and locked screens remain separate release gates. [Runtime tests](../crates/mycel-node/tests/runtime.rs) · [Routing tests](../crates/mycel-net/tests/global.rs) |
 | Watch | The paired Watch simulator opened Mycel and displayed recents. The phone publishes up to 18 accepted chats. Opening a thread requests its latest 10 messages, and sending a reply requires a reachable iPhone. | The companion has a useful scope. A physical Watch reply reaching a friend remains to be demonstrated. [Phone companion](../apps/apple/PhoneMac/PhoneCompanion.swift) · [Watch](../apps/apple/Watch/MycelWatch.swift) |
-| Link and distribution | The public HTTPS invite path returned **404** without submitting a contact fragment. The working tree contains a landing page which passes the signed card in the URL fragment to the app. The existing release workflow packages the older Tauri app. | A successful QR/code test and a green release workflow can coexist with a broken first install. [Invite landing page](../site/invite/index.html) · [Release workflow](../.github/workflows/apps.yml) |
+| Link and distribution | The public HTTPS invite path initially failed while QR and pasted codes worked. | Check the [invite landing page](../site/invite/index.html) separately from [native builds](../.github/workflows/native.yml). |
 
 The installed physical iPhone had native Mycel 0.1.0 build 2. iOS refused the test launch while the handset was locked. The paired physical iPad had no native Mycel installation. No two-physical-handset conversation, real camera scan or WAN handoff was established in this review.
 
-The native Apple, Android and Linux directories, shared artwork, Rust bridge and invite page are untracked in this baseline. Tracked changes include the compact-code implementation and fixtures, legacy QR/profile panels, SDK type, site build, Android call code and lockfile. Capture these inputs together before a clean CI build. The root README and platform guide describe earlier releases. Their iPhone↔Mac BLE and Bonjour observations are historical evidence for those transports. [Working-tree handoff](PRODUCTION_PLANNING_PROMPT.md) · [Earlier hardware record](TESTING.md#real-hardware)
+The [earlier hardware record](TESTING.md#real-hardware) covers Bluetooth and Bonjour testing with the original client.
 
-## What to keep and what to bring back
+### Original feature matrix
 
 Keep the Paper **Recent Chats** hierarchy. In the narrow layout, profile and compose flank the header, search is prominent, an outstanding request has its own row, and each conversation has an illustrated portrait, name, preview, time and unread cue. The standard Mac layout adds a sidebar and detail pane. Preserve primarily monochrome controls, restrained portrait color and the visible Mac QR shortcut. Use system navigation, type scaling, focus, selection, file pickers, permission prompts and share sheets. Phone uses a stack, iPad/Mac and wide GTK a split view, Android its own back navigation, and Watch a short list. The Paper narrow Mac reference is 600 px wide while the current Mac window minimum is 630 pt. Verify an actual compact window with large type and keyboard focus. [Narrow and standard Paper designs](https://app.paper.design/file/01M8WRJKX28DV0X8X8CENT71W2/p-1-0) · [Native Mac window](../apps/apple/PhoneMac/MycelApp.swift)
 
@@ -62,22 +86,20 @@ Use the existing chat rules for two people editing offline. Only the author can 
 
 ## How delivery should feel
 
-Tap **Send** once. The message remains in one thread as the app finds a local path, falls back to an internet path, or waits for a later encounter. The default interface gives the friend’s name, a status, and one useful action only when needed. “Waiting for your friend to connect” is more actionable than a relay name. Put route details, last sync and opt-in diagnostics under conversation details. Keep a clear Local only choice for people who want communications to stay off outside services.
+A message can travel directly, pass through several live hops or wait on a device for a later encounter. Show what has been confirmed. When no live path exists, explain that sending can continue and a route may open later. Keep route details in diagnostics.
 
 | Display | Evidence required |
 | --- | --- |
 | Waiting to send | This device has durably saved the outgoing message. A save failure leaves the draft recoverable and offers Retry. A compact invite awaiting keys keeps the contact in an explicit pending state. |
-| Sent | Another eligible replica has acknowledged possession. Today the core counts a member or an explicit keeper. Count a future carrier only after verified, restart-safe custody with a defined retention contract. |
-| Delivered | A recipient device acknowledged the message. For groups show per-person details and an aggregate with a stated rule. The current core requires every non-keeper recipient for the aggregate. Record evidence durably and preserve it across outages, retries and restarts. |
+| Sent | A member or keeper acknowledged possession. A carrier can hold an encrypted copy without confirming recipient delivery. |
+| Delivered | A recipient device confirmed receipt. Preserve evidence across retries, outages and restarts. |
 | Read | The recipient has opened the thread and permits sharing read receipts. Document group aggregation, multi-device semantics and privacy choices. A notification arriving, or a file being downloaded, earns no read acknowledgement. |
 
-Treat a recipient’s devices as one person once linking exists. Freeze or explicitly version the recipient set for a given message when group membership changes. Preserve causal order within a thread and stable IDs through retries and direct-chat alias merging. Never promise an arrival time when no reachable device currently holds a deliverable copy. [Current receipt semantics](RUNTIME_API.md#sending-and-delivery) · [Signal’s user-facing receipt meanings](https://support.signal.org/hc/en-us/articles/360007320751-How-do-I-know-if-my-message-was-delivered-or-read)
+Freeze the recipient set at send time. A shared private chat can count an approved companion’s confirmation for that person. Preserve causal order and stable IDs through retries and direct-chat merging. [Receipt semantics](RUNTIME_API.md#sending-and-delivery)
 
-**The three routes have different failure modes.** Same-Wi-Fi chat should work with the router’s WAN disconnected. Internet mode currently defaults to n0 relays, n0 DNS and Mainline DHT. Verify direct connections and a forced relay on actual separate networks, including recovery after switching between them. A live relay or gateway forwards while connected. An explicit keeper persists encrypted conversation data without being a reader. A file holder caches encrypted chunks subject to a separate space budget. An ordinary carrier can bridge encounters in the existing test, but its queue lives in RAM and the recipient was already a member. A first-ever invitation and a carrier reboot are distinct unsolved cases. [Service defaults](../crates/mycel-net/src/services.rs) · [Carrier storage](../crates/mycel-net/src/mesh/dtn.rs) · [Receiving bundles](../crates/mycel-net/src/lib.rs) · [Partition tests](../crates/mycel-net/tests/global.rs)
+Test a live relay, an encrypted keeper, a file cache and a carrier separately. A carrier can bridge encounters without both users being connected at once. In 0.1.1, carrying starts on where supported and honours saved choices. Verify storage limits, opt-out and restart behaviour. [Carrier storage](../crates/mycel-net/src/mesh/dtn.rs) · [Partition tests](../crates/mycel-net/tests/global.rs)
 
-An awake desktop on power is the best first keeper or carrier. Require explicit participation, bounded disk/age/bandwidth, battery controls and eviction feedback. A phone can exchange while the OS permits it. A suspended iPhone and an Android device under power restrictions cannot be promised as continuous relays. Apple has local Wi-Fi, AWDL and BLE adapters. Android’s current transport is IP and interfaces. Linux has IP, BlueZ and optional Wi-Fi Direct. Qualify each supported radio pairing on hardware. A paired Watch communicates through its iPhone. [Platform adapters](../crates/mycel-node/src/links.rs) · [Platform notes](PLATFORMS.md)
-
-## Milestones in priority order
+## Original milestones and estimates · 2 December
 
 Effort is a planning range in **engineering person-weeks**, including implementation and test automation. Assume one Rust/network engineer, one Apple engineer, one Android/Linux engineer, and shared QA/operations time with access to devices. These are neither measured velocities nor dates. Begin identity design, compatibility fixtures, signing access and independent review during milestone 1. They can proceed alongside feature delivery. Each step below must end in a repeatable demonstration.
 
@@ -92,23 +114,17 @@ Effort is a planning range in **engineering person-weeks**, including implementa
 | **7 · Calls** · 6–12 | Place and answer voice calls, then video, then a small group call. Handle missed calls, mute, speaker/headset, camera switch, reconnect and hang up. | Needs 2, 3, membership rules and fine-grained events. Integrate existing Apple voice processing and camera/H.264, Android AAudio and desktop audio. Add platform permissions, audio routes, native rendering and incoming-call UI. Replace web-dependent video capture on Android and GTK. Reuse signalling and congestion logic. Stage voice before video and group calling. | On physical iPhone↔Android, ring on a locked screen, hear speech both ways and switch headset and networks mid-call. Deny mic/camera, decline and miss a call. Add Mac/Linux as a third participant, remove one, degrade to voice and verify all parties release camera/mic on hangup. Qualify size before advertising a maximum. |
 | **8 · Private beta to production** · 5–9 plus external review | Install the right native product, upgrade without losing identity/history, and recover from an interrupted release. | Starts at 1. Native CI, version negotiation, migration fixtures, key storage, audit remediation, support and staged rollout. Release owner controls signing, distribution, rollout and recovery drills. | Install signed retail/beta builds on clean hardware for every supported OS. Migrate each supported old build into native. Exchange messages old-to-new and new-to-old for versions that promise interoperability. Interrupt and resume migration. Run a compatible rollback or forward repair, the device suite below and a relay/push outage drill. |
 
-**First three engineering tasks after approval**
-
-1. Capture the native working baseline and build the actual app packages from a clean checkout. Set up two dedicated phones with independent profiles. Turn the Delivered → Waiting restart case and the signed/compact invitation formats into repeatable failing-and-passing fixtures.
-2. Fix the first contact journey. Serve and continuously check the HTTPS landing page, register verified OS links where appropriate, retain the custom scheme and copy fallback, and verify installed, uninstalled, old-code, invalid, own-code and pending-key paths. Keep the full card in the fragment and out of server logs.
-3. Persist the minimum receipt and outbox evidence keyed by stable message/recipient IDs. Make retry idempotent. Run the two-phone demonstration with one device offline during restart. Publish the test evidence internally alongside the exact binaries.
-
 **Later product scope.** Start disappearing messages after 6, with agreed expiry rules across offline devices, backups and linked devices, plus clear limits on removing exported copies. Treat stickers and polls as post-v1 additions to small groups. Defer stories/status, channels/broadcasts, bots and large public communities to a separate product decision. They introduce publication, moderation, discovery or execution risks and have no dependency in the private-chat release.
 
 ## Privacy, identity and migration
 
 **Joining a friend.** A compact `MC1-` code carries the device identity, a typo check and at most one direct address. The app can save the intended identity offline, but needs the device’s signed card before it can create a new encrypted conversation. A full signed-card link can establish the contact offline. Show the signed name once verified. Until then, show a pending contact and a way to verify later. Keep “Allow replies” separate from “Add to contacts.” Give unsolicited requests a decline/block path without sending a read receipt or fetching their attachments. Make friend invitations and device-link authorization visibly different, single-purpose actions. [Native invitation verification](../crates/mycel-native/src/lib.rs) · [Contact formats](../crates/mycel-node/src/runtime/contacts.rs)
 
-**Storage and trust.** The current account is a device key. On iOS the identity seed uses device-only Keychain storage, with a per-profile account reference. Other current platforms use private files. Keyrings are sealed, but downloaded attachments can remain plaintext and some database metadata is unencrypted. Document what an unlocked or stolen device reveals, what a relay/keeper can observe, the window of forward secrecy, and what revocation cannot erase from a former member’s device. Before public beta, choose platform protections for keys, cached plaintext, backups and lock-screen/Watch previews. Commission an independent review of identity, membership, key rotation, delivery acknowledgements, metadata, linked devices and recovery. Track fixes and retests against the reviewed commit. [Identity storage](../crates/mycel-node/src/identity.rs) · [Threat model and limitations](TRUST.md#10-limitations)
+**Storage and trust.** Assess what an unlocked or stolen device reveals, including downloaded plaintext, database metadata and notification previews. Verify the [identity storage backend](../crates/mycel-node/src/identity.rs) for each signed package and review the [threat model](TRUST.md#10-limitations) independently.
 
 **Upgrading an older user.** The older and native clients use different app IDs or data locations. A database copy cannot supply a missing iOS Keychain item. Inventory released formats and signing identities, build fixtures with genuine old clients, and define which upgrade paths can preserve identity. Prefer an authenticated, user-approved handover from an unlocked old app or a verified in-place update where signing and storage permit it. Export under encryption, import to a temporary profile, compare counts, message IDs and attachment hashes, and commit atomically. Preserve the old readable copy through verification and allow only one active writer for a transferred device identity. For incompatible releases, offer a readable archive and explicit re-invite or verified identity change. Never silently replace a friend’s keys.
 
-**Losing a phone.** An approved device can authorize a successor under the proposed account model. For total device loss, recommend an optional end-to-end encrypted backup with a user-held recovery key. Be explicit about the latest successful backup and which attachments it contains. Without an approved device or recovery material, friends must verify a new identity. Earlier local-only history may be lost. An existing friend replying in the original thread is the recovery acceptance test. [Current project status](../README.md#status) · [Example of device approval and optional history transfer](https://support.signal.org/hc/en-us/articles/360007320551-Linked-Devices/)
+**Losing a phone.** Restore an encrypted backup with its separately stored recovery key. Confirm the identity, history, included files and a reply from an existing contact. A linked device retains its own identity and cannot reconstruct the lost profile.
 
 **Notifications and operating cost.** Offer generic user-visible APNs/FCM alerts with opaque identifiers. Decrypt and route to the correct chat on-device. Minimize and expire token mappings, allow revocation, redact diagnostics and explain that the broker and OS provider can observe timing and device addressing. Reserve PushKit/CallKit for actual incoming calls. Silent Apple background updates can be throttled or discarded. Android Doze can defer normal-priority delivery and urgent wakeups are intended for user-visible work. Desktop clients can use OS alerts while the process runs. Offer no-push catch-up on open, and evaluate an opt-in Android foreground mode or alternative distributor for devices without Google services. Publish the battery cost and OS limits of each supported mode. Budget for relay bandwidth, retained ciphertext, egress, push-broker uptime/monitoring and abuse handling. Measure monthly bytes and cost per active user during beta before promising a service level. [Apple background updates](https://developer.apple.com/documentation/usernotifications/pushing-background-updates-to-your-app) · [FCM and Doze](https://firebase.google.com/docs/cloud-messaging/android-message-priority) · [Apple incoming calls](https://developer.apple.com/documentation/pushkit/responding-to-voip-notifications-from-pushkit)
 
@@ -131,7 +147,7 @@ Keep a run record with build IDs, device/OS, route restriction, fault injected, 
 - **Storage, battery and accessibility.** Exercise full quota and insufficient disk without losing accepted messages. Verify bounded cleanup after expiry. Run an eight-hour screen-off comparison against the same phone without Mycel active, with a provisional idle budget of two additional battery percentage points and a separate opt-in carrier budget. Repeat each on multiple runs. A screen-reader user and a hardware-keyboard user must complete invite, chat and retry unaided.
 - **Release quality.** Two weeks of staged beta with at least 99.9% crash-free sessions, no unresolved data-loss/identity-loss defects, no open critical or high audit findings, and a successful signed upgrade and rollback drill on each release channel. Publish sample size and device mix. A small cohort with zero crashes still needs exposure before a broad rollout.
 
-**Checks an engineer can repeat from the checkout**
+**Historical test runs from 2 December**
 
 | Check | Invocation or fixture |
 | --- | --- |
@@ -148,10 +164,4 @@ Keep a run record with build IDs, device/OS, route restriction, fault injected, 
 - [ ] **Identity and security owners** deliver old-build fixtures, a tested migration/restore, an independent review, remediation and a published description of trust limits and metadata. A rollback must keep the only good copy of a profile intact. If an old binary cannot read a new schema, stop rollout and use a tested forward repair.
 - [ ] **Release and support owners** exercise staged rollout, halt/repair, signed update delivery and a support case using opt-in redacted diagnostics. Publish supported versions, recovery instructions and a security reporting contact before general availability.
 
-## Decisions for the product owner
-
-1. **Reachability service.** Recommend funding a small, monitored ciphertext delivery service and push broker for automatic internet delivery, with Local only and no-push choices. This buys reachable sleeping phones and predictable retention at the cost of operations and metadata exposure. Set a beta retention/storage budget before inviting users.
-2. **Recovery promise.** Recommend device-approved linking, optional user-keyed encrypted recovery, and an explicit choice of transferred history. This makes phone replacement possible and makes the recovery key a real responsibility.
-3. **Release scope.** Recommend an invite-only two-phone alpha after milestone 1, a messaging beta once offline delivery, notifications, core privacy and migration pass, and public availability only for capabilities that passed their hardware gates. Keep Watch focused on recents, reading and replies. Qualify one-to-one voice before promising video or group calls.
-
-**Build the first conversation first.** One friend scans another’s phone, sends “I’m outside,” and gets “On my way.” Both can still see the conversation after restarting offline. A passing test protects the chosen design, proves the connection between UI and recipient, and gives every later feature the same trustworthy delivery foundation.
+Use the [release review guide](PRODUCTION_PLANNING_PROMPT.md) to record the decision for each candidate.

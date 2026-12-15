@@ -51,11 +51,9 @@ ignore = [
   { id = "RUSTSEC-2024-0429", reason = "glib 0.18 via Tauri's GTK 3 webview on Linux; VariantStrIter unused; no fixed version Tauri can use" },
   # "Unmaintained" notices, not vulnerabilities: zbus 6.0 (2026-10-16)
   # merged zvariant, zvariant_derive and zbus_names into itself. Linux only.
-  # zbus 5 stays in the graph through notify-rust 4.18 and
-  # tauri-plugin-opener 2.7 (both `zbus ^5`, no zbus 6 release yet), so
-  # moving mycel-link-iface alone would only add a second D-Bus stack.
-  # Review by 2027-01-31, or when both have moved: then move
-  # mycel-link-iface to zbus 6 too.
+  # Native Wi-Fi Direct uses zbus 6. The Tauri host also needs zbus 5
+  # through notify-rust 4.18 and tauri-plugin-opener 2.7 (both `zbus ^5`).
+  # Review by 2027-01-31 or when both dependencies move to zbus 6.
   { id = "RUSTSEC-2026-0370", reason = "zvariant: merged into zbus 6; zbus 5 still required by notify-rust and tauri-plugin-opener (Linux)" },
   { id = "RUSTSEC-2026-0371", reason = "zbus_names: merged into zbus 6; zbus 5 still required by notify-rust and tauri-plugin-opener (Linux)" },
   { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: merged into zbus 6; zbus 5 still required by notify-rust and tauri-plugin-opener (Linux)" },

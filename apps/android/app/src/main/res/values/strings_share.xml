@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sharing into Mycel (SCREENS.md section 16). -->
+<resources>
+    <string name="share_title">Send to</string>
+    <string name="share_cancel">Cancel</string>
+    <string name="share_find">Find a chat</string>
+    <string name="share_clear_search">Clear search</string>
+    <string name="share_no_matches">No matches</string>
+    <string name="share_no_chats_title">No chats yet</string>
+    <string name="share_no_chats_body">Add someone by their code, or meet nearby and swap codes in person.</string>
+    <string name="share_open_mycel">Open Mycel</string>
+    <string name="share_nothing">There’s nothing here to send.</string>
+    <string name="share_failed">Mycel couldn’t open. Try again.</string>
+    <string name="share_try_again">Try again</string>
+    <string name="share_text">Text</string>
+    <string name="share_link">Link</string>
+    <string name="share_photo">Photo</string>
+    <string name="share_video">Video</string>
+    <string name="share_file">File</string>
+    <plurals name="share_photos">
+        <item quantity="one">%d photo</item>
+        <item quantity="other">%d photos</item>
+    </plurals>
+    <plurals name="share_items">
+        <item quantity="one">%d item</item>
+        <item quantity="other">%d items</item>
+    </plurals>
+    <plurals name="share_members">
+        <item quantity="one">%d person</item>
+        <item quantity="other">%d people</item>
+    </plurals>
+    <string name="share_send_to">Send to %1$s</string>
+</resources>

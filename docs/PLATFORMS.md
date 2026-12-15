@@ -4,14 +4,15 @@ This is the per-platform reference: which features run on which platform,
 how each platform has been tested, and how to build each app. It is for
 people who build Mycel, test it or work on its platform code.
 
-Mycel is one codebase built as five apps. The Tauri host (`apps/host`), with
-the Rust runtime (`crates/mycel-node`) inside it, is built for macOS, iPhone
-and iPad, Android, Windows and Linux. The UI is the same web UI everywhere;
-in a window 720 px wide or narrower it switches to the phone layout, with
-the tab bar at the bottom.
+For the native SwiftUI, Android and GTK apps, start with the
+[native build guide](../apps/README.md). The [download page](https://mycel-chat.com/#download)
+lists the platforms and versions available today.
 
-**Every device must run the same build.** The wire format still changes
-between builds.
+This reference covers the original Tauri client (`apps/host`). It embeds the
+Rust runtime (`crates/mycel-node`) on macOS, iPhone and iPad, Android, Windows
+and Linux. Its web interface switches to a bottom tab bar at widths of 720 px
+or less. Use the same release across devices when possible and check the
+release notes before mixing versions.
 
 Installing, permissions, logs and troubleshooting are in
 [USER_GUIDE.md](USER_GUIDE.md).
@@ -215,28 +216,17 @@ binaries.
 
 ### macOS
 
-macOS 11 or later. Building needs the Xcode Command Line Tools.
-
-```sh
-scripts/package-mac.sh --universal   # one app for Apple silicon and Intel
-scripts/package-mac.sh               # this Mac's architecture only
-```
-
-`--universal` builds `dist-release/Mycel_<v>_universal.dmg`, the same app as
-`Mycel_<v>_universal.app.zip`, and the unpacked app in
-`dist-release/universal/`. Without the option, `aarch64` or `x64` takes the
-place of `universal` in those names.
-
-By default the app carries only an ad hoc signature (`signingIdentity` in
-`tauri.conf.json` is `-`), and macOS warns before opening it on another Mac.
-[USER_GUIDE.md](USER_GUIDE.md) says how to open it anyway.
+The Tauri client targets macOS 11 or later. For local development, run
+`cargo tauri dev` inside `apps/host`. For the native macOS client, use
+[the native packaging instructions](../apps/README.md).
 
 #### Signing the Mac app
 
-A build signed with a Developer ID and notarised by Apple opens on any Mac
-without a warning. It needs membership of the Apple Developer Program and a
-*Developer ID Application* certificate (an *Apple Development* certificate
-will not do). With the certificate in your keychain:
+The Tauri packaging script requires the Xcode command line tools, a
+Developer ID Application certificate with its private key, and Apple
+notarization credentials. After saving a profile with
+`xcrun notarytool store-credentials`, run the following from the root of
+the checkout. This sends the app and the disk image to Apple for review.
 
 ```sh
 MYCEL_SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
@@ -244,27 +234,40 @@ MYCEL_NOTARY_PROFILE=mycel \
   scripts/package-mac.sh --universal
 ```
 
-`MYCEL_NOTARY_PROFILE` names credentials saved once with
-`xcrun notarytool store-credentials`. The script signs the app with the
-hardened runtime and the entitlements the microphone and camera need, has
-Apple notarise it, staples the ticket to the app so that it also opens on a
-Mac that is offline, and does the same for the disk image. Its header lists
-the other ways to give it credentials.
+The script checks the app identifier, version and both CPU architectures,
+signs with the hardened runtime and camera and microphone entitlements, then
+requests notarization. It staples the tickets and runs `scripts/verify-mac.sh`
+on the app, the extracted ZIP, the disk image and its mounted app. The checks
+cover the Developer ID team, timestamp, hardened runtime for the app, stapled
+tickets and Gatekeeper assessments. Only after these checks pass does it
+place these files in `dist-release/`.
 
-The Apps workflow does this on GitHub when the repository has these secrets:
+- `Mycel_<v>_universal_notarized.dmg`
+- `Mycel_<v>_universal_notarized.app.zip`
+- `universal/Mycel.app`
 
-| Secret | What it holds |
+Omit `--universal` to package for the current Mac only. The label changes to
+`aarch64` or `x64`. The Apps workflow uses `--package-universal` for the
+freshly built app on its hosted runner, keeping the signing key out of the
+compilation step.
+
+The workflow requires the certificate pair and either of the two notarization
+options below. Keep all credentials in GitHub Actions secrets.
+
+| Secret | Contents |
 |---|---|
-| `APPLE_CERTIFICATE` | the certificate and its private key, exported from Keychain Access as a `.p12` and base64-encoded (`base64 -i certificate.p12`) |
-| `APPLE_CERTIFICATE_PASSWORD` | the password given when exporting the `.p12` |
-| `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | an App Store Connect API key, for notarisation |
-| `APPLE_ID`, `APPLE_APP_PASSWORD`, `APPLE_TEAM_ID` | an Apple ID with an app-specific password, in place of the API key |
+| `APPLE_CERTIFICATE` | Developer ID Application certificate and private key as a base64-encoded `.p12` file |
+| `APPLE_CERTIFICATE_PASSWORD` | Password used to export the certificate |
+| `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | App Store Connect API key, identifier and issuer |
+| `APPLE_ID`, `APPLE_APP_PASSWORD`, `APPLE_TEAM_ID` | Alternative Apple ID, app-specific password and team identifier |
 
-Without the certificate the workflow builds the app unsigned and says so in
-a notice; with the certificate but no notarisation credentials it signs the
-app and warns that macOS will still object. The signing and notarisation
-steps have not run yet: no Developer ID certificate has been available to
-run them with.
+Signed builds run on a fresh GitHub-hosted Mac. They import the project's
+certificate into a temporary keychain and restore the original search list on
+cleanup. Missing credentials or failed verification block the upload and
+release. A maintainer can run a signed rehearsal from `main` with
+`gh workflow run apps.yml --ref main -f platform=macos`. This sends packages
+to Apple for notarization and saves the verified files as a workflow artifact
+without publishing a GitHub release.
 
 ### iPhone and iPad
 
@@ -393,19 +396,22 @@ cargo tauri build
 
 The Apps workflow (`.github/workflows/apps.yml`) builds the Linux, Windows
 and macOS apps, and smoke-tests the first two. It runs on every push to
-`main`, on tags named `dev-*` or `v*`, and on demand. Each run attaches the
-installers as artifacts:
+`main`, on tags named `dev-*` or `v*`, and on demand. Ordinary builds run
+mock Mac signing tests and compile the universal app without signing credentials.
+These runs only upload the Linux and Windows installers. The `MACOS_RUNNER`
+setting can select a self-hosted Mac for branch pushes.
 
 ```sh
 gh run list --workflow Apps
 gh run download <run-id> --dir dist-release/ci
 ```
 
-A tag also publishes the installers as a GitHub pre-release, with a
-`SHA256SUMS` file and a build provenance attestation:
+A push of a matching tag also requires the verified Mac packages. It publishes
+the installers as a GitHub pre-release with a `SHA256SUMS` file and build
+provenance. Check an attestation with the following command.
 
 ```sh
-gh attestation verify <downloaded file> --repo atullal/mycel
+gh attestation verify <downloaded file> --repo mycel-org/mycel
 ```
 
 The workflow does not build the iPhone and iPad or Android apps.

@@ -24,10 +24,10 @@ struct StepIndicator: View {
                     Capsule().fill(index <= current ? Theme.accent : Theme.selected).frame(height: 4)
                 }
             }
-            Text("Step \(current) of \(total)").font(Theme.caption).foregroundStyle(Theme.ink3)
+            Text("Step \(current) of \(total)").mycelType(Theme.Typo.meta).foregroundStyle(Theme.ink3)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Step \(current) of \(total)")
+        .accessibilityLabel(Text("Step \(current) of \(total)"))
     }
 }
 
@@ -36,27 +36,30 @@ struct StatusLine: View {
     let text: String
     var isError = false
     var body: some View {
-        Text(text).font(Theme.meta).foregroundStyle(isError ? Theme.danger : Theme.ink2)
+        Text(text).mycelType(Theme.Typo.meta).foregroundStyle(isError ? Theme.danger : Theme.ink2)
             .fixedSize(horizontal: false, vertical: true).padding(.horizontal, Theme.Space.xs)
     }
 }
 
 /// A trailing "Details" disclosure inside a card, for raw values.
 struct DetailsDisclosure<Content: View>: View {
-    var title = "Details"
+    var title: LocalizedStringKey = "Details"
     @State private var open = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewBuilder var content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button { withAnimation(.easeOut(duration: 0.15)) { open.toggle() } } label: {
+            Button { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { open.toggle() } } label: {
                 HStack {
-                    Text(title).font(Theme.body).foregroundStyle(Theme.ink2)
+                    Text(title).mycelType(Theme.Typo.body).foregroundStyle(Theme.ink2)
                     Spacer()
-                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Theme.ink3).rotationEffect(.degrees(open ? 90 : 0))
+                    Disclosure().rotationEffect(.degrees(open ? 90 : 0))
                 }
-                .padding(.horizontal, Theme.Space.m).padding(.vertical, 10).contentShape(Rectangle())
-            }.buttonStyle(.plain)
+                .padding(.horizontal, Theme.Space.m).padding(.vertical, 10)
+                .frame(minHeight: Theme.Size.hitTarget).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(open ? Text("Expanded") : Text("Collapsed"))
             if open {
                 VStack(alignment: .leading, spacing: Theme.Space.s) { content }
                     .padding(.horizontal, Theme.Space.m).padding(.bottom, Theme.Space.m)
@@ -65,12 +68,17 @@ struct DetailsDisclosure<Content: View>: View {
     }
 }
 
-/// Toggle styled for a CardRow trailing slot.
+/// A toggle for a CardRow trailing slot, where the row has more than a label. Prefer
+/// `ToggleRow`, where the whole row is the toggle. `label` names it for VoiceOver and
+/// Voice Control and is required.
 struct RowToggle: View {
-    var label = ""
+    let label: Text
     @Binding var isOn: Bool
+    init(label: LocalizedStringKey, isOn: Binding<Bool>) { self.label = Text(label); _isOn = isOn }
+    init(verbatim label: String, isOn: Binding<Bool>) { self.label = Text(verbatim: label); _isOn = isOn }
     var body: some View {
-        Toggle(isOn: $isOn) { EmptyView() }.toggleStyle(MycelToggleStyle()).fixedSize()
+        Toggle(isOn: $isOn) { EmptyView() }
+            .toggleStyle(MycelToggleStyle()).fixedSize()
             .accessibilityLabel(label)
     }
 }

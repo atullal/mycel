@@ -44,6 +44,11 @@ async fn recovery_preserves_identity_messages_contacts_and_attachment_and_leaves
         .await
         .unwrap();
     eventually(|| friend.messages(chat.id.clone(), None, None).is_ok_and(|v| v.iter().any(|m| m.id == sent.id))).await;
+    let notes = a.self_chat().unwrap();
+    let file = photo.to_string_lossy().into_owned();
+    let private =
+        a.send_message_with(notes.id.clone(), "Keep this".into(), None, vec![file.clone()], vec![file]).await.unwrap();
+    assert!(!private.attachments[0].public);
     let key = source.export_backup(&a, &backup).unwrap();
     assert!(source.export_backup(&a, &backup).is_err(), "never replace an existing backup");
     let bytes = std::fs::read(&backup).unwrap();
@@ -73,6 +78,15 @@ async fn recovery_preserves_identity_messages_contacts_and_attachment_and_leaves
     let restored = open(&target.path().unwrap(), None).await;
     assert_eq!(restored.profile().id, original.id);
     assert_eq!(restored.profile().name, "Alice");
+    let recovered = restored.self_chat().unwrap();
+    assert_eq!(recovered.id, notes.id);
+    assert!(recovered.self_chat);
+    let note = recovered.last_message.unwrap();
+    assert_eq!(note.id, private.id);
+    assert_eq!(
+        std::fs::read(note.attachments[0].local_path.as_ref().unwrap()).unwrap(),
+        b"locally available attachment"
+    );
     assert!(restored.contacts().iter().any(|c| c.id == contact.id));
     let messages = restored.messages(chat.id.clone(), None, None).unwrap();
     assert_eq!(messages.len(), 1);
@@ -177,4 +191,31 @@ async fn old_file_profile_import_is_read_only_and_atomic() {
     eventually(|| imported.messages(chat.id.clone(), None, None).unwrap().iter().any(|m| m.id == reply.id)).await;
     imported.shutdown().await.unwrap();
     friend.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn restore_keeps_local_only_and_the_devices_donation_limits() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = ActiveProfile::open(&temp.path().join("source")).unwrap();
+    let target = ActiveProfile::open(&temp.path().join("receiver")).unwrap();
+    let backup = temp.path().join("device.mycelbackup");
+    let old = open(&source.path().unwrap(), Some("Old")).await;
+    old.set_network_mode(NetworkMode::Internet).unwrap();
+    let key = source.export_backup(&old, &backup).unwrap();
+    old.shutdown().await.unwrap();
+    drop(old);
+    let current = open(&target.path().unwrap(), Some("Here")).await;
+    current.set_network_mode(NetworkMode::Lan).unwrap();
+    current.set_resource_settings(Some(false), Some(0)).unwrap();
+    std::fs::write(target.path().unwrap().join("carrier-consent"), "no").unwrap();
+    current.shutdown().await.unwrap();
+    drop(current);
+    target.restore_backup(&backup, &key).unwrap();
+    let path = target.path().unwrap();
+    assert_eq!(Runtime::saved_network_mode(&path).unwrap(), Some(NetworkMode::Lan));
+    assert_eq!(std::fs::read(path.join("carrier-consent")).unwrap(), b"no");
+    let restored = open(&path, None).await;
+    assert_eq!(restored.profile().name, "Old");
+    assert_eq!(restored.resource_settings().cache_mib, 0);
+    restored.shutdown().await.unwrap();
 }

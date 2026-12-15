@@ -5,6 +5,8 @@ struct Profile: Decodable {
     let name: String
     let compactCode: String
     let contactCodeFull: String
+    /// Your profile photo (`set_photo`); its `localPath` is always set.
+    var photo: ChatMessage.Attachment? = nil
     var inviteURL: URL? { InviteLink.shareURL(code: contactCodeFull) }
 }
 
@@ -12,6 +14,8 @@ struct Friend: Decodable, Identifiable {
     let id: String
     let name: String
     let awaitingKeys: Bool
+    /// Their profile photo, if they shared one.
+    var photo: ChatMessage.Attachment? = nil
 }
 
 struct Chat: Decodable, Identifiable {
@@ -21,6 +25,8 @@ struct Chat: Decodable, Identifiable {
         let name: String
         let role: String
         let isMe: Bool
+        /// Their profile photo: none for keepers, your own when `isMe`.
+        var photo: ChatMessage.Attachment? = nil
     }
     let members: [Member]
     let threadKey: String?
@@ -30,10 +36,21 @@ struct Chat: Decodable, Identifiable {
         guard let selection else { return false }
         return selection == id || selection == stableID || aliases?.contains(selection) == true
     }
-    let title: String
+    private enum CodingKeys: String, CodingKey {
+        case id, members, threadKey, aliases, unread, direct, selfChat, canInviteByCode, request, active, myRole, lastMessage
+        case storedTitle = "title"
+    }
+    private let storedTitle: String
+    /// Only the self-chat has an app-provided title. Never translate a contact
+    /// or group just because its chosen name matches a localized string key.
+    var title: String { isSelfChat ? String(localized: "Message yourself") : storedTitle }
     var portraitKey: String { direct ? members.first(where: { !$0.isMe })?.id ?? id : id }
     let unread: Int
     let direct: Bool
+    /// Missing on summaries produced before the private self-chat was introduced.
+    let selfChat: Bool?
+    let canInviteByCode: Bool?
+    var isSelfChat: Bool { selfChat == true }
     let request: Bool
     let active: Bool
     let myRole: String?

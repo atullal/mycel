@@ -156,7 +156,7 @@ private struct FileRow: View {
                         .frame(width: 34, height: 34)
                         .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(file.name).font(Theme.bodyStrong).foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.middle)
+                        Text(file.name).font(Theme.name).foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.middle)
                         Text(opener.error ?? detail).font(Theme.meta)
                             .foregroundStyle(opener.error == nil ? Theme.ink2 : Theme.danger).lineLimit(1)
                     }

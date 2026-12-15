@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Monochrome layer of the adaptive icon (Android 13+ themed icons): the flat mark at 40 dp
+     on the 108 dp canvas, centred like the foreground. One fill; the system picks the colours. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="34" android:translateY="34" android:scaleX="0.4" android:scaleY="0.4">
+        <path android:strokeColor="#FF000000" android:strokeWidth="7.5" android:strokeLineCap="round" android:pathData="M50,45 L50,12 M53.54,46.46 L73.33,26.67 M55,50 L88,50 M53.54,53.54 L73.33,73.33 M50,55 L50,88 M46.46,53.54 L26.67,73.33 M45,50 L12,50 M46.46,46.46 L26.67,26.67" />
+        <path android:fillColor="#FF000000" android:pathData="M38,50 a12,12 0 1,0 24,0 a12,12 0 1,0 -24,0 M43,10 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 M68.55,25.25 a6.2,6.2 0 1,0 12.4,0 a6.2,6.2 0 1,0 -12.4,0 M83,50 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 M68.55,74.75 a6.2,6.2 0 1,0 12.4,0 a6.2,6.2 0 1,0 -12.4,0 M43,90 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 M19.05,74.75 a6.2,6.2 0 1,0 12.4,0 a6.2,6.2 0 1,0 -12.4,0 M3,50 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 M19.05,25.25 a6.2,6.2 0 1,0 12.4,0 a6.2,6.2 0 1,0 -12.4,0" />
+    </group>
+</vector>

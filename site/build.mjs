@@ -47,16 +47,13 @@ const out = join(here, 'dist');
 const markDir = join(root, 'design', 'brand', 'mark-3d');
 const stillExt = existsSync(join(markDir, 'stills', 'mark-512.webp')) ? 'webp' : 'png';
 const markFiles = [
-  'hero/mark-hero-480.webm',
-  'hero/mark-hero-480.mp4',
-  'hero/mark-hero-480-poster.webp',
   `stills/mark-256.${stillExt}`,
   `stills/mark-512.${stillExt}`,
 ];
 /** The still mark, at `size` CSS pixels (`small` on phones). */
 const markStill = (root, size, small) =>
   `<img class="pearl" src="${root}assets/mark/mark-512.${stillExt}" srcset="${root}assets/mark/mark-256.${stillExt} 256w, ${root}assets/mark/mark-512.${stillExt} 512w" sizes="(max-width: 640px) ${small}px, ${size}px" alt="" width="${size}" height="${size}">`;
-const repo = process.env.GITHUB_REPOSITORY || 'atullal/mycel';
+const repo = process.env.GITHUB_REPOSITORY || 'mycel-org/mycel';
 const repoUrl = `https://github.com/${repo}`;
 const sourceRef = process.env.SITE_SOURCE_REF || 'main';
 if (!/^(main|[0-9a-f]{40})$/.test(sourceRef)) throw new Error('SITE_SOURCE_REF must be main or a full commit SHA');
@@ -69,11 +66,21 @@ const analyticsToken = process.env.MYCEL_WEB_ANALYTICS_TOKEN || '';
 if (analyticsToken && !/^[0-9a-f]{32}$/.test(analyticsToken)) throw new Error('Invalid Cloudflare Web Analytics site token');
 const analyticsScript = 'https://static.cloudflareinsights.com/beacon.min.js';
 const analyticsEndpoint = 'https://cloudflareinsights.com/cdn-cgi/rum';
-const socialImagePath = 'assets/screens/mac-group-light.png';
+const socialImagePath = 'assets/mycel-social.png';
+const appleInstall = process.env.MYCEL_IOS_INSTALL_URL || '';
+if (appleInstall) {
+  const url = new URL(appleInstall);
+  const testFlight = url.hostname === 'testflight.apple.com' && /^\/join\/[A-Za-z0-9]+\/?$/.test(url.pathname);
+  const appStore = url.hostname === 'apps.apple.com' && /\/app\/(?:[^/]+\/)?id[0-9]+\/?$/.test(url.pathname);
+  if (url.protocol !== 'https:' || url.port || url.username || url.password || !(testFlight || appStore)) {
+    throw new Error('Invalid iOS install URL');
+  }
+}
+const iosAction = appleInstall.startsWith('https://testflight.apple.com/') ? 'Join the iOS beta' : 'View on the App Store';
 const socialImage = new URL(socialImagePath, siteUrl).href;
-const siteDescription = 'Mycel is an open-source, end-to-end encrypted messenger. Chat over local Wi-Fi, Bluetooth on supported Apple devices, or the internet without a phone number.';
+const siteDescription = 'Chat with or without the internet. Mycel is a free, open-source messenger with end-to-end encryption. Get started without a phone number or account.';
 const siteIdentity = { '@type': 'WebSite', '@id': siteUrl + '#website', name: 'Mycel', url: siteUrl };
-const projectIdentity = { '@type': 'Organization', '@id': siteUrl + '#project', name: 'Mycel', url: siteUrl, sameAs: [repoUrl], logo: new URL('assets/app-icon.png', siteUrl).href };
+const projectIdentity = { '@type': 'Organization', '@id': siteUrl + '#project', name: 'Mycel', url: siteUrl, sameAs: ['https://github.com/mycel-org', repoUrl], logo: new URL('assets/app-icon.png', siteUrl).href };
 const bootScript = "document.documentElement.classList.add('js')";
 const indexablePages = [];
 
@@ -83,7 +90,7 @@ const SYSTEMS = [
     id: 'mac',
     name: 'macOS',
     needs: 'macOS 11 or later, Apple silicon and Intel',
-    files: [[/_universal\.dmg$/, 'Disk image']],
+    files: [[/_universal_notarized\.dmg$/, 'Disk image']],
   },
   {
     id: 'windows',
@@ -112,7 +119,7 @@ const SYSTEMS = [
   },
 ];
 const NATIVE_SYSTEMS = [
-  { id: 'mac', name: 'macOS', needs: 'macOS 14 or later', files: [[/^mycel-native[-_].*\.dmg$/, 'Disk image']] },
+  { id: 'mac', name: 'macOS', needs: 'macOS 14 or later · Intel or Apple silicon', files: [[/^mycel-native[-_].*\.dmg$/, 'Disk image']] },
   { id: 'linux', name: 'Linux', needs: 'Ubuntu 24.04, x86-64', files: [[/^mycel-native[-_].*\.deb$/, '.deb']] },
   { id: 'android', name: 'Android', needs: 'Android 8 or later, arm64', files: [[/^mycel-native[-_].*\.apk$/, 'APK']] },
 ];
@@ -170,40 +177,54 @@ const dateOf = (release) =>
   new Date(release.published_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 // The platform list works before detection and when the browser's OS is unknown.
-function heroDownload(builds, version) {
-  if (!builds.length) {
-    return `<div class="actions">
-      <a class="button" href="#download">Check app availability</a>
-      <a class="all-platforms" href="${sourceFile}/apps/README.md">Build from source</a>
-    </div>
-    <p class="fine">Experimental preview. <a href="#status">Read what that means first.</a></p>`;
-  }
-  const buttons = builds
-    .map(
-      (b) =>
-        `<a class="button" data-system="${b.id}" href="${esc(b.files[0].url)}" hidden>Download for ${esc(b.name)} <span class="v">${esc(version)}</span></a>`,
-    )
-    .join('\n      ');
+const downloadIcon = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>';
+
+function heroDownload(builds) {
+  const buttons = builds.map(b =>
+    `<a class="button" data-system="${b.id}" href="${esc(b.files[0].url)}" hidden>${downloadIcon}Download for ${esc(b.name)}</a>`
+  ).join('\n      ');
   return `<div class="actions">
-      <a class="button" data-system="choose" href="#download">Choose a download</a>
-      <a class="button" data-system="ios" href="${sourceFile}/apps/README.md" hidden>iPhone and iPad setup</a>
+      <a class="button" data-system="choose" href="${builds.length || appleInstall ? '#download' : repoUrl + '/releases'}">${downloadIcon}${builds.length || appleInstall ? 'Download Mycel' : 'Downloads on GitHub'}</a>
+      ${appleInstall ? `<a class="button" data-system="ios" href="${esc(appleInstall)}" hidden>${iosAction}</a>` : ''}
       ${buttons}
-      <a class="all-platforms" href="#download">All platforms</a>
+      <a class="all-platforms" href="#download" hidden>All platforms</a>
     </div>
-    <p class="fine">Experimental preview. <a href="#status">Read what that means first.</a></p>`;
+    <p class="fine">Free and open source <span aria-hidden="true">·</span> <a href="#status">About the beta</a></p>`;
+}
+
+// Use the same verified URLs in the platform overview and download list.
+function platforms(builds) {
+  const options = [
+    ['mac', 'macos', 'Mac'],
+    ['linux', 'linux', 'Linux'],
+    ['android', 'android', 'Android'],
+    ['ios', 'ios', 'iPhone and iPad'],
+  ];
+  return options.map(([id, icon, label]) => {
+    const file = builds.find(build => build.id === id)?.files[0];
+    const url = id === 'ios' ? appleInstall : file?.url;
+    const action = id === 'ios' ? (url ? iosAction : 'Coming soon') :
+      (file ? `Download ${file.label === 'Disk image' ? 'DMG' : file.label.replace(/^\./, '').toUpperCase()}` : 'No download available');
+    const tag = url ? 'a' : 'div';
+    return `<li><${tag} class="platform-option"${url ? ` href="${esc(url)}"` : ''}>
+      <img src="assets/platforms/${icon}.svg" alt="" width="64" height="64">
+      <strong>${label}</strong>
+      <span>${esc(action)}</span>
+    </${tag}></li>`;
+  }).join('\n    ');
 }
 
 const iosRow = () => `<li class="build" data-system="ios">
-      <div class="build-os"><h3>iPhone and iPad</h3><p>Build it with your own Apple developer account</p></div>
-      <a class="text-link" href="${sourceFile}/apps/README.md">Platform notes</a>
+      <div class="build-os"><h3>iPhone and iPad</h3><p>${appleInstall ? 'iOS or iPadOS 17 or later' : 'We’re preparing the first public release.'}</p></div>
+      ${appleInstall ? `<a class="text-link" href="${esc(appleInstall)}">${iosAction}</a>` : ''}
     </li>`;
 
 function downloads(release, builds, version, isNative) {
   if (!builds.length) {
     return `<div class="split-intro">
-    <h2 id="download-title" class="h-display">App availability</h2>
-    <p>The native apps shown here can be built from source. Earlier experimental builds are listed on GitHub.</p>
-    <p class="intro-links"><a class="text-link" href="${repoUrl}/releases">Releases</a><a class="text-link" href="${sourceFile}/apps/README.md">Build from source</a></p>
+    <h2 id="download-title" class="h-display">Download Mycel</h2>
+    <p>${appleInstall ? 'Install on iPhone or iPad below. ' : ''}Find the latest installers and checksums on GitHub.</p>
+    <p class="intro-links"><a class="text-link" href="${repoUrl}/releases">GitHub releases</a></p>
   </div>
   <div class="builds"><ul class="build-list">
     ${iosRow()}
@@ -220,20 +241,19 @@ function downloads(release, builds, version, isNative) {
     )
     .join('\n    ');
   const sums = releaseChecksums(release);
-  const description = isNative
-    ? `${release.prerelease ? 'Native beta' : 'Native release'} for ${builds.map(build => build.name).join(' and ')}. Other platforms can be built from source.`
-    : 'The native apps shown on this page aren’t in a release yet.';
+  const channel = isNative ? (release.prerelease ? 'Beta' : 'Version') : 'Desktop preview';
   return `<div class="split-intro">
-    <h2 id="download-title" class="h-display">Download</h2>
-    <p>Version ${esc(version)}, ${esc(dateOf(release))}. ${esc(description)}</p>
-    <p class="intro-links"><a class="text-link" href="${esc(releaseUrl(release.html_url, 'tag/') || repoUrl + '/releases')}">Release notes</a><a class="text-link" href="${sourceFile}/apps/README.md">Build from source</a></p>
+    <h2 id="download-title" class="h-display">Download Mycel</h2>
+    <p class="release-meta">${channel} ${esc(version)} · ${esc(dateOf(release))}</p>
+    <p>${isNative ? 'Choose your device. Ask your contacts to install the same version.' : 'These downloads are for the earlier desktop preview.'}</p>
+    <p class="intro-links"><a class="text-link" href="${esc(releaseUrl(release.html_url, 'tag/') || repoUrl + '/releases')}">Release notes</a></p>
   </div>
   <div class="builds">
     <ul class="build-list">
     ${rows}
     ${iosRow()}
     </ul>
-    <div class="build-notes"><p>Compare your installer with <a href="${esc(sums.browser_download_url)}">SHA256SUMS</a> before opening it.</p></div>
+    <div class="build-notes"><p>Verify your download with the <a href="${esc(sums.browser_download_url)}">SHA-256 checksums</a>.</p></div>
   </div>`;
 }
 
@@ -248,12 +268,19 @@ async function globePoster() {
 }
 
 const releases = await availableReleases();
-const nativeRelease = releases.find(r => (!r.prerelease || r.tag_name === nativeBetaTag) &&
+const nativeRelease = releases.find(r => (nativeBetaTag ? r.tag_name === nativeBetaTag : !r.prerelease) &&
   releaseChecksums(r) && buildsIn(r, NATIVE_SYSTEMS).length);
 const release = nativeRelease || releases.find(r => !r.prerelease && releaseChecksums(r)) || null;
 const builds = buildsIn(release, nativeRelease ? NATIVE_SYSTEMS : SYSTEMS);
+if (nativeBetaTag) {
+  const prefix = `${repoUrl}/releases/download/${nativeBetaTag}/`;
+  if (!nativeRelease || builds.length !== NATIVE_SYSTEMS.length ||
+      !releaseChecksums(nativeRelease).browser_download_url.startsWith(prefix) ||
+      builds.some(build => build.files.some(file => !file.url.startsWith(prefix)))) {
+    throw new Error(`Missing or mismatched installers or checksums for ${repo}@${nativeBetaTag}`);
+  }
+}
 const version = versionOf(release);
-const downloadLabel = builds.length ? 'Download' : 'App availability';
 
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
@@ -263,7 +290,20 @@ await mkdir(out, { recursive: true });
 // the home page, '../' one folder down), so the site works under any prefix.
 
 const papers = await readPapers();
-const featuresSource = await readOptional(join(here, 'features', 'index.md'));
+const featuresSource = (await readOptional(join(here, 'features', 'index.md')))?.replace(
+  '{{APPLE_AVAILABILITY}}',
+  appleInstall ? 'Find the iPhone and iPad install link on the [download page](../#download).' :
+    'We’re preparing the first public release for iPhone and iPad.'
+);
+
+// Give each shared stylesheet and script a stable URL until its contents change.
+// A stale site.js can otherwise hide controls in a newly deployed page.
+const publicAsset = {};
+for (const name of ['tokens.css', 'style.css', 'site.js', 'globe.js']) {
+  const file = name === 'tokens.css' ? join(root, 'design', name) : join(here, name);
+  const digest = createHash('sha256').update(await readFile(file)).digest('hex').slice(0, 12);
+  publicAsset[name] = name + '?v=' + digest;
+}
 
 function head({ root, path, title, description, article, updated, entities = [] }) {
   const url = new URL(path, siteUrl).href;
@@ -298,12 +338,15 @@ function head({ root, path, title, description, article, updated, entities = [] 
 <meta property="og:description" content="${esc(description)}">
 <meta property="og:type" content="${article ? 'article' : 'website'}">
 <meta property="og:image" content="${esc(socialImage)}">
-<meta property="og:image:alt" content="The Mycel group chat and chat list on a Mac">
+<meta property="og:image:alt" content="Mycel. Private messaging with or without the internet.">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:type" content="image/png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="${root}assets/favicon.png" type="image/png" sizes="64x64">
 <link rel="apple-touch-icon" href="${root}assets/app-icon.png">
-<link rel="stylesheet" href="${root}tokens.css">
-<link rel="stylesheet" href="${root}style.css">
+<link rel="stylesheet" href="${root}${publicAsset['tokens.css']}">
+<link rel="stylesheet" href="${root}${publicAsset['style.css']}">
 <script>${bootScript}</script>
 <script type="application/ld+json">${JSON.stringify(graph).replaceAll('<', '\\u003c')}</script>
 </head>
@@ -314,8 +357,9 @@ function head({ root, path, title, description, article, updated, entities = [] 
 function nav({ root, current }) {
   const links = [
     featuresSource ? ['features', `${root}features/`, 'Features'] : ['features-section', `${root}#features`, 'Features'],
-    papers.length && ['papers', `${root}papers/`, 'White papers'],
+    ['routes', `${root}#how-it-works`, 'How it works'],
     ['privacy', `${root}#privacy`, 'Privacy'],
+    ['support', `${root}support/`, 'Support'],
     ['github', repoUrl, 'GitHub'],
   ].filter(Boolean);
   return `<header class="top wrap-wide">
@@ -324,7 +368,7 @@ function nav({ root, current }) {
       <nav id="site-nav" class="site-nav" aria-label="Main">
         ${links.map(([id, href, label]) => `<a href="${href}"${id === current ? ' aria-current="page"' : ''}>${label}</a>`).join('\n        ')}
       </nav>
-      <a class="pill-download" href="${root}#download">${downloadLabel}</a>
+      <a class="pill-download" href="${root}#download">Download</a>
       <button class="menu-button" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Menu">
         <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 6h16M3 11h16M3 16h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
       </button>
@@ -335,8 +379,11 @@ function nav({ root, current }) {
 function footer({ root, scripts = [] }) {
   const mycel = [
     featuresSource ? [`${root}features/`, 'Features'] : [`${root}#features`, 'Features'],
-    [`${root}#download`, downloadLabel],
+    [`${root}#download`, 'Download'],
     [`${root}#status`, 'Status'],
+    [`${root}support/`, 'Support'],
+    [`${root}app-privacy/`, 'App privacy'],
+    [`${root}terms/`, 'Terms of use'],
   ].filter(Boolean);
   const column = (title, items) =>
     `<div><h2>${title}</h2><ul>${items.map(([href, label]) => `<li><a href="${href}">${label}</a></li>`).join('')}</ul></div>`;
@@ -356,7 +403,7 @@ function footer({ root, scripts = [] }) {
     </div>
   </div>
 </footer>
-${scripts.map((src) => `<script src="${root}${src}" defer></script>\n`).join('')}<script src="${root}site.js" defer></script>
+${scripts.map((src) => `<script src="${root}${publicAsset[src]}" defer></script>\n`).join('')}<script src="${root}${publicAsset['site.js']}" defer></script>
 ${analyticsToken ? `<script type="module" src="${analyticsScript}" crossorigin="anonymous" referrerpolicy="no-referrer" data-cf-beacon="${esc(JSON.stringify({ token: analyticsToken }))}"></script>` : ''}
 </body>
 </html>
@@ -384,7 +431,7 @@ await writePage(
     HEAD: head({
       root: '',
       path: '/',
-      title: 'Mycel · Open-source, peer-to-peer messaging',
+      title: 'Mycel · Chat with or without the internet',
       description: siteDescription,
       entities: [{
         '@type': 'SoftwareApplication',
@@ -401,7 +448,8 @@ await writePage(
     FOOTER: footer({ root: '', scripts: ['globe.js'] }),
     COASTLINES: (await readFile(join(here, 'coastlines.json'), 'utf8')).trim(),
     GLOBE_POSTER: await globePoster(),
-    HERO_DOWNLOAD: heroDownload(builds, version),
+    HERO_DOWNLOAD: heroDownload(builds),
+    PLATFORMS: platforms(builds),
     DOWNLOADS: downloads(release, builds, version, Boolean(nativeRelease)),
     SOURCE_FILE: sourceFile,
     SOURCE_TREE: sourceTree,
@@ -643,9 +691,11 @@ if (featuresSource) {
       if (!art) throw new Error(`no art named ${name}`);
       return '';
     });
+    // Preserve existing links when a section gets a shorter heading.
+    const anchor = titleLine.match(/\s+\{#([a-z0-9-]+)\}\s*$/);
     return {
-      id: slugify(titleLine),
-      title: titleLine.trim(),
+      id: anchor ? anchor[1] : slugify(titleLine),
+      title: (anchor ? titleLine.slice(0, anchor.index) : titleLine).trim(),
       intro: markdown(intro, mdLinks(root)).html,
       art,
       items: items.map((it) => {
@@ -700,6 +750,34 @@ await writePage('privacy/index.html', fillPage(await readFile(join(here, 'privac
     : '',
 }));
 
+// The public tracker is for reproducible bugs only. Only enable addresses
+// after the project has verified routing and arranged private triage.
+function contactLink(address, subject) {
+  if (!address) return 'A private inbox for these requests is not available yet. Please keep personal details out of public issues';
+  if (!/^[a-z0-9][a-z0-9._+-]*@mycel-chat\.com$/i.test(address)) throw new Error('Invalid Mycel contact address');
+  return `<a href="mailto:${address}?subject=${encodeURIComponent(subject)}">${address}</a>`;
+}
+for (const [slug, title, description] of [
+  ['app-privacy', 'App privacy', 'What stays on your device, what peers and services can see, and how to control your data.'],
+  ['terms', 'Terms of use', 'How to use the beta responsibly and where to get help.'],
+  ['support', 'Help and safety', 'Get help with an invitation, delivery or recovery. Find out how to block a sender or report a concern.'],
+]) {
+  const content = await readFile(join(here, slug, 'index.html'), 'utf8');
+  await writePage(`${slug}/index.html`, fillPage(`${head({root: '../', path: `/${slug}/`, title: `${title} · Mycel`, description})}
+<div class="opening on-black">
+  ${nav({root: '../', current: slug})}
+  <div class="paper-head index wrap"><h1>${title}</h1><p class="paper-lede">${description}</p></div>
+</div>
+<main id="main" class="papers-index section wrap"><article class="prose">
+${content}
+</article></main>
+${footer({root: '../'})}`, {
+    REPO_URL: repoUrl,
+    PRIVACY_CONTACT: contactLink(process.env.MYCEL_PRIVACY_EMAIL, 'Mycel privacy request'),
+    SAFETY_CONTACT: contactLink(process.env.MYCEL_SAFETY_EMAIL, 'Mycel safety report'),
+  }));
+}
+
 const sitemap = indexablePages.map(({ url, updated }) =>
   `  <url><loc>${esc(url)}</loc>${updated ? `<lastmod>${esc(updated)}</lastmod>` : ''}</url>`);
 await writeFile(join(out, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${sitemap.join('\n')}\n</urlset>\n`);
@@ -715,16 +793,10 @@ const inviteDir = join(out, 'invite');
 await mkdir(inviteDir, {recursive: true});
 const verifiedDownloads = nativeRelease ? builds.map(build =>
   `<p><a href="${esc(build.files[0].url)}">Install for ${esc(build.name)}</a></p>`) : [];
-const appleInstall = process.env.MYCEL_IOS_INSTALL_URL;
-if (appleInstall) {
-  const url = new URL(appleInstall);
-  if (url.protocol !== 'https:' || !['testflight.apple.com','apps.apple.com'].includes(url.hostname) ||
-      url.username || url.password) throw new Error('Invalid iOS install URL');
-  verifiedDownloads.unshift(`<p><a href="${esc(url.href)}">Install on iPhone or iPad</a></p>`);
-}
+if (appleInstall) verifiedDownloads.unshift(`<p><a href="${esc(appleInstall)}">Install on iPhone or iPad</a></p>`);
 const invitePage = await readFile(join(here,'invite','index.html'), 'utf8');
 const fallback = verifiedDownloads.length ? verifiedDownloads.join('\n') :
-  `<p>This release has no native installer. Keep this invitation and ask the person who sent it how to join the Mycel test.</p>`;
+  `<p>Keep this invitation open while you <a href="../#download">get Mycel</a>.</p>`;
 await writeFile(join(inviteDir, 'index.html'), invitePage.replace(/<!-- native-install -->[\s\S]*?<!-- \/native-install -->/, fallback));
 for (const file of ['invite.css', 'invite.js']) await cp(join(here, 'invite', file), join(inviteDir, file));
 const bootHash = `'sha256-${createHash('sha256').update(bootScript).digest('base64')}'`;
@@ -737,26 +809,32 @@ await writeFile(join(out, '_headers'), fillPage(headers, {
 // Android and Apple validate at the origin root, which is the site's own domain (mycel-chat.com).
 const associations = join(out, '.well-known');
 await mkdir(associations, {recursive: true});
-const fingerprint = process.env.MYCEL_ANDROID_CERT_SHA256 || '';
-if (fingerprint) {
+// Direct APK signer from native-beta-2026-12-12.2. Keep it when adding
+// Play's app signing certificate. A Play upload key must never be listed.
+const directSigner = 'F9:0F:CD:0E:68:D0:57:11:ED:70:F7:0F:AD:37:BD:B0:27:F3:78:E9:2C:60:8B:5D:F8:D6:39:70:CF:63:1C:48';
+const additional = process.env.MYCEL_ANDROID_CERT_SHA256 || '';
+const signers = new Set([directSigner]);
+for (const fingerprint of additional ? additional.split(',').map(value => value.trim()) : []) {
   if (!/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/i.test(fingerprint)) throw new Error('Invalid Android release signing fingerprint');
-  await writeFile(join(associations, 'assetlinks.json'), JSON.stringify([{
+  signers.add(fingerprint.toUpperCase());
+}
+await writeFile(join(associations, 'assetlinks.json'), JSON.stringify([{
     relation:['delegate_permission/common.handle_all_urls'],target:{namespace:'android_app',
-    package_name:'com.atullal.mycel.nativeapp',sha256_cert_fingerprints:[fingerprint.toUpperCase()]}
+    package_name:'com.atullal.mycel.nativeapp',sha256_cert_fingerprints:[...signers]}
   }]));
-}
-const appleApp = process.env.MYCEL_APPLE_APP_ID || '';
-if (appleApp) {
-  if (!/^[A-Z0-9]{10}\.com\.atullal\.mycel\.native$/.test(appleApp)) throw new Error('Invalid Apple application identifier');
-  await writeFile(join(associations, 'apple-app-site-association'), JSON.stringify({applinks:{
+const appleApp = process.env.MYCEL_APPLE_APP_ID || 'G2RU5ZQR8P.com.atullal.mycel.native';
+if (!/^[A-Z0-9]{10}\.com\.atullal\.mycel\.native$/.test(appleApp)) throw new Error('Invalid Apple application identifier');
+await writeFile(join(associations, 'apple-app-site-association'), JSON.stringify({applinks:{
     details:[{appIDs:[appleApp],components:[{'/':'/invite/'},{'/':'/invite'}]}]}}));
-}
 await cp(join(here, 'security.txt'), join(associations, 'security.txt'));
 await cp(join(here, 'assets'), join(out, 'assets'), { recursive: true });
 // The 3D mark (design/brand/mark-3d): the opening's hero loop and its poster,
 // and the stills, only the files the pages use.
 await mkdir(join(out, 'assets', 'mark'), { recursive: true });
 for (const file of markFiles) await cp(join(markDir, file), join(out, 'assets', 'mark', basename(file)));
+for (const file of ['mycel-grow.mp4', 'mycel-grow.webm', 'mycel-grow-start.webp', 'mycel-grow-end.webp']) {
+  await cp(join(root, 'design', 'brand', 'splash', file), join(out, 'assets', 'mark', file));
+}
 // GitHub Pages runs Jekyll unless told not to.
 await writeFile(join(out, '.nojekyll'), '');
 

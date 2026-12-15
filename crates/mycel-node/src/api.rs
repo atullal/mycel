@@ -31,6 +31,10 @@ pub struct Profile {
     /// The same with this device's keys in it (about 1.8 kB of text): for
     /// someone whose device can't reach this one first.
     pub contact_code_full: String,
+    /// This device's profile photo (`set_photo`), if it has one. Its
+    /// `localPath` is always set.
+    #[serde(default)]
+    pub photo: Option<Attachment>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,6 +51,11 @@ pub struct Contact {
     /// until it has.
     #[serde(default)]
     pub awaiting_keys: bool,
+    /// The profile photo they announced in a conversation shared with this
+    /// device, if any. Open it like an attachment: `fetch_attachment(blob)`
+    /// while `localPath` is null.
+    #[serde(default)]
+    pub photo: Option<Attachment>,
 }
 
 /// Someone advertising on the local network, not necessarily a contact.
@@ -54,8 +63,20 @@ pub struct Contact {
 #[serde(rename_all = "camelCase")]
 pub struct NearbyPeer {
     pub id: PeerId,
+    /// The name they are known by here (a contact, or someone in a shared
+    /// conversation), else the name they advertise. Empty for a stranger
+    /// who hides it: show "Someone nearby".
     pub name: String,
     pub is_contact: bool,
+}
+
+/// The device preference "Show my name to people nearby".
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NearbyNamePreference {
+    /// Off (the default): nearby advertisements carry only this device's
+    /// key. People given its contact code still get its name.
+    pub show_name_nearby: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,6 +95,10 @@ pub struct Member {
     pub name: String,
     pub role: MemberRole,
     pub is_me: bool,
+    /// Their profile photo, as in [`Contact::photo`]; this device's own
+    /// for `isMe`. Keepers have none.
+    #[serde(default)]
+    pub photo: Option<Attachment>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,6 +116,12 @@ pub struct ConversationSummary {
     pub title: String,
     /// True for a 1:1 conversation.
     pub direct: bool,
+    /// A personal conversation owned by this profile, never a direct chat with a peer.
+    #[serde(default)]
+    pub self_chat: bool,
+    /// Display hint only. Authority is checked again when issuing and redeeming a code.
+    #[serde(default)]
+    pub can_invite_by_code: bool,
     pub members: Vec<Member>,
     pub last_message: Option<MessageView>,
     pub unread: u32,
@@ -196,6 +227,17 @@ pub enum NetworkMode {
     Lan,
     /// LAN + internet relays and DNS discovery.
     Internet,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceSettings {
+    pub relay: bool,
+    pub relay_available: bool,
+    #[serde(rename = "cacheMiB")]
+    pub cache_mib: u64,
+    pub used_bytes: u64,
+    pub cache_available: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

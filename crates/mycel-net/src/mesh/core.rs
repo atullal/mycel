@@ -591,7 +591,7 @@ impl Nb {
     }
 
     fn hop_cost(&self) -> u32 {
-        (if self.cost == 0 { DEFAULT_COST } else { self.cost }) + HOP_PENALTY
+        (if self.cost == 0 { DEFAULT_COST } else { self.cost }).saturating_add(HOP_PENALTY)
     }
 
     fn internet(&self) -> bool {
@@ -899,6 +899,23 @@ impl Router {
         &self.cfg
     }
 
+    /// Change forwarding without disconnecting this device or discarding its own routes.
+    pub(super) fn set_forwarding(&mut self, on: bool) {
+        if self.cfg.relay == on {
+            return;
+        }
+        self.cfg.relay = on;
+        if !on {
+            self.set_relaying(false);
+            self.greet_q.clear();
+            self.flush_q.clear();
+            for route in self.origins.values_mut() {
+                route.pending = None;
+            }
+        }
+        self.next_announce = 0;
+    }
+
     fn step_rng(rng: &mut u64) -> u64 {
         // xorshift64*
         let mut x = *rng;
@@ -1141,8 +1158,10 @@ impl Router {
     /// Measured hop cost in 0.1 ms units (smoothed here).
     pub fn set_cost(&mut self, peer: SignPk, units: u32) {
         if let Some(n) = self.nbs.get_mut(&peer) {
-            let units = units.max(1);
-            n.cost = if n.cost == 0 { units } else { (n.cost * 7 + units) / 8 };
+            // Match the driver's cap (`mesh::hop_cost`) and widen before
+            // multiplying so a very slow hop never wraps to a low cost.
+            let units = units.clamp(1, u32::MAX / 2);
+            n.cost = if n.cost == 0 { units } else { ((u64::from(n.cost) * 7 + u64::from(units)) / 8) as u32 };
         }
     }
 

@@ -7,6 +7,7 @@
 // Glyphs: 16 × 16 strokes, the same meaning as the app's icon tiles.
 
 const glyphs = {
+  bookmark: 'M4 2h8v12l-4-3-4 3z',
   people: 'M6 7.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM1.5 13.5c.6-2.3 2.3-3.5 4.5-3.5s3.9 1.2 4.5 3.5M11 3a2.3 2.3 0 0 1 0 4.4M12.5 10.2c1 .5 1.7 1.6 2 3.3',
   qr: 'M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9.5 9.5h1.5v1.5H9.5zM12.5 12.5H14V14h-1.5zM12.5 9.5H14M9.5 13.5h1.5',
   nearby: 'M8 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM5.2 10.8a4 4 0 0 1 0-5.6M10.8 5.2a4 4 0 0 1 0 5.6M3.1 12.9a7 7 0 0 1 0-9.8M12.9 3.1a7 7 0 0 1 0 9.8',
@@ -106,6 +107,7 @@ export const featureArt = {
   ${section('', [
     { icon: 'people', label: 'New group chat' },
     { icon: 'qr', label: 'Add someone by code' },
+    { icon: 'bookmark', label: 'Message yourself' },
     { icon: 'nearby', label: 'Find people nearby', detail: 'On the same Wi‑Fi or close by' },
   ])}
 </div>`,
@@ -200,10 +202,10 @@ export const featureArt = {
   delivery: panel(
     'delivery',
     `<div class="ui-col ui-thread ui-chat">
-  ${chatHead(avatar('IR', 'tide', 'tiny'), 'Ines Rocha', 'Not reachable right now')}
+  ${chatHead(avatar('IR', 'tide', 'tiny'), 'Ines Rocha', 'No live connection')}
   ${bubble('Seed trays are in the shed', '', true)}
   <p class="ui-status">Waiting to send</p>
-  <p class="ui-notice">Ines isn’t reachable right now. Messages will send when one of you is nearby or online.</p>
+  <p class="ui-notice">You can still send messages. Other Mycel devices can pass them along to Ines.</p>
   <p class="ui-composer">Message</p>
 </div>
 <div class="ui-col">

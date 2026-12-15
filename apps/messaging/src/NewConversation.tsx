@@ -35,11 +35,15 @@ export function NewConversationDialog({
   const toggle = (id: string) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
   const group = chosen.length > 1;
 
-  const create = async () => {
-    if (!chosen.length || busy) return;
+  const create = async (notes = false) => {
+    if ((!notes && !chosen.length) || busy) return;
     setBusy(true);
     setError(null);
     try {
+      if (notes) {
+        onCreated((await mycel.chat.self()).id);
+        return;
+      }
       // People on the network who aren't contacts yet: add them first.
       const contactIds = new Set(contacts.map((c) => c.id));
       for (const id of chosen) {
@@ -94,6 +98,15 @@ export function NewConversationDialog({
         )}
 
         <div className="mx-people">
+          {!chosen.length && matchesSearch(query, "Message yourself Private notes") && (
+            <button type="button" className="mx-person mx-notes" disabled={busy} onClick={() => void create(true)}>
+              <Icon.Lock size={18} />
+              <span className="mx-person-text">
+                <span className="mx-person-name">Message yourself</span>
+                <span className="mx-person-note">Private notes</span>
+              </span>
+            </button>
+          )}
           <h3>Contacts</h3>
           {!loading && contacts.length === 0 && (
             <p className="mx-people-empty">

@@ -1,20 +1,16 @@
 # Using Mycel
 
-This guide is for anyone who has installed Mycel or is about to. It covers
-installing the app, adding contacts, sending messages and files, making
-calls, how devices reach each other with and without the internet, where
-your data is kept, and what to check when two devices do not connect.
+Mycel lets you message people without a central account or phone number.
+Each profile has its own keys. Devices can communicate directly on a local
+network, over the internet or through other Mycel devices.
 
-Mycel has no accounts and runs no servers of its own. Each device is its own
-identity, and devices reach each other on the local network, over Bluetooth
-or peer-to-peer Wi-Fi, over the internet, or through other devices running
-Mycel.
+> **Use non-sensitive conversations for the beta.** Mycel's cryptography
+> and trust layer have not had an independent audit.
 
-> **Mycel is experimental and its cryptography has not had an external
-> review.** Do not use it for anything that needs to stay secret yet.
-
-What works on which platform, and how each was tested, is in
-[PLATFORMS.md](PLATFORMS.md).
+This guide covers the public native beta **0.1.0**, the private **0.1.1**
+candidate and the original Tauri client. Menu names vary by client. The
+detailed *Network* panel and *Profile* controls refer to the original
+client. For the public beta, see also [Support](https://mycel-chat.com/support/).
 
 ## Contents
 
@@ -22,6 +18,7 @@ What works on which platform, and how each was tested, is in
 - [Install](#install)
 - [Name your device](#name-your-device)
 - [Add a contact](#add-a-contact)
+- [Link devices or move a profile](#link-devices-or-move-a-profile)
 - [Send messages](#send-messages)
 - [Send files](#send-files)
 - [Make calls](#make-calls)
@@ -35,56 +32,38 @@ What works on which platform, and how each was tested, is in
 
 ## Before you start
 
-**Every device must run the same build.** The wire format still changes
-between builds, and an older build can miss a newer one's messages or not
-see it on the network at all.
+Use the same release on each device when possible. Support for new message
+types and group invitations can vary between releases. Check the release
+notes and make an encrypted backup before switching apps. Keep your original
+profile until you have verified your contacts and chats in the new app.
 
-The current build refuses profiles, contact codes and stored conversations
-made by earlier builds. If you ran an earlier build,
-[reset to a new profile](#reset-to-a-new-profile) and exchange contact codes
-again.
-
-Each device is its own identity. There is no sign-in and no account to
-recover: the identity key on the device is the account.
+In the public beta, nearby devices may see your display name. Use a
+nickname you are comfortable sharing. Check [app privacy](https://mycel-chat.com/app-privacy/)
+before sharing a contact code.
 
 ## Install
 
-Test builds are published as pre-releases on the
-[releases page](https://github.com/atullal/mycel/releases); use the newest
-one. There is no download for iPhone and iPad: that app has to be built and
-signed with your own Apple developer account.
+[Download Mycel](https://mycel-chat.com/#download) and compare your file
+with `SHA256SUMS` on the [beta release](https://github.com/mycel-org/mycel/releases/tag/native-beta-2026-12-12.2).
 
-| Platform | Requires | File |
+| Native beta | Requires | File |
 |---|---|---|
-| macOS | macOS 11 or later, Apple silicon or Intel | `Mycel_<version>_universal.dmg` |
-| Windows | Windows 10 or later | `Mycel_<version>_x64-setup.exe` or the `.msi` |
-| Linux | glibc 2.35 or newer | `.deb`, `.rpm` or `.AppImage` |
-| Android | Android 9 or later | `Mycel_<version>_android.apk` |
-| iPhone and iPad | iOS 16.4 or later | none: build it yourself |
+| macOS | macOS 14 or later, Apple silicon or Intel | `.dmg` |
+| Android | Android 8 or later, arm64 | `.apk` |
+| Linux | Ubuntu 24.04, x86-64 | `.deb` |
 
-The Linux and Windows files come with a `SHA256SUMS` file and a build
-provenance attestation. [PLATFORMS.md](PLATFORMS.md) says how to verify the
-attestation, and how to build any of the apps from source.
-
-The sections below give the first launch and the permissions for each
-platform. Without the network permissions, devices cannot see or reach each
-other.
+[Earlier releases](https://github.com/mycel-org/mycel/releases) include
+the original Tauri client for Windows and other systems. For releases
+with provenance attestations, see [verification instructions](PLATFORMS.md#builds-from-github-actions).
+The [native guide](../apps/README.md) covers building from source and
+moving an existing profile.
 
 ### macOS
 
-Open the disk image and drag Mycel to Applications. The app is not signed
-with an Apple developer ID, so macOS blocks a plain double-click the first
-time:
-
-1. Right-click (or Control-click) Mycel and choose *Open*, then *Open* again.
-2. On recent macOS, if there is no *Open* button, try once, then go to
-   *System Settings > Privacy & Security* and choose *Open Anyway*.
-3. If macOS says the app "is damaged", that is the quarantine flag on a
-   downloaded unsigned app. Remove it:
-
-   ```sh
-   xattr -dr com.apple.quarantine /Applications/Mycel.app
-   ```
+Open the disk image, drag Mycel to Applications and open it there.
+Some older releases were unsigned. If macOS blocks the app or says the
+download is damaged, keep Gatekeeper enabled. Download a fresh copy from
+the official site and [report the problem](#report-a-problem) if it persists.
 
 macOS then asks for the following. The settings named here are all in
 *System Settings*.
@@ -95,8 +74,7 @@ macOS then asks for the following. The settings named here are all in
 - "Do you want the application Mycel to accept incoming network
   connections?" This appears only with the macOS firewall on. Choose
   *Allow*. If you missed it, open *Network > Firewall > Options…* and set
-  Mycel to *Allow incoming connections*. Because the app is unsigned, macOS
-  may ask again after you replace it with a new build.
+  Mycel to *Allow incoming connections*.
 - "Mycel would like to use Bluetooth". Choose *Allow*. The setting is in
   *Privacy & Security > Bluetooth*.
 - The microphone and the camera, on your first call. The settings are in
@@ -106,8 +84,8 @@ macOS then asks for the following. The settings named here are all in
 
 ### Windows
 
-Run the installer. It is unsigned, so SmartScreen warns: choose
-*More info > Run anyway*.
+Check the release checksums and any available provenance before installing.
+If SmartScreen blocks it, [report the warning](#report-a-problem).
 
 Windows Firewall asks the first time Mycel listens for connections. Allow
 private networks, which discovery on the local network needs. Video calls
@@ -116,12 +94,9 @@ need the camera allowed for desktop apps, in
 
 ### Linux
 
-Install the `.deb` or `.rpm`, or make the AppImage executable and run it.
-
-Sending video in a call needs one of GStreamer's H.264 encoders, x264 or
-openh264. The `.deb` recommends `gstreamer1.0-plugins-bad` and
-`gstreamer1.0-plugins-ugly`, and the `.rpm` recommends
-`gstreamer1-plugin-openh264`.
+Install the downloaded `.deb` with your package manager. The native GTK
+client uses GStreamer for media and zbar for QR codes. Earlier Tauri
+releases also offered RPM and AppImage packages.
 
 Bluetooth and Wi-Fi Direct need some set-up first: see
 [Bluetooth and Wi-Fi Direct on Linux](#bluetooth-and-wi-fi-direct-on-linux).
@@ -132,70 +107,55 @@ Copy the APK to the phone and open it. Android asks you to allow "Install
 unknown apps" for the app you open it from. With a computer attached,
 `adb install -r <apk>` does the same.
 
-Android asks to allow notifications (Android 13 and later), and for the
-microphone and the camera on your first call. Mycel keeps running in the
-background, with a quiet "Mycel is connected" notification.
+Grant permissions for features you use, such as notifications, the
+microphone for voice messages and the camera for scanning codes. Supported
+builds also use Nearby devices permission for Bluetooth. Android may pause
+the app in the background.
 
 ### iPhone and iPad
 
-Building needs a Mac with Xcode signed in to an Apple developer account:
-
-```sh
-scripts/package-ios.sh --install
-```
-
-[PLATFORMS.md](PLATFORMS.md) has the details. Before the first launch, open
-*Settings > General > VPN & Device Management* on the device and trust the
-developer.
-
-iOS asks for Local Network access (without it, only internet paths work),
-for Bluetooth, and on first use for the microphone, the camera and photos.
-It asks to allow notifications while the app is open.
+There is no public iPhone, iPad or Watch install link yet. The signed
+0.1.1 package is for private release checks. Developers building the native
+app from source can follow the [Apple instructions](../apps/README.md).
 
 ### Notifications
 
-Mycel notifies you of new messages, message requests and calls when you are
-not looking at it. A notification says only what happened ("New message",
-"Incoming call"), never a name or any text.
-
-The *Notifications* card in the *Profile* panel shows whether notifications
-are allowed, with an *Enable notifications* button when Mycel has not asked
-yet.
+Enable notifications in system settings if you want alerts. Check your
+device's lock-screen preview settings. You may need to open Mycel to
+receive a message or call.
 
 ## Name your device
 
-A new profile is named after the device: the computer's name, or the
-phone's. Pick a name the other side will recognise:
+Choose a nickname. You can change it in Settings. The **0.1.0 beta** can
+share your name automatically with people nearby, even before you add them.
 
-1. Open *Profile*, the button showing your avatar.
-2. Choose *Change name*, type the new name and choose *Save*.
-
-On a computer the window title shows the name too.
+In **0.1.1**, nearby name sharing starts off. Sharing an invitation or
+starting a chat can still reveal your name. When creating a profile, choose
+**Local only** for local connections or **Any network** to allow internet
+discovery and relays too. Change the choice in Settings and restart Mycel
+when prompted.
 
 ## Add a contact
 
-There are two ways to add someone: find their device nearby, or use their
-contact code. Adding on one side is enough for that side to start a
-conversation. The other side then receives it as a
-[message request](#answer-a-message-request), unless it has added you too.
-
-To remove a contact, open *Contacts* and choose *Remove* beside the name.
+On one device, open **Your code**. On the other, choose **New chat →
+Add someone by code**. Scan the QR code or paste the invitation. If an
+invitation opens in your browser, copy the code from that page. Confirm
+who you are adding and compare safety codes in person or over another
+channel you trust. A first message may appear as a [request](#answer-a-message-request).
 
 ### Add someone nearby
 
-Open *Nearby*, the radar button. Within a few seconds, devices running Mycel
-on the same network, or within peer-to-peer Wi-Fi or Bluetooth range, appear
-by name. Choose *Add* beside one.
-
-People who are nearby but not yet contacts are also listed in the *New
-conversation* dialog, under *Nearby, not in contacts*. Picking one there adds
-them to your contacts.
+Nearby discovery depends on the network, available radios and permissions.
+A device may appear without a name. If you are unsure which device belongs
+to your contact, exchange a code instead.
 
 ### Add someone with a contact code
 
-A **contact code** is a line of text starting with `mycel:` that names a
-device. Yours is in *Profile*, under *Your contact code*. It comes in two
-forms.
+The native app can save a compact code while offline. It needs to connect
+once to fetch and verify the contact's encryption key. Keep invitations
+private. They can contain a name, public keys and connection addresses.
+
+The original Tauri client's *Profile* panel offers two forms of `mycel:` code.
 
 | | Short code and QR code | Full code |
 |---|---|---|
@@ -204,9 +164,8 @@ forms.
 | What it holds | the device's key and its signed name | the same, plus the device's encryption key |
 | Needed before a conversation can start | the two devices must connect once | nothing |
 
-To add someone, get their code, open *Contacts*, paste it under *Add by
-contact code* and choose *Add*. Mycel has no QR scanner of its own: scan the
-QR code with a camera or any QR reader, and paste the text it gives.
+In the original client, open *Contacts*, paste the code under *Add by
+contact code* and choose *Add*.
 
 The short code leaves out the device's encryption key, which is too long to
 scan. Your device fetches that key from theirs the first time the two
@@ -224,39 +183,57 @@ new network, a new DHCP lease), discovery or a fresh code fixes it.
 
 ### Answer a message request
 
-A conversation started by someone who is not your contact arrives as a
-request, listed under *Requests*. Until you accept it, nothing is sent back:
-no profile, no read receipts and no replies. No files are stored, and
-attachments and links in the request stay closed.
+Review the sender before you allow replies. Decline an unwanted request
+or block the sender. Check the sender's identity independently before
+opening any attachment or link.
 
-You have three choices:
+## Link devices or move a profile
 
-- *Accept* adds the sender to your contacts and lets you reply.
-- *Decline* leaves the conversation quietly. The sender is not told whether
-  you read anything.
-- *Block* declines, and also refuses that sender's future invitations at the
-  network layer.
+**To keep using both devices**, leave both profiles intact. In **Settings →
+Linked devices**, start a link and choose any groups you manage that you
+want to share. Accept the code on your second device. Enter the response on
+the first device, check the details and approve. Enter the final code on
+the second device. If the Mac beta hides a code field, keep your data in
+place and see [linking help](https://mycel-chat.com/support/#link-devices).
+
+The selected groups can share their available history. Both devices keep
+their own identities, contacts, earlier private chats and personal notes.
+For future one-to-one messages, choose **Share with my other devices** in
+chat details. Both people must approve a new shared chat.
+
+**To replace a device**, open **Settings → Backup and recovery** and save
+an encrypted backup. Store its recovery key separately. Restore with both
+on the replacement device. Check your identity, conversations and included
+files before retiring the original. If an update unexpectedly asks you to
+start over, stop and preserve the existing installation.
 
 ## Send messages
 
-1. In *Messages*, choose *New conversation*.
-2. Tick one person and choose *Start chat*. Ticking several people creates a
-   group, which you can give a *Group name*.
-3. Type a message and press Enter, or tap the send button on a phone.
-   Shift+Enter starts a new line.
+Open a chat or choose **New chat**, select a contact and send a message.
+On Mac, Return sends and Shift-Return inserts a new line.
 
-Each of your messages carries a delivery mark:
+In **0.1.1**, choose **New chat → Message yourself** to save notes and
+files in this profile. Linking profiles does not copy them. An encrypted
+backup can include them, and a paired Watch can show recent messages.
+
+To change how your messages look in **0.1.1**, open **Chat info → Chat color**.
+Try Petrol, Cranberry, Pine or Periwinkle. **Use default** follows the app
+color, currently Petrol. Only your outgoing messages in this chat on this
+device change. You can also set a color for **Message yourself**. The Watch
+companion uses the default.
+
+**Delivered** means the recipient's device confirmed receipt. A message
+may have arrived while confirmation is still on its way back. The original
+client uses these marks.
 
 | Mark | Label | Meaning |
 |---|---|---|
-| Clock | *Saved on this device* | No other device has the message yet. |
-| One tick | *Sent* | Another device, a member's or a keeper's, holds a copy. |
-| Two ticks | *Delivered to everyone* | Every other member has it. |
-| Two ticks, coloured | *Read by everyone* | Every other member has read as far as this message. |
+| Clock | *Saved on this device* | No eligible peer has confirmed a copy yet. |
+| One tick | *Sent* | A member or keeper has confirmed a copy. |
+| Two ticks | *Delivered to everyone* | All recipients have confirmed delivery. |
+| Two ticks, coloured | *Read by everyone* | All recipients have shared a read receipt at least this far. |
 
-Replies, reactions, edits, forwarding, typing indicators and group
-conversations all work the same way on every platform. How you reach them
-depends on the device:
+Message actions vary by platform. In the original client, try these shortcuts.
 
 - On a computer, hover over a message for its actions or right-click it.
   Pressing ↑ in an empty composer edits your last message.
@@ -276,6 +253,25 @@ Open the conversation's details with the people button in its header. An
 admin can rename the group, add people and remove them. Anyone can choose
 *Leave group*: the history stays on the device, and no new messages arrive.
 
+#### Invite people with a group code
+
+The admin and guest both need **0.1.1**. An existing 0.1.0 member can
+stay in the group. As admin, create an invitation in group details and
+show it to the people you want to add. The code includes the group title
+and your name. Keep Mycel running.
+
+1. The guest opens **New chat**, scans or pastes the group code and checks
+   the name, group and reference with the admin.
+2. The guest chooses to add the admin and shows the response only to the
+   admin. It contains their name, public keys and possibly a connection address.
+3. The admin scans or pastes the response, compares the new reference with
+   the guest and approves them. Approval includes the group's older messages.
+   Messages sync when a route is available.
+
+The invitation ends after ten minutes, twelve approvals, replacement,
+revocation or an admin app restart. Revocation stops further approvals.
+Remove an approved member separately to end their future access.
+
 ### Delete a message
 
 Open a message's actions and choose *Delete*:
@@ -288,12 +284,10 @@ Open a message's actions and choose *Delete*:
 
 ## Send files
 
-Attach a file with the paperclip button on a computer or the plus button on
-a phone, by dragging it onto the conversation, or by pasting it. A phone
-also has a camera button. Folders and macOS packages (`.pages`, `.app` and
-the like) are sent as a `.zip`.
-
-Files can be any size:
+Choose the attachment button, select a file and send. Attachments travel
+separately. A message may arrive before the file, which needs a reachable
+device holding a copy. The following transfer behaviour and controls
+describe the original client.
 
 - A file of up to 16 MiB is sent to every member who can be reached, as soon
   as you send the message.
@@ -361,8 +355,8 @@ While a call is on, the call bar shows its duration, the path in use, the
 voice bitrate, a level meter for each side, and buttons for the camera,
 *Mute* and *Hang up*.
 
-A call keeps going when its path changes, with a few seconds of silence if
-the old path stopped working.
+Mycel can switch paths during a call. A network change can interrupt or
+end the call if no usable path remains.
 
 ### Call quality on each path
 
@@ -410,13 +404,13 @@ could not start.
 
 A **path** is one way for two devices to exchange data: the network they
 share, a direct radio link, the internet, or other Mycel devices in between.
-Mycel uses every path it has, prefers the fastest, and moves to another when
-one stops working. You do not choose a path, but you can see which are in
-use.
+Mycel can switch paths as conditions change. If no live route exists,
+a message can [wait for a later encounter](#carried-messages). Calls need
+a live route.
 
 ### See which paths are in use
 
-Open *Network*. From top to bottom the panel shows:
+Open *Network* in the original client to inspect these details.
 
 - a map of the people you know, and counts of those *Connected* and
   *Nearby*;
@@ -484,11 +478,9 @@ between processes on one computer, not across real routers.
 
 ### Use Mycel without the internet
 
-None of the local paths needs the internet, so Mycel keeps working on a
-network whose uplink is down. To make sure it never contacts the internet,
-choose *Local only* under *Connections* in the Network panel, then restart
-Mycel. A computer offers *Restart now*; a phone asks you to close Mycel and
-open it again.
+Local routes work on a network whose uplink is down if devices can reach
+each other. Choose **Local only** in native Settings or under *Connections*
+in the original client's *Network* panel. Restart Mycel when prompted.
 
 To check that it works with no internet, keep the devices on one local
 network and cut the uplink. Unplug the router's internet cable, use a phone
@@ -498,9 +490,9 @@ should then fail to load on both devices.
 
 ### Connect with no shared network
 
-Two devices do not need to share a network. Macs, iPhones and iPads can link
-over peer-to-peer Wi-Fi and Bluetooth, and Linux computers over Bluetooth.
-Android and Windows have neither.
+Macs, iPhones and iPads support peer-to-peer Wi-Fi and Bluetooth. Linux
+and supported Android builds also have Bluetooth links. Availability
+depends on the hardware, permissions and whether the app can keep running.
 
 Bluetooth has run between a real iPhone and Macs, for far less time than on
 emulated links. **Peer-to-peer Wi-Fi, and Bluetooth and Wi-Fi Direct on
@@ -520,8 +512,8 @@ the radios:
 3. Turn Wi-Fi back on or rejoin the network. Mycel moves back to the faster
    path by itself.
 
-A transfer or call in progress moves to the next path when the current one
-stops working. Noticing that takes about 5 seconds.
+A transfer or call can move to another usable path. Switching may take
+several seconds.
 
 If a path does not come up, its row in the *Paths* list says why: for
 example "Bluetooth is off", or a permission to allow.
@@ -573,11 +565,10 @@ manage that interface.
 
 ## Reach people through other devices
 
-Every device running Mycel also passes traffic on for others. It cannot read
-what it passes on. How this works is described in
-[ARCHITECTURE.md](ARCHITECTURE.md) and [ROUTING.md](ROUTING.md), and what
-the devices in between learn in sections 8b and 8c of
-[TRUST.md](TRUST.md).
+Participating devices can forward encrypted traffic without reading your
+messages. They can see identifiers, approximate sizes and timing.
+[Routing](ROUTING.md) explains how devices choose routes. Sections 8b
+and 8c of [TRUST.md](TRUST.md) cover metadata exposure.
 
 ### The mesh
 
@@ -591,17 +582,29 @@ range of both, the Network panel on A shows C as "via Mesh (via B, 2 hops)".
 
 ### Gateways
 
-A device with the internet is a **gateway** for nearby devices without it.
-A device that has only Bluetooth, near a gateway, can be messaged and called
-from anywhere on the internet. Its Network panel says "internet via" and
-the gateway's short key.
+A nearby device that relays traffic over the internet can act as a
+**gateway**. A device with only a local link may reach a distant contact
+through that gateway while it remains connected.
 
 ### Carried messages
 
-When nobody can reach a member live, what that member lacks travels as a
-signed, recipient-sealed bundle padded to a fixed size bucket. It moves along
-whatever part of the way is up, toward devices with the internet, and waits at
-the member's gateway.
+**No live connection** means Mycel currently has no live route to that
+person. You can still send. Participating devices can carry an encrypted
+message across several hops, even if each hop becomes available at a
+different time. Delivery requires confirmation from the recipient's device.
+That confirmation may take a separate route back.
+
+In **0.1.0**, carrying messages is opt-in under **Settings → Delivery**.
+In **0.1.1**, **Help deliver messages for others** starts on when storage
+is available. Mycel respects saved choices. Switch it off to clear
+held messages. **Forward live traffic** and the cache for other people's
+encrypted files are separate. Set the cache limit to zero to clear it.
+These choices do not change nearby name sharing or delete your chats.
+
+On Android **0.1.1**, start a 15-minute nearby session while Mycel
+is open to keep Bluetooth available after leaving the app. Use **Stop** on
+the notification to end it early. This is optional and can use extra power.
+System restrictions, permissions and distance affect whether peers connect.
 
 A device that carries bundles holds at most 64 MiB for others and 4 MiB for
 any one sender, for up to 7 days. On current builds it learns who a bundle is
@@ -610,13 +613,11 @@ belongs to or what is in it.
 
 ## Deliver messages to someone who is offline
 
-A message waits on the sender's device until a recipient or a keeper has it.
-You can see this with two devices: quit Mycel on B and send from A, and the
-mark stays a clock. Reopen B, and within seconds of the two finding each
-other the messages arrive and A's mark changes to *Delivered to everyone*.
-
-So the sender has to be running when the recipient comes back, unless a
-keeper holds the conversation.
+With just two devices, a message waits on the sender until they can
+connect. A carrier can bridge separate encounters. A **keeper** can also
+store encrypted conversation data for members to retrieve while the
+sender is offline. Delivery depends on copies remaining available until
+the recipient can reach one.
 
 ### Run a keeper
 
@@ -640,19 +641,20 @@ The keeper prints its short contact code. To use it:
 2. Open the conversation's details and find *Keepers*.
 3. Choose *Add a keeper*, pick the keeper and choose *Add keeper*.
 
-Only an admin of the conversation can add a keeper. From then on A can send
-while B is offline and then quit: B gets the messages from the keeper later.
+Only an admin can add a keeper. Once the keeper has a copy, the recipient
+can fetch messages from it while the sender is offline.
 
 ### Phones in the background
 
-A suspended iPhone or iPad does not receive messages until Mycel is opened
-again, unless you self-host the wake service
-([`services/wake`](../services/wake/README.md)), which asks Apple to wake it.
-Calls continue in the background.
-
-Android keeps Mycel running in the background.
+Phone operating systems can suspend Mycel. Open the app on both devices
+to resume syncing. Some builds can use a configured [wake service](../services/wake/README.md)
+to request a background sync. The standard Android build omits Firebase.
+A wake request does not guarantee delivery.
 
 ## Where data and logs live
+
+Use **Backup and recovery** to move a native profile. These data paths and
+debug instructions refer to the original Tauri client.
 
 | Platform | Data folder |
 |---|---|
@@ -678,44 +680,26 @@ The folder holds:
 
 ### The identity key
 
-**`identity.key` is your account.** Anyone who has it can act as you, and
-there is no recovery if it is lost.
+The device key identifies this installation. Some desktop profiles keep
+it in `identity.key`. Native mobile apps use platform key storage. Anyone
+with the seed can act as that device. Keep your encrypted backup separate
+from its recovery key. Mycel cannot replace a lost key.
 
-On an iPhone or iPad the key is kept in the Keychain instead of the file. On
-iPhone, iPad and Android the data folder is kept out of backups. A new phone
-is therefore a new identity, and conversations come back from the other
-members once the new device has been added to them.
+See [Link devices or move a profile](#link-devices-or-move-a-profile) before
+changing phones or computers.
 
 ### Logs
 
-Started from Finder, the Start menu or a phone's home screen, Mycel writes
-its log to `mycel.log` in the data folder. The previous run's log is kept as
-`mycel.log.1`.
-
-Started from a terminal, Mycel logs to the terminal instead. On a Mac:
-
-```sh
-/Applications/Mycel.app/Contents/MacOS/mycel-host
-```
-
-Logs can hold device names, keys and network addresses. Look them over
-before you share them.
+The original client can write `mycel.log` and `mycel.log.1` in the data
+folder or log to the terminal. Logs can contain device names, keys and
+network addresses. Keep them private.
 
 ### Reset to a new profile
 
-Quit Mycel and delete the whole data folder. On macOS:
-
-```sh
-rm -rf ~/Library/Application\ Support/dev.mycel.host
-```
-
-On Windows and Linux, delete the folder in the table above. On a phone,
-delete the app and install it again.
-
-The next launch creates a new identity, and your contacts will see a new,
-different person. Delete the folder as a whole: if only `identity.key` is
-missing from an existing profile, Mycel refuses to start instead of creating
-a replacement.
+Starting a new profile creates a different identity. Deleting an app or
+data folder can destroy the only copy of your chats. Preserve a verified
+backup and its recovery key first. Never remove individual key files or
+reset a profile to fix an update or linking problem.
 
 ## Network settings
 
@@ -733,10 +717,11 @@ The phone apps have no way to set them.
 | `MYCEL_MESH_RELAY=0` | Use the mesh, but forward no live traffic for other devices. Messages waiting for someone who is offline are still carried. |
 | `MYCEL_FILE_CACHE_MB=<n>` | Disk space, in MiB, for holding other people's files. The default is 1024; `0` holds none. |
 
-To run with no server at all, only other devices and the DHT, on a Mac:
+To run the original desktop client without n0's relays or DNS, build
+`mycel-host` and start it from the repository root.
 
 ```sh
-MYCEL_RELAYS=none MYCEL_N0_DNS=0 /Applications/Mycel.app/Contents/MacOS/mycel-host
+MYCEL_RELAYS=none MYCEL_N0_DNS=0 ./target/debug/mycel-host
 ```
 
 Without a relay server, a device is reached directly if the internet can
@@ -750,26 +735,20 @@ through contact codes.
 
 ### A device does not appear in Nearby
 
-- Both devices must be on the same network and subnet: compare the first
-  three numbers of their IP addresses. A device on one router's Ethernet and
-  one on another router's Wi-Fi do not see each other.
+- For local Wi-Fi discovery, check that the devices are on the same
+  network and can communicate with each other.
 - Guest, hotel, office and campus networks often isolate devices from each
   other and block discovery. Use a home network, a phone hotspot or a direct
   cable.
 - Check the Local Network permission (macOS, iPhone, iPad) and the firewall
   (macOS, Windows, third-party firewalls). "Block all incoming connections"
-  must be off.
-- A VPN can hide the local network. Disconnect it for the test.
+  can interfere with discovery.
+- Check whether a VPN is restricting access to the local network.
 - Wait 10 to 20 seconds: announcements are periodic. Reopening Mycel on both
   sides sends fresh ones.
-- Check that both run the same build. Older builds cannot see an iPhone
-  running a newer one.
-
-If the device still does not appear, the network is probably blocking
-discovery (multicast on UDP port 5353). Exchange contact codes instead: they
-carry the addresses, so the devices connect without discovery. If that fails
-too, the network blocks traffic between its devices, and you need a
-different network.
+- Check the release notes for compatibility. Try exchanging contact
+  codes if discovery is blocked. A code can help find a device but cannot
+  bypass a network that prevents the devices from communicating.
 
 ### A contact stays on "Waiting to connect once"
 
@@ -777,21 +756,21 @@ The contact was added from a short code or QR code, and your device has not
 reached theirs yet to fetch its encryption key. Starting a conversation with
 them fails until it has.
 
-Mycel keeps trying, and it succeeds once the other device is online or
-nearby. If the two devices cannot be online together, ask for the full code
+Mycel retries when a route becomes available. If the two devices cannot be online together, ask for the full code
 (*Copy full code*) and add that.
 
 ### A contact code is not accepted
 
-"not a Mycel contact code (or one made by an older version of Mycel)" means
-the text is incomplete or was made by an earlier build. Copy the whole code
-again, from a device running the same build as yours.
+Copy the whole invitation again. Check that you used the right kind of
+code for adding a contact, joining a group or linking devices. Older
+versions may not recognise newer code formats.
 
 ### Messages stay on the clock or on one tick
 
-The other side is offline or cannot be reached. In the Network panel, the
-*Talking to* list should show a path for that person, not *Not reachable*.
-Messages are delivered automatically when the device comes back.
+Open Mycel on both devices. Check local network permissions and, if you
+are apart, whether either device is set to **Local only**. The message or
+its confirmation may still be travelling through another device. See
+[Carried messages](#carried-messages).
 
 ### Peer-to-peer Wi-Fi or Bluetooth does not connect
 
@@ -804,8 +783,9 @@ logs described under [Turn on link logs](#turn-on-link-logs) and
 
 ### macOS says Mycel is damaged and can't be opened
 
-That is Gatekeeper's quarantine on a downloaded unsigned app. The command
-that removes it is under [macOS](#macos).
+Discard the download and check the [macOS installation steps](#macos).
+If the warning returns, [report it](#report-a-problem) with the release
+version and the macOS version. Leave the quarantine protections in place.
 
 ### Mycel says another copy is using the data folder
 
@@ -815,12 +795,10 @@ To run two on purpose, see
 
 ### Report a problem
 
-Include the platform, how Mycel was installed, the steps, and `mycel.log`
-from each device involved. [Logs](#logs) says where the file is and what it
-can reveal.
-
-Security problems go through [SECURITY.md](../SECURITY.md), not public
-issues.
+Include the platform, version, installation method, steps and expected
+result. Leave out private chats, codes, keys, addresses and raw logs.
+Use [support](https://mycel-chat.com/support/) for help. Report security
+issues privately following [SECURITY.md](../SECURITY.md).
 
 ## For developers
 
@@ -829,13 +807,15 @@ This section is for people working on Mycel or testing it from a terminal.
 
 ### Run several copies on one computer
 
-Each copy needs its own data folder. A second copy started on a folder that
-is in use shows an error and quits.
+For the original Tauri host, build `mycel-host` from the repository root
+and give each copy its own empty data folder.
 
 ```sh
-APP=/Applications/Mycel.app/Contents/MacOS/mycel-host
-MYCEL_DATA_DIR=/tmp/mycel-a MYCEL_NAME="Laptop A" MYCEL_NET=lan "$APP" &
-MYCEL_DATA_DIR=/tmp/mycel-b MYCEL_NAME="Laptop B" MYCEL_NET=lan "$APP" &
+cargo build -p mycel-host
+APP=./target/debug/mycel-host
+DATA=$(mktemp -d) || exit 1
+MYCEL_DATA_DIR="$DATA/a" MYCEL_NAME="Laptop A" MYCEL_NET=lan "$APP" &
+MYCEL_DATA_DIR="$DATA/b" MYCEL_NAME="Laptop B" MYCEL_NET=lan "$APP" &
 ```
 
 `MYCEL_DATA_DIR` sets the data folder. `MYCEL_NAME` sets the display name,
@@ -850,12 +830,11 @@ state change. `MYCEL_AWDL_DEBUG=1` logs the peer-to-peer Wi-Fi link. On a
 Mac:
 
 ```sh
-MYCEL_AWDL_DEBUG=1 MYCEL_BLE_LOG=2 /Applications/Mycel.app/Contents/MacOS/mycel-host
+MYCEL_AWDL_DEBUG=1 MYCEL_BLE_LOG=2 ./target/debug/mycel-host
 ```
 
-A phone has no environment variables. There, a file named `link-diagnostics`
-in the data folder, holding `1` or `2`, turns on the Bluetooth log (iPhone
-and iPad only: Android has no Bluetooth link).
+On the original iPhone and iPad client, a `link-diagnostics` file containing
+`1` or `2` in the data folder enables the Bluetooth log.
 
 ### Run a device from the terminal
 
@@ -866,7 +845,7 @@ device without the app:
 ./target/debug/mycel serve --data ~/.mycel-cli --name "Terminal" --net lan
 ```
 
-Open <http://127.0.0.1:7777> for the same UI in a browser (build it first
-with `npm install && npm run build`), or script the device with
+Open <http://127.0.0.1:7777> for the original web interface (build it first
+with `npm ci && npm run build`), or script the device with
 `mycel call <command> '<json>'` ([RUNTIME_API.md](RUNTIME_API.md)).
 `mycel id` prints a device's short and full contact codes.

@@ -41,6 +41,8 @@ async fn device(name: &str, edges: &[&MemNet], mesh: MeshOptions) -> Node {
     let keys = Arc::new(DeviceKeys::generate());
     let mut opts = NodeOptions::new(NetMode::Local, name);
     opts.ip = false;
+    // (routes name the device they go through, from its advertisement)
+    opts.show_name_nearby = true;
     opts.links = edges.iter().map(|n| n.link(keys.sign_pk()) as Arc<dyn Link>).collect();
     opts.mesh = Some(mesh);
     let (tx, mut rx) = mpsc::unbounded_channel::<Connection>();

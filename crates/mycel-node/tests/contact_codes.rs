@@ -181,6 +181,10 @@ async fn removing_an_awaited_contact_forgets_it() {
     alice.shutdown().await.unwrap();
 }
 
+/// The compact code holds only the device key: its card is fetched from the
+/// device. Bob hides his name nearby (the default) and doesn't know Alice,
+/// so the card he serves her has an empty name; names are revealed once
+/// they talk: Alice's comes with her first message, Bob's when he accepts.
 #[tokio::test(flavor = "multi_thread")]
 async fn compact_invites_fetch_the_pinned_card_before_messaging() {
     let alice = open(&tmp("compact-a"), "Alice").await;
@@ -188,13 +192,25 @@ async fn compact_invites_fetch_the_pinned_card_before_messaging() {
     let id = bob.profile().id;
     let contact = alice.add_contact(bob.profile().compact_code).unwrap();
     assert_eq!(contact.id, id);
-    eventually("matched signed identity", || {
-        alice.contacts().iter().any(|c| c.id == id && c.name == "Bob" && !c.awaiting_keys)
-    })
-    .await;
-    let chat = alice.create_conversation(None, vec![id]).unwrap();
+    eventually("matched signed identity", || alice.contacts().iter().any(|c| c.id == id && !c.awaiting_keys)).await;
+    let card = alice.node().fetch_card(bob.node().id()).await.unwrap();
+    assert_eq!(card.name, "", "a stranger's card doesn't name him");
+    assert_ne!(alice.contacts()[0].name, "Bob");
+    let chat = alice.create_conversation(None, vec![id.clone()]).unwrap();
     alice.send_message(chat.id.clone(), "hello from a QR".into(), None, vec![]).await.unwrap();
     eventually("compact invitation delivers a chat", || bob.conversations().iter().any(|c| c.id == chat.id)).await;
+    let alice_id = alice.profile().id;
+    let member_name = |rt: &Runtime, of: &str| {
+        rt.conversation(chat.id.clone()).ok().and_then(|c| c.members.into_iter().find(|m| m.id == of)).map(|m| m.name)
+    };
+    eventually("bob sees alice's name", || member_name(&bob, &alice_id).as_deref() == Some("Alice")).await;
+    assert_ne!(member_name(&alice, &id).as_deref(), Some("Bob"), "not before he accepts");
+    bob.accept_request(chat.id.clone()).unwrap();
+    eventually("alice's contact gets his name", || alice.contacts().iter().any(|c| c.id == id && c.name == "Bob"))
+        .await;
+    assert_eq!(member_name(&alice, &id).as_deref(), Some("Bob"));
+    // Accepting made her his contact: his card names him to her now.
+    assert_eq!(alice.node().fetch_card(bob.node().id()).await.unwrap().name, "Bob");
     assert!(alice.add_contact(alice.profile().compact_code).is_err());
     alice.shutdown().await.unwrap();
     bob.shutdown().await.unwrap();

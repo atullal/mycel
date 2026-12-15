@@ -120,6 +120,9 @@ and `call` a call id, unless a type is given.
 |---|---|---|---|
 | `get_profile` | none | `Profile` | This device's id, name and contact codes. |
 | `set_name` | `name: string` | `Profile` | Sets the display name and announces it in every conversation. |
+| `set_photo` | `path: string` or `null` | `Profile` | Sets the profile photo, a JPEG, and announces it in every conversation; `null` removes it. |
+| `show_name_nearby` | none | `{showNameNearby: boolean}` | Whether everyone nearby, not only contacts, sees this device's name. |
+| `set_show_name_nearby` | `showNameNearby: boolean` | `{showNameNearby: boolean}` | Saves that choice. Off by default. |
 | `add_contact` | `code: string` | `Contact` | Adds a contact from a [contact code](#contact-codes). |
 | `add_nearby_contact` | `id: PeerId` | `Contact` | Fetches a nearby device's signed card and adds it as a contact. |
 | `remove_contact` | `id: PeerId` | `null` | Removes a contact. |
@@ -127,12 +130,39 @@ and `call` a call id, unless a type is given.
 | `list_nearby` | none | `NearbyPeer[]` | Devices discovered nearby, contacts or not, sorted by name. |
 
 `set_name` trims the name, keeps its first 64 characters and refuses an empty
-one.
+one. A new profile has no name (`""`) until one is set: Mycel never uses the
+computer's or the device's name.
+
+`set_photo` takes a JPEG of at most 256 KB and refuses anything else; `path`
+must be given, as `null` to remove the photo. The apps crop the photo to
+512 × 512 and strip its metadata before they call it. The photo travels like
+the name: end-to-end encrypted to every conversation this device can write
+in, except message requests not yet accepted, and with the name in the first
+entries of every new conversation. It is never in the contact code or in the
+nearby advertisements. `Profile.photo`, `Contact.photo` and `Member.photo`
+are [`Attachment`](#attachment)s: open one with `fetch_attachment(blob)`
+while its `localPath` is `null`.
+
+With `showNameNearby` off, the default, this device's nearby advertisements
+(LAN, peer-to-peer Wi-Fi, Bluetooth and other interfaces) carry only its key,
+and other devices list it with an empty `NearbyPeer.name`: the apps show
+"Someone nearby". A device that hides its name, or renames itself, is shown
+with the new name (or none) at once, not the old one. The contact card it
+serves over the network, which `add_nearby_contact` and the compact code
+fetch, has an empty name too (signed as such), except for its contacts and
+for devices whose code it added. Names are revealed once codes are
+exchanged: the codes it shows (`contactCode`, `contactCodeFull`) always
+carry the name, and a contact added without one learns it from the
+`Profile` entry of their first conversation, when the other side writes or
+accepts the request. Until then that contact's `name` is the start of its
+id, as for any contact without a name.
 
 ### Network and notices
 
 | Command | Arguments | Result | Description |
 |---|---|---|---|
+| `resource_settings` | none | `ResourceSettings` | Live forwarding and encrypted file-cache usage. |
+| `set_resource_settings` | `relay?: boolean`, `cacheMiB?: number` | `ResourceSettings` | Change live forwarding, the file-cache budget (0 to 1024 MiB), or both. |
 | `network_status` | none | `NetworkStatus` | The network mode, reachable peers, links and relaying. |
 | `set_network_mode` | `mode: NetworkMode` | `NetworkStatus` | Saves the mode for the next start. |
 | `list_notices` | none | `Notice[]` | Problems the user should know about. See [Notices](#notices). |
@@ -141,14 +171,27 @@ one.
 `set_network_mode` accepts `lan` and `internet`. The mode is fixed while the
 runtime runs, so the result's `nextMode` changes and its `mode` does not.
 
+`ResourceSettings` returns `{relay, relayAvailable, cacheMiB, usedBytes,
+cacheAvailable}`. Use the availability fields to hide unavailable controls.
+Supply at least one setting. Omitted settings retain their values. A zero
+budget stops holding encrypted file pieces for others. The reported budget
+can be smaller than requested if the operator has configured a lower limit.
+Delayed message carrying is controlled separately by `set_carrier`.
+
 ### Conversations
 
 | Command | Arguments | Result | Description |
 |---|---|---|---|
 | `list_conversations` | none | `ConversationSummary[]` | The conversations, newest activity first. |
 | `get_conversation` | `id` | `ConversationSummary` | One conversation. |
+| `self_chat` | none | `ConversationSummary` | Open or create the current profile’s private notes. |
 | `create_conversation` | `title?: string`, `members: PeerId[]` | `ConversationSummary` | Starts a direct chat or a group. |
 | `rename_conversation` | `id`, `title: string` | `null` | Names a group. Admins only. |
+| `group_invite_create` | `id` | `GroupInviteCode` | Creates a signed invitation. Active group admins only. |
+| `group_invite_revoke` | `id` | `null` | Closes this device's current invitation for the group. |
+| `group_invite_preview` | `code` | `GroupInvitePreview` | Checks an invitation or response without saving a contact or admitting anyone. |
+| `group_invite_respond` | `code` | `GroupInviteCode` | Saves the admin as a contact and signs a response to their invitation. |
+| `group_invite_approve` | `code` | `{id: ConversationId}` | Grants group membership and saves the applicant as a contact. |
 | `add_members` | `id`, `members: PeerId[]` | `null` | Adds contacts to a group. Admins only. |
 | `remove_member` | `id`, `member: PeerId` | `null` | Removes a member (admins), or leaves when `member` is this device. |
 | `add_keeper` | `id`, `keeper: PeerId` | `null` | Adds a contact as a keeper. Admins only. |
@@ -304,6 +347,7 @@ Field names are as they appear in JSON. The Rust definitions are in
 | `name` | `string` | The display name. |
 | `contactCode` | `string` | The short [contact code](#contact-codes). |
 | `contactCodeFull` | `string` | The full contact code. The SDK's mock leaves it out. |
+| `photo` | `Attachment` or `null` | This device's profile photo; its `localPath` is set. |
 
 ### `Contact`
 
@@ -314,13 +358,14 @@ Field names are as they appear in JSON. The Rust definitions are in
 | `nearby` | `boolean` | Discovered on the local network or over a direct device link. |
 | `online` | `boolean` | There is an open or recent connection to them. |
 | `awaitingKeys` | `boolean` | Added from a short contact code whose keys have not been fetched yet. |
+| `photo` | `Attachment` or `null` | The profile photo they announced in a conversation shared with this device. |
 
 ### `NearbyPeer`
 
 | Field | Type | Meaning |
 |---|---|---|
 | `id` | `PeerId` | The device. |
-| `name` | `string` | The name it announces. |
+| `name` | `string` | The name it is known by here (a contact, or someone in a shared conversation), else the name it advertises; empty for a stranger that hides its name. |
 | `isContact` | `boolean` | It is already a contact. |
 
 ### `ConversationSummary`
@@ -348,6 +393,7 @@ Field names are as they appear in JSON. The Rust definitions are in
 | `name` | `string` | Their name. A keeper's ends in ` (keeper)`. |
 | `role` | `MemberRole` | `admin`, `member`, `readOnly` or `keeper`. |
 | `isMe` | `boolean` | This device. |
+| `photo` | `Attachment` or `null` | Their profile photo, as in `Contact`; keepers have none. |
 
 ### `MessageView`
 
@@ -547,6 +593,13 @@ Only original private chats merge. Requests, declined invitations and anything
 ever named, marked a group or joined by a third person stay apart. The rules
 are in `mycel_kit_chat::thread`.
 
+`self_chat` returns the same conversation across launches. Its summary has
+`selfChat: true` and `direct: true`, with only the current profile as a
+member. Other summaries may omit `selfChat` on older versions. This space
+cannot add peers or keepers, be shared through device linking, or host calls.
+A message saved here is delivered to its sole recipient locally. Clients
+hide peer delivery indicators. Private notes remain part of profile backups.
+
 `create_conversation` with one member and no title returns the existing direct
 chat with that person, if there is one this device can still write in. In
 every other case it creates a new conversation.
@@ -582,6 +635,42 @@ and its history stays readable on this device.
 A keeper is a member with the role `keeper`: it stores and relays the
 conversation's encrypted data and cannot read it.
 [ARCHITECTURE.md](ARCHITECTURE.md) describes keepers.
+
+### Group invitations
+
+Show an invitation action only when `ConversationSummary.canInviteByCode`
+is true. Older runtimes can omit this field. Personal notes, direct chats
+and private conversations shared across devices are excluded.
+
+1. The admin creates an invitation. Share the resulting `MG1-` code as text
+   or a QR. Anyone with the code can see the admin's signed nickname and
+   device ID, group ID and title. Unnamed groups use “Group chat” to avoid
+   disclosing member names.
+2. The applicant previews it, compares the reference with the admin and
+   confirms before calling `group_invite_respond`. Only share the resulting
+   `MR1-` response with the admin. It includes the applicant's nickname,
+   public device keys and up to one network address hint.
+3. The issuing device previews the response. Compare the second reference
+   with the applicant and ask for explicit approval. Approval grants a
+   writer access to **all group history**, including earlier messages. The
+   devices can exchange codes offline. The chat arrives when they sync.
+
+`GroupInviteCode` contains `{code, title, expiresAt, reference}`.
+`GroupInvitePreview` contains `{step, id, name, groupId, title, expiresAt,
+reference}`. The `step` is `respond` or `approve`. The `id` and `name`
+describe the other device. Preserve the case of codes, use Unix
+milliseconds for `expiresAt` and compare the six-character `reference`
+for each scan. A signature establishes who signed the code. It cannot
+establish the person's real-world identity.
+
+The issuing runtime keeps one open invitation per group and up to 16
+concurrently. An invitation closes after ten minutes, twelve approvals,
+replacement, revocation or a restart of the issuing runtime. The same
+device can be approved only once per invitation, even after removal.
+An offline applicant can still preview an unexpired revoked invitation.
+The issuing device always checks its current invitation and authority
+before granting membership. Revocation leaves existing members in place.
+Use `remove_member` to remove an admitted device.
 
 ### How message requests work
 
@@ -1014,15 +1103,17 @@ server refuses anything but a loopback address.
 | `GET /api/file?path=<path>` | Serves an attachment file. |
 
 `/api/cmd` runs every command in [Commands](#commands) except the
-[host-only](#host-only-commands) ones. Over HTTP, `send_message` accepts only
-paths under the data directory's `uploads/` folder, where `/api/upload` puts
-files, so an attachment cannot be forwarded by its `localPath`.
+[host-only](#host-only-commands) ones. Send a JSON object with named arguments.
+An empty body or `null` means no arguments. The command body limit is 256 KiB.
+Upload file contents separately. For `send_message` attachments and `set_photo`,
+use the exact paths returned by `/api/upload`. Pass a null path to clear a photo.
+A downloaded attachment's `localPath` cannot be used as an upload.
 
 `/api/upload` streams the body to disk with no size limit. It answers `507`
 when the announced `Content-Length` would leave too little free disk.
 
-`/api/file` serves files under the data directory's `files/` and `uploads/`
-folders only. Responses are streamed, support `Range`, and carry
+`/api/file` accepts exact paths to completed attachments and uploads in the
+device's `files/` and `uploads/` folders. It rejects links and partial downloads. Responses are streamed, support `Range`, and carry
 `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`.
 
 ### Access control
@@ -1059,6 +1150,8 @@ except `sync_now`. Each method returns a promise.
 | `contacts.addNearby(id)` | `add_nearby_contact` |
 | `contacts.remove(id)` | `remove_contact` |
 | `nearby.list()` | `list_nearby` |
+| `network.resources()` | `resource_settings` |
+| `network.setResources({relay, cacheMiB})` | `set_resource_settings` |
 | `network.status()` | `network_status` |
 | `network.setMode(mode)` | `set_network_mode` |
 | `network.restart()` | `restart_app` (Tauri host only) |
@@ -1066,8 +1159,14 @@ except `sync_now`. Each method returns a promise.
 | `notices.dismiss(notice)` | `dismiss_notice` |
 | `chat.list()` | `list_conversations` |
 | `chat.get(id)` | `get_conversation` |
+| `chat.self()` | `self_chat` |
 | `chat.create(title, members)` | `create_conversation` |
 | `chat.rename(id, title)` | `rename_conversation` |
+| `chat.createGroupInvite(id)` | `group_invite_create` |
+| `chat.revokeGroupInvite(id)` | `group_invite_revoke` |
+| `chat.previewGroupInvite(code)` | `group_invite_preview` |
+| `chat.respondGroupInvite(code)` | `group_invite_respond` |
+| `chat.approveGroupInvite(code)` | `group_invite_approve` |
 | `chat.addMembers(id, members)` | `add_members` |
 | `chat.removeMember(id, member)` | `remove_member` |
 | `chat.addKeeper(id, keeper)` | `add_keeper` |
@@ -1134,6 +1233,9 @@ impl Runtime {
     // profile and contacts
     pub fn profile(&self) -> Profile;
     pub fn set_name(&self, name: String) -> Result<Profile>;
+    pub async fn set_photo(&self, path: Option<String>) -> Result<Profile>;
+    pub fn show_name_nearby(&self) -> NearbyNamePreference;
+    pub fn set_show_name_nearby(&self, show: bool) -> Result<NearbyNamePreference>;
     pub fn add_contact(&self, code: String) -> Result<Contact>;
     pub async fn add_nearby_contact(&self, id: PeerId) -> Result<Contact>;
     pub fn remove_contact(&self, id: PeerId) -> Result<()>;
@@ -1152,6 +1254,7 @@ impl Runtime {
     // conversations
     pub fn conversations(&self) -> Vec<ConversationSummary>;
     pub fn conversation(&self, id: ConversationId) -> Result<ConversationSummary>;
+    pub fn self_chat(&self) -> Result<ConversationSummary>;
     pub fn create_conversation(&self, title: Option<String>, members: Vec<PeerId>) -> Result<ConversationSummary>;
     pub fn rename_conversation(&self, id: ConversationId, title: String) -> Result<()>;
     pub fn add_members(&self, id: ConversationId, members: Vec<PeerId>) -> Result<()>;
@@ -1205,6 +1308,7 @@ Where a command and its method differ:
 |---|---|
 | `get_profile` | `profile` |
 | `list_contacts`, `list_nearby`, `list_notices` | `contacts`, `nearby`, `notices` |
+| `self_chat` | `self_chat` |
 | `list_conversations`, `get_conversation` | `conversations`, `conversation` |
 | `list_messages` | `messages` |
 | `send_message` | `send_message_with` |
@@ -1270,7 +1374,7 @@ A native shell does four things with them:
 
 Profile commands are local to the native application. Restoration and import select a separately verified profile for next launch and retain the previous profile. Identity, contact data, conversation history and locally available attachments travel together. A legacy identity held in the iOS Keychain requires access to the original item. Native backup keys are generated per export. A newly created backup cannot be recovered from its file alone.
 
-Carriage starts disabled on a personal device. Enabling it allows incoming transit bundles up to 64 MiB total, 4 MiB per original sender and seven days per bundle. Turning it off clears transit custody. The sender’s own encrypted message stays in its conversation history and can retry. A route expiring is insufficient evidence to label that message expired. The status counters for eviction and expiry start over with the process. An unavailable custody store prevents accepting custody and the app can still send and receive personal messages.
+Carriage starts enabled on personal devices with mesh storage, including upgrades with no saved choice. Explicit choices persist across restarts. An unreadable or invalid preference disables carriage. The standalone keeper service retains its previous default. The limits are 64 MiB total, 4 MiB per original sender and seven days per bundle. Turning it off clears transit custody. The sender’s own encrypted message stays in its conversation history and can retry. A route expiring is insufficient evidence to label that message expired. The status counters for eviction and expiry start over with the process. An unavailable custody store prevents accepting custody and the app can still send and receive personal messages.
 
 A default keeper requires its full signed contact card. Once selected, this device invites it into chats it administers. Disabling or replacing a keeper revokes only grants made by this preference and leaves manually managed memberships in place. If the device has lost admin rights, `pendingRemovals` counts grants awaiting cleanup. The service can accept a durable inventory and help a sender reach Sent. Delivered requires evidence from the original readers. [Private keeper setup](../services/keeper/README.md)
 

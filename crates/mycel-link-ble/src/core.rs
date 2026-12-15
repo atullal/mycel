@@ -609,6 +609,15 @@ impl Core {
 
     fn on_hello(&mut self, chan: ChanId, key: SignPk, name: String, now: Instant, out: &mut Vec<Cmd>) {
         let Some(c) = self.chans.get_mut(&chan) else { return };
+        // Another hello from the same node on its channel: its name changed
+        // (or it hid it). Report it if this is the channel in use.
+        if c.hello && c.key == Some(key) && key != self.me {
+            if self.active.get(&key) == Some(&chan) {
+                info(format_args!("channel {chan}: {} is now \"{name}\"", short(&key)));
+                out.push(Cmd::Found { key, name });
+            }
+            return;
+        }
         if c.hello || key == self.me || c.key.is_some_and(|k| k != key) {
             self.close(chan, "unexpected hello", now, out);
             return;
@@ -824,6 +833,31 @@ mod tests {
 
     fn has(out: &[Cmd], f: impl Fn(&Cmd) -> bool) -> bool {
         out.iter().any(f)
+    }
+
+    /// A second hello on a linked channel is a new name (an empty one: the
+    /// node hid it), not a protocol error; on a spare channel it says nothing.
+    #[test]
+    fn a_repeated_hello_updates_the_name() {
+        let t0 = Instant::now();
+        let mut c = core(1, t0);
+        c.handle(t0, Input::Discovered("p".into()));
+        c.handle(t0, Input::Connected("p".into()));
+        c.handle(t0, Input::Info("p".into(), info(2)));
+        c.handle(t0, Input::ChannelOpened { chan: 7, pid: Some("p".into()) });
+        c.handle(t0, Input::Hello { chan: 7, key: key(2), name: "bob".into() });
+        assert_eq!(
+            c.handle(t0, Input::Hello { chan: 7, key: key(2), name: "".into() }),
+            vec![Cmd::Found { key: key(2), name: "".into() }]
+        );
+        assert_eq!(
+            c.handle(t0, Input::Hello { chan: 7, key: key(2), name: "Robert".into() }),
+            vec![Cmd::Found { key: key(2), name: "Robert".into() }]
+        );
+        assert_eq!(c.peers(), 1, "the channel stays up");
+        // Another key on the same channel is still refused.
+        let out = c.handle(t0, Input::Hello { chan: 7, key: key(3), name: "eve".into() });
+        assert!(has(&out, |c| matches!(c, Cmd::CloseChannel(7))), "{out:?}");
     }
 
     #[test]

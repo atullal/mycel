@@ -8,7 +8,7 @@ struct Inbox: View {
     @EnvironmentObject private var model: ChatsModel
     @EnvironmentObject private var shell: ShellState
     #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.chatSidebar) private var sidebar
     #endif
     @ObservedObject private var presence = PresenceStore.shared
     #if DEBUG
@@ -37,6 +37,19 @@ struct Inbox: View {
             } else {
                 SearchResults(query: trimmedQuery, clear: { query = "" })
             }
+            #if os(macOS)
+            Hairline()
+            HStack(spacing: Theme.Space.s) {
+                YouButton()
+                Text(model.profile?.name ?? "").mycelType(Theme.Typo.name)
+                    .foregroundStyle(Theme.ink).lineLimit(1)
+                Spacer()
+                SettingsLink { Label("Settings", systemImage: "gearshape") }
+                    .buttonStyle(QuietIconButtonStyle())
+                    .help("Settings")
+            }
+            .padding(.horizontal, Theme.Space.m).padding(.vertical, Theme.Space.s)
+            #endif
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.surface)
@@ -77,11 +90,7 @@ struct Inbox: View {
     }
 
     private func isSelected(_ chat: Chat) -> Bool {
-        #if os(macOS)
-        shell.folder == nil && chat.matches(model.selection)
-        #else
-        false
-        #endif
+        splitShowsEmptyState && shell.folder == nil && chat.matches(model.selection)
     }
 
     private func row(_ chat: Chat, hairline: Bool) -> some View {
@@ -101,7 +110,7 @@ struct Inbox: View {
         #if os(macOS)
         true
         #else
-        sizeClass == .regular
+        sidebar != nil
         #endif
     }
 
@@ -128,96 +137,129 @@ struct Inbox: View {
 
 // MARK: - Header (DESIGN.md §7.7, §7.8)
 
-/// Phone: the large title "Chats" 16 from the edge in a 44 row, ring buttons for new
-/// chat and you on the right, the search field 12 below. Desktop (the sidebar): the
-/// lockup at 24 beside the traffic lights, the same ring buttons, then the title and
-/// the search field.
+/// On Mac the system toolbar carries the actions. Only search sits above the list.
 private struct ChatsHeader: View {
+    #if os(iOS)
+    @Environment(\.chatSidebar) private var sidebar
+    #endif
     @Binding var query: String
     @EnvironmentObject private var model: ChatsModel
     @EnvironmentObject private var shell: ShellState
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            #if os(macOS)
-            HStack(spacing: Theme.Space.s) {
-                MycelLockup(height: 24).padding(.leading, 78)
-                Spacer(minLength: Theme.Space.s)
-                buttons
+            #if os(iOS)
+            if sidebar != nil {
+                HStack(spacing: Theme.Space.s) {
+                    ChatSidebarButton().disabled(model.selection == nil)
+                    Spacer(minLength: Theme.Space.s)
+                    buttons
+                }
+                .frame(minHeight: 48)
+                .padding(.horizontal, Theme.Space.l)
+                title.padding(.horizontal, 20).padding(.top, 4)
+            } else {
+                HStack(spacing: Theme.Space.s) {
+                    title
+                    Spacer(minLength: Theme.Space.s)
+                    buttons
+                }
+                .frame(minHeight: 44)
+                .padding(.leading, Theme.Space.l).padding(.trailing, Theme.Space.m)
+                .padding(.top, Theme.Space.s)
             }
-            .frame(height: Theme.Size.chatHeader)
-            .padding(.trailing, Theme.Space.m)
-            .background(WindowDragArea())
-            Text("Chats").mycelType(Theme.Typo.display).foregroundStyle(Theme.ink)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.horizontal, Theme.Space.l).padding(.bottom, Theme.Space.s)
-            #else
-            HStack(spacing: Theme.Space.s) {
-                Text("Chats").mycelType(Theme.Typo.display).foregroundStyle(Theme.ink)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: Theme.Space.s)
-                buttons
-            }
-            .frame(minHeight: 44)
-            .padding(.leading, Theme.Space.l).padding(.trailing, Theme.Space.m)
-            .padding(.top, Theme.Space.s)
             #endif
             SearchField(text: $query, prompt: "Search")
                 .accessibilityIdentifier("chatSearch")
                 .padding(.horizontal, pd(Theme.Space.l, Theme.Space.m))
-                .padding(.top, pd(Theme.Space.m, 0)).padding(.bottom, Theme.Space.m)
+                .padding(.top, pd(Theme.Space.m, 4)).padding(.bottom, pd(Theme.Space.m, 8))
                 .disabled(model.profile == nil)
         }
+    }
+
+    #if os(iOS)
+    private var title: some View {
+        Text("Chats").mycelType(Theme.Typo.display).foregroundStyle(Theme.ink)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private var buttons: some View {
         HStack(spacing: pd(Theme.Space.s, Theme.Space.xs)) {
             Button { shell.compose(model: model) } label: { Label("New chat", systemImage: "square.and.pencil") }
-                .buttonStyle(RingButtonStyle())
+                .buttonStyle(RingButtonStyle(size: sidebar == nil ? Theme.Size.ringButton : 44))
                 .help("New chat")
                 .accessibilityIdentifier("newConversation")
                 .disabled(model.profile == nil)
             YouButton()
         }
     }
+    #endif
 }
 
-/// The search field (DESIGN.md §7.8): height 40 (desktop 32), radius full, surface-3,
-/// padding 0 × 14, glyph 18 ink-3, gap 8. Focused: raised with a 2 accent 45 % ring
-/// outside, glyph ink-2, and a clear button.
+/// The one search field (DESIGN.md §7.8, a11y M7): height 40 (desktop 32) at the least,
+/// radius full, surface-3, padding 0 × 14, glyph ink-3, gap 8, the prompt in ink-2.
+/// Focused: raised with the 2 focus ring outside, glyph ink-2, and a clear button. Its
+/// name for VoiceOver and Voice Control is the visible prompt.
 struct SearchField: View {
     @Binding var text: String
-    var prompt = "Search"
+    var prompt: LocalizedStringKey = "Search"
+    /// Takes focus when it appears (in-chat search).
+    var focusOnAppear = false
+    var onSubmit: () -> Void = {}
+    /// Escape or Cancel: the caller closes the search.
+    var onCancel: (() -> Void)? = nil
     @FocusState private var focused: Bool
+    @ScaledMetric(relativeTo: .body) private var glyph: CGFloat = pd(16, 13)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    #if os(macOS)
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 10, style: .continuous) }
+    #else
+    private var shape: Capsule { Capsule() }
+    #endif
 
     var body: some View {
-        HStack(spacing: Theme.Space.s) {
-            Image(systemName: "magnifyingglass").font(.system(size: pd(16, 13), weight: .medium))
+        HStack(spacing: pd(Theme.Space.s, 6)) {
+            Image(systemName: "magnifyingglass").font(.system(size: glyph, weight: .medium))
                 .foregroundStyle(focused ? Theme.ink2 : Theme.ink3)
                 .accessibilityHidden(true)
-            TextField(prompt, text: $text).textFieldStyle(.plain)
-                .font(Theme.body).foregroundStyle(Theme.ink)
-                .focused($focused)
-                .accessibilityLabel("Search chats")
+            TextField(text: $text, prompt: Text(prompt).foregroundStyle(Theme.ink2)) { Text(prompt) }
+                .textFieldStyle(.plain)
                 #if os(macOS)
-                .onExitCommand { text = ""; focused = false }
+                .mycelType(Theme.Typo.preview)
+                #else
+                .mycelType(Theme.Typo.body)
+                #endif
+                .foregroundStyle(Theme.ink)
+                .focused($focused)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .onSubmit(onSubmit)
+                #if os(macOS)
+                .onExitCommand {
+                    if let onCancel { onCancel() } else { text = "" }
+                    focused = false
+                }
                 #endif
             if !text.isEmpty {
-                Button { text = "" } label: {
-                    Image(systemName: "xmark.circle.fill").font(.system(size: pd(17, 14)))
-                        .foregroundStyle(Theme.ink3).frame(width: 28, height: 28).contentShape(Rectangle())
+                Button { text = ""; focused = true } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: glyph + 1))
+                        .foregroundStyle(Theme.ink3)
+                        .frame(minWidth: Theme.Size.hitTarget, minHeight: Theme.Size.hitTarget)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")
             }
         }
-        .padding(.leading, 14).padding(.trailing, text.isEmpty ? 14 : 6)
-        .frame(height: Theme.Size.searchField)
-        .background(focused ? Theme.raised : Theme.surface3, in: Capsule())
-        .overlay(Capsule().strokeBorder(Theme.focusRing, lineWidth: 2).padding(-2).opacity(focused ? 1 : 0))
-        .contentShape(Capsule())
+        .padding(.leading, pd(14, 10)).padding(.trailing, text.isEmpty ? pd(14, 10) : 0)
+        .frame(minHeight: Theme.Size.searchField)
+        .background(focused ? Theme.raised : Theme.surface3, in: shape)
+        .overlay(shape.strokeBorder(Theme.focusRing, lineWidth: 2).padding(-2).opacity(focused ? 1 : 0))
+        .contentShape(shape)
         .onTapGesture { focused = true }
-        .animation(.timingCurve(0.2, 0, 0, 1, duration: 0.2), value: focused)
+        .animation(reduceMotion ? nil : .timingCurve(0.2, 0, 0, 1, duration: 0.2), value: focused)
+        .onAppear { if focusOnAppear { focused = true } }
     }
 }
 
@@ -266,7 +308,7 @@ private struct YouButton: View {
         }
         #endif
         #if os(macOS)
-        .popover(isPresented: $open, arrowEdge: .bottom) {
+        .popover(isPresented: $open, arrowEdge: .top) {
             YouMenu { open = false }.frame(width: 300)
         }
         #else
@@ -474,9 +516,17 @@ struct ChatRowButtonStyle: ButtonStyle {
         let selected: Bool
         let hairline: Bool
         @State private var hovering = false
+        #if os(iOS)
+        @Environment(\.chatSidebar) private var sidebar
+        private var inset: CGFloat { sidebar == nil ? 0 : Theme.Space.s }
+        private var radius: CGFloat { sidebar == nil ? 0 : 12 }
+        #else
+        private let inset = Theme.Space.s
+        private let radius = Theme.Radius.row
+        #endif
         var body: some View {
             configuration.label
-                .background(fill, in: RoundedRectangle(cornerRadius: pd(0, Theme.Radius.row), style: .continuous))
+                .background(fill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
                 .overlay(alignment: .bottom) {
                     if hairline {
                         Rectangle().fill(Theme.lineSoft).frame(height: 1)
@@ -484,7 +534,7 @@ struct ChatRowButtonStyle: ButtonStyle {
                             .padding(.trailing, pd(0, -Theme.Space.s))
                     }
                 }
-                .padding(.horizontal, pd(0, Theme.Space.s))
+                .padding(.horizontal, inset)
                 .contentShape(Rectangle())
                 .onHover { hovering = $0 }
         }
@@ -713,8 +763,8 @@ struct ChatRow: View {
                 + Text(line).font(style.font).foregroundColor(Theme.ink2))
         } else if let message = chat.lastMessage, chat.active {
             HStack(spacing: 4) {
-                if message.isMine && !message.deleted && !message.isSharingCode {
-                    DeliveryTick(delivery: message.delivery, tint: quiet, size: 16)
+                if !chat.isSelfChat && message.isMine && !message.deleted && !message.isSharingCode {
+                    DeliveryTick(delivery: message.delivery, tint: quiet, onMine: false, size: 16)
                 }
                 previewText(message, loud: loud)
             }
@@ -739,7 +789,7 @@ struct ChatRow: View {
     static func timestamp(_ date: Date) -> String {
         let calendar = Calendar.current
         if calendar.isDateInToday(date) { return date.formatted(date: .omitted, time: .shortened) }
-        if calendar.isDateInYesterday(date) { return "Yesterday" }
+        if calendar.isDateInYesterday(date) { return String(localized: "Yesterday") }
         if let days = calendar.dateComponents([.day], from: date, to: .now).day, days < 7 {
             return date.formatted(.dateTime.weekday(.abbreviated))
         }
@@ -787,8 +837,10 @@ struct ChatPreferenceActions: View {
         Button { model.update(chat) { $0.pinned.toggle() } } label: {
             Label(prefs.pinned ? "Unpin" : "Pin", systemImage: prefs.pinned ? "pin.slash" : "pin")
         }
-        Button { model.update(chat) { $0.muted.toggle() } } label: {
-            Label(prefs.muted ? "Unmute" : "Mute", systemImage: prefs.muted ? "bell" : "bell.slash")
+        if !chat.isSelfChat {
+            Button { model.update(chat) { $0.muted.toggle() } } label: {
+                Label(prefs.muted ? "Unmute" : "Mute", systemImage: prefs.muted ? "bell" : "bell.slash")
+            }
         }
         Button { model.update(chat) { $0.archived.toggle() } } label: {
             Label(prefs.archived ? "Move back to Chats" : "Archive", systemImage: prefs.archived ? "tray.and.arrow.up" : "archivebox")

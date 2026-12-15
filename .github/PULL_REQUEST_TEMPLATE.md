@@ -8,9 +8,11 @@
 
 <!-- Tests added or changed, and anything you checked by hand (which platforms, how many devices). -->
 
+<!-- For UI changes, follow docs/store/screenshots.md#visual-review. Include the tested revision, build, platforms, text scales, before and after captures and anything you could not verify. Use synthetic data only. -->
+
 ## Wire format and stored data
 
-<!-- "Unchanged", or what changed and what an older build would see. Every device has to run the same build. -->
+<!-- If unchanged, say so. Otherwise describe what older peers see, how existing profiles upgrade, mixed-version test results and how to roll back safely. -->
 
 ## Checklist
 

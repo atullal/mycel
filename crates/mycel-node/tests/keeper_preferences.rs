@@ -87,3 +87,40 @@ async fn automatic_keeper_only_revokes_its_own_grants_and_survives_restart() {
         rt.shutdown().await.unwrap();
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn personal_chat_is_private_persistent_and_independent_of_named_groups() {
+    use mycel_node::api::Delivery;
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("profile");
+    let app = open(&path, "Robin", false).await;
+    let peer = open(&root.path().join("peer"), "Casey", false).await;
+    let card = peer.profile().contact_code_full;
+    let contact = app.add_contact(card.clone()).unwrap();
+    let group = app.create_conversation(Some("Message yourself".into()), vec![contact.id.clone()]).unwrap();
+    assert!(!group.self_chat);
+    let chat = app.self_chat().unwrap();
+    assert!(chat.self_chat && chat.direct && chat.active);
+    assert_ne!(chat.id, group.id);
+    assert_eq!(app.self_chat().unwrap().id, chat.id);
+    assert!(app.add_members(chat.id.clone(), vec![contact.id.clone()]).is_err());
+    assert!(app.rename_conversation(chat.id.clone(), "Group".into()).is_err());
+    assert!(app.add_keeper(chat.id.clone(), contact.id).is_err());
+    app.set_default_keeper(true, Some(card)).unwrap();
+    assert_eq!(app.self_chat().unwrap().members.len(), 1);
+    assert!(app.device_link_command("link_offer", serde_json::json!({"groups":[chat.id]})).is_err());
+    let saved = app.send_message(chat.id.clone(), "Packing list".into(), None, vec![]).await.unwrap();
+    assert_eq!(saved.delivery, Delivery::Delivered);
+    app.shutdown().await.unwrap();
+    drop(app);
+    let reopened = open(&path, "Robin", false).await;
+    let notes = reopened.self_chat().unwrap();
+    assert_eq!(notes.id, chat.id);
+    assert_eq!(notes.members.len(), 1);
+    assert_eq!(notes.unread, 0);
+    assert_eq!(notes.last_message.unwrap().id, saved.id);
+    assert_eq!(reopened.search_messages(notes.id, "packing".into(), None).unwrap().len(), 1);
+    assert_eq!(reopened.conversations().iter().filter(|c| c.self_chat).count(), 1);
+    reopened.shutdown().await.unwrap();
+    peer.shutdown().await.unwrap();
+}

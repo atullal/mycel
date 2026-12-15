@@ -21,8 +21,8 @@ struct LocalDiagnostics: View {
             HStack(spacing: Theme.Space.m) {
                 MycelMark(size: 40)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Mycel").font(Theme.display(22)).foregroundStyle(Theme.ink)
-                    Text("Version " + version("CFBundleShortVersionString") + " (" + version("CFBundleVersion") + ")")
+                    Text("Mycel").mycelType(Theme.Typo.emptyTitle).foregroundStyle(Theme.ink)
+                    Text("Version \(version("CFBundleShortVersionString")) (\(version("CFBundleVersion")))")
                         .font(Theme.meta).foregroundStyle(Theme.ink2)
                 }
             }
@@ -32,7 +32,7 @@ struct LocalDiagnostics: View {
                 }
                 ForEach(Array(summary.enumerated()), id: \.offset) { index, row in
                     CardRow(icon: row.0 == "System" ? "desktopcomputer" : row.0 == "Network" ? "globe" : "info.circle",
-                            title: row.0, showsDivider: index < summary.count - 1) {
+                            verbatim: row.0, showsDivider: index < summary.count - 1) {
                         Text(row.1).font(Theme.body).foregroundStyle(Theme.ink2)
                     }
                 }

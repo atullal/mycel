@@ -15,7 +15,7 @@ public final class MycelTokens {
         public final float lineSp;
         public final int weight;
         public final float tracking;
-        /** Typeface family name for Typeface.create. */
+        /** Bundled family: "inter" (res/font/inter.xml) or "inter_display". */
         public final String family;
 
         TypeStyle(float sizeSp, float lineSp, int weight, float tracking, String family) {
@@ -45,35 +45,41 @@ public final class MycelTokens {
         }
     }
 
-    // Type: phone sizes. Roboto has no 600, so semibold is drawn as Medium (500).
+    // Type: phone sizes, Inter at the specified weight. Sizes in sp, so they follow the system font scale.
     /** Chats large title, screen titles */
-    public static final TypeStyle TYPE_DISPLAY = new TypeStyle(32f, 38f, 500, -0.02f, "sans-serif-medium");
+    public static final TypeStyle TYPE_DISPLAY = new TypeStyle(32f, 38f, 600, -0.02f, "inter_display");
     /** empty-state title */
-    public static final TypeStyle TYPE_EMPTY_TITLE = new TypeStyle(20f, 26f, 500, -0.01f, "sans-serif-medium");
+    public static final TypeStyle TYPE_EMPTY_TITLE = new TypeStyle(20f, 26f, 600, -0.01f, "inter");
     /** caller name on black */
-    public static final TypeStyle TYPE_CALL_NAME = new TypeStyle(28f, 34f, 500, -0.01f, "sans-serif-medium");
+    public static final TypeStyle TYPE_CALL_NAME = new TypeStyle(28f, 34f, 600, -0.01f, "inter_display");
     /** chat header name, sheet title, collapsed title */
-    public static final TypeStyle TYPE_TITLE = new TypeStyle(17f, 22f, 500, 0f, "sans-serif-medium");
+    public static final TypeStyle TYPE_TITLE = new TypeStyle(17f, 22f, 600, 0f, "inter");
     /** names in rows, request banner title (was bodyStrong) */
-    public static final TypeStyle TYPE_NAME = new TypeStyle(16f, 22f, 500, 0f, "sans-serif-medium");
+    public static final TypeStyle TYPE_NAME = new TypeStyle(16f, 22f, 600, 0f, "inter");
     /** message text, composer, list row labels */
-    public static final TypeStyle TYPE_BODY = new TypeStyle(16f, 22f, 400, 0f, "sans-serif");
+    public static final TypeStyle TYPE_BODY = new TypeStyle(16f, 22f, 400, 0f, "inter");
     /** row previews, list values, empty-state body */
-    public static final TypeStyle TYPE_PREVIEW = new TypeStyle(15f, 20f, 400, 0f, "sans-serif");
+    public static final TypeStyle TYPE_PREVIEW = new TypeStyle(15f, 20f, 400, 0f, "inter");
+    /** reply quote text in bubbles and the composer */
+    public static final TypeStyle TYPE_QUOTE = new TypeStyle(14f, 18f, 400, 0f, "inter");
+    /** toast message */
+    public static final TypeStyle TYPE_TOAST = new TypeStyle(15f, 20f, 500, 0f, "inter");
+    /** recording timer, call duration, voice-note duration */
+    public static final TypeStyle TYPE_TIMER = new TypeStyle(15f, 20f, 400, 0f, "inter");
     /** times, statuses, footnotes; quote names at 600 */
-    public static final TypeStyle TYPE_META = new TypeStyle(13f, 16f, 400, 0f, "sans-serif");
+    public static final TypeStyle TYPE_META = new TypeStyle(13f, 16f, 400, 0f, "inter");
+    /** waiting notice, request banner footnote, settings footnotes */
+    public static final TypeStyle TYPE_FOOTNOTE = new TypeStyle(13f, 18f, 400, 0f, "inter");
     /** time inside bubbles; day separator at 600 */
-    public static final TypeStyle TYPE_BUBBLE_META = new TypeStyle(12f, 16f, 400, 0f, "sans-serif");
+    public static final TypeStyle TYPE_BUBBLE_META = new TypeStyle(12f, 16f, 400, 0f, "inter");
     /** counts, pills, reaction counts */
-    public static final TypeStyle TYPE_BADGE = new TypeStyle(12f, 16f, 500, 0f, "sans-serif-medium");
+    public static final TypeStyle TYPE_BADGE = new TypeStyle(12f, 16f, 600, 0f, "inter");
     /** list section labels, sentence case */
-    public static final TypeStyle TYPE_SECTION_LABEL = new TypeStyle(13f, 16f, 500, 0f, "sans-serif-medium");
+    public static final TypeStyle TYPE_SECTION_LABEL = new TypeStyle(13f, 16f, 600, 0f, "inter");
     /** button labels (DESIGN.md 7.9) */
-    public static final TypeStyle TYPE_BUTTON = new TypeStyle(16f, 20f, 500, 0f, "sans-serif-medium");
+    public static final TypeStyle TYPE_BUTTON = new TypeStyle(16f, 20f, 600, 0f, "inter");
     /** pairing codes, safety numbers */
-    public static final TypeStyle TYPE_CODE = new TypeStyle(15f, 20f, 500, 0f, "monospace");
-    /** legacy; not in the DESIGN.md scale */
-    public static final TypeStyle TYPE_CAPTION = new TypeStyle(11f, 14f, 500, 0f, "sans-serif-medium");
+    public static final TypeStyle TYPE_CODE = new TypeStyle(15f, 20f, 500, 0f, "inter");
 
     // Ratios: multipliers of a size.
     public static final float MARK_SCALE = 0.8f;
@@ -98,14 +104,30 @@ public final class MycelTokens {
     public static final ShadowLayer[] SHADOW_SEGMENT_LIGHT = {new ShadowLayer(0f, 1f, 2f, 0f, 0x1F191C2B)};
     public static final ShadowLayer[] SHADOW_SEGMENT_DARK = {new ShadowLayer(0f, 1f, 2f, 0f, 0x1F000000)};
 
+    /** Increased-contrast overrides: {colour resource id, light ARGB, dark ARGB}. Apply when UiModeManager.getContrast() is high. */
+    public static final int[][] INCREASED_CONTRAST = {
+        {R.color.mycel_ink_3, 0xFF515465, 0xFFAAADBB},
+        {R.color.mycel_line_soft, 0xFFD2D5E1, 0xFF2E2F3B},
+        {R.color.mycel_line, 0xFF8E91A0, 0xFF5A5C6B},
+        {R.color.mycel_theirs, 0xFFD9DCE8, 0xFF262733},
+        {R.color.mycel_surface_3, 0xFFD9DCE8, 0xFF2A2B37},
+        {R.color.mycel_mine_meta, 0xFFFFFFFF, 0xFFFFFFFF},
+        {R.color.mycel_mine_delivered, 0xFFF3F6FB, 0xFFF3F6FB},
+        {R.color.mycel_toggle_off_ring, 0xFF646774, 0xFF858897},
+        {R.color.mycel_nearby, 0xFF8E6210, 0xFFDCB05A},
+        {R.color.mycel_waveform_rest, 0x80191C2B, 0x80E6E7EF},
+        {R.color.mycel_mine_wave_rest, 0xA6FFFFFF, 0xA6FFFFFF},
+        {R.color.mycel_avatar_edge, 0x33191C2B, 0x33E6E7EF},
+    };
+
     /** Tone names in order. */
-    public static final String[] TONE_NAMES = {"mint", "slate", "ochre", "plum", "clay", "tide"};
+    public static final String[] TONE_NAMES = {"mint", "slate", "olive", "plum", "clay", "tide"};
 
     /** Tone colour resource ids, in the same order as TONE_NAMES. */
     public static final int[] TONE_COLORS = {
         R.color.mycel_tone_mint,
         R.color.mycel_tone_slate,
-        R.color.mycel_tone_ochre,
+        R.color.mycel_tone_olive,
         R.color.mycel_tone_plum,
         R.color.mycel_tone_clay,
         R.color.mycel_tone_tide,
@@ -115,7 +137,7 @@ public final class MycelTokens {
     public static final int[] TINT_COLORS = {
         R.color.mycel_tint_mint,
         R.color.mycel_tint_slate,
-        R.color.mycel_tint_ochre,
+        R.color.mycel_tint_olive,
         R.color.mycel_tint_plum,
         R.color.mycel_tint_clay,
         R.color.mycel_tint_tide,

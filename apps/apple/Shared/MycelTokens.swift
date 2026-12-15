@@ -9,6 +9,16 @@ public enum MycelTokens {
     public struct Pair {
         public let light: UInt32
         public let dark: UInt32
+        /// Used when the system asks for more contrast (Increase Contrast).
+        public let lightHC: UInt32
+        public let darkHC: UInt32
+
+        public init(light: UInt32, dark: UInt32, lightHC: UInt32? = nil, darkHC: UInt32? = nil) {
+            self.light = light
+            self.dark = dark
+            self.lightHC = lightHC ?? light
+            self.darkHC = darkHC ?? dark
+        }
     }
 
     /// An existing token colour at an alpha, for light and dark appearance. Never a new hue.
@@ -17,6 +27,23 @@ public enum MycelTokens {
         public let lightAlpha: Double
         public let dark: UInt32
         public let darkAlpha: Double
+        /// Used when the system asks for more contrast (Increase Contrast).
+        public let lightHC: UInt32
+        public let lightAlphaHC: Double
+        public let darkHC: UInt32
+        public let darkAlphaHC: Double
+
+        public init(light: UInt32, lightAlpha: Double, dark: UInt32, darkAlpha: Double,
+                    lightHC: UInt32? = nil, lightAlphaHC: Double? = nil, darkHC: UInt32? = nil, darkAlphaHC: Double? = nil) {
+            self.light = light
+            self.lightAlpha = lightAlpha
+            self.dark = dark
+            self.darkAlpha = darkAlpha
+            self.lightHC = lightHC ?? light
+            self.lightAlphaHC = lightAlphaHC ?? lightAlpha
+            self.darkHC = darkHC ?? dark
+            self.darkAlphaHC = darkAlphaHC ?? darkAlpha
+        }
     }
 
     /// CSS-style cubic bezier control points (x1, y1, x2, y2).
@@ -42,10 +69,15 @@ public enum MycelTokens {
     }
 
     public enum Family {
-        /// The system UI font (SF Pro).
+        /// Inter, bundled (Inter-Regular, -Medium, -SemiBold, -Bold).
         case ui
-        /// The system monospaced font (SF Mono).
-        case mono
+        /// Inter Display, bundled (InterDisplay-SemiBold, -Bold), for the largest roles.
+        case display
+    }
+
+    /// The system text style a role scales with under Dynamic Type.
+    public enum TextStyle {
+        case largeTitle, title, title2, title3, headline, body, callout, subheadline, footnote, caption, caption2
     }
 
     /// One text style. size and line height in points, tracking in em (multiply by size for points).
@@ -55,6 +87,10 @@ public enum MycelTokens {
         public let weight: Weight
         public let tracking: CGFloat
         public let family: Family
+        /// Scales with this text style (Dynamic Type).
+        public let relativeTo: TextStyle
+        /// Tabular figures and a slashed zero (codes, times).
+        public let numeric: Bool
     }
 
     /// A text role at iPhone and Mac size. `current` picks by platform.
@@ -86,25 +122,29 @@ public enum MycelTokens {
     public static let bg = Pair(light: 0xFFFFFF, dark: 0x0B0C12)
     public static let surface = Pair(light: 0xFFFFFF, dark: 0x12131B)
     public static let surface2 = Pair(light: 0xEEF0F7, dark: 0x181A23)
-    public static let surface3 = Pair(light: 0xE4E7F1, dark: 0x22232E)
+    public static let surface3 = Pair(light: 0xE4E7F1, dark: 0x22232E, lightHC: 0xD9DCE8, darkHC: 0x2A2B37)
     public static let raised = Pair(light: 0xFFFFFF, dark: 0x1D1E28)
     public static let fill = Pair(light: 0xEEF0F7, dark: 0x1D1E28)
     public static let fillPressed = Pair(light: 0xE4E7F1, dark: 0x181A23)
     public static let ink = Pair(light: 0x191C2B, dark: 0xE6E7EF)
     public static let ink2 = Pair(light: 0x515465, dark: 0xAAADBB)
-    public static let ink3 = Pair(light: 0x646774, dark: 0x858897)
-    public static let line = Pair(light: 0xD2D5E1, dark: 0x2E2F3B)
-    public static let lineSoft = Pair(light: 0xDBDDE8, dark: 0x21222C)
-    public static let accent = Pair(light: 0x5558B9, dark: 0xA8B1F7)
-    public static let accentHover = Pair(light: 0x4546A6, dark: 0xBCC5FF)
-    public static let accentInk = Pair(light: 0xF9FAFF, dark: 0x0E0F23)
-    public static let accentSoft = Pair(light: 0xE2E6FF, dark: 0x282A4B)
-    public static let mine = Pair(light: 0xD4E3FF, dark: 0x273054)
-    public static let mineInk = Pair(light: 0x151A29, dark: 0xEBEEF7)
-    public static let mineMeta = Pair(light: 0x4F5D80, dark: 0xA8B3D5)
-    public static let theirs = Pair(light: 0xE4E7F1, dark: 0x1B1C25)
+    public static let ink3 = Pair(light: 0x646774, dark: 0x858897, lightHC: 0x515465, darkHC: 0xAAADBB)
+    public static let line = Pair(light: 0xD2D5E1, dark: 0x2E2F3B, lightHC: 0x8E91A0, darkHC: 0x5A5C6B)
+    public static let lineSoft = Pair(light: 0xDBDDE8, dark: 0x21222C, lightHC: 0xD2D5E1, darkHC: 0x2E2F3B)
+    public static let accent = Pair(light: 0x006674, dark: 0x6AD9DA)
+    public static let accentHover = Pair(light: 0x005260, dark: 0x9CEDF0)
+    public static let accentInk = Pair(light: 0xFFFFFF, dark: 0x061C24)
+    public static let accentSoft = Pair(light: 0xD5EFF1, dark: 0x133840)
+    public static let mine = Pair(light: 0x006071, dark: 0x006071)
+    public static let mineTop = Pair(light: 0x0A717C, dark: 0x0A717C)
+    public static let mineBottom = Pair(light: 0x074960, dark: 0x074960)
+    public static let mineInk = Pair(light: 0xFFFFFF, dark: 0xFFFFFF)
+    public static let mineMeta = Pair(light: 0xEBFBFB, dark: 0xEBFBFB, lightHC: 0xFFFFFF, darkHC: 0xFFFFFF)
+    public static let mineDelivered = Pair(light: 0xB8E4E9, dark: 0xB8E4E9, lightHC: 0xF3F6FB, darkHC: 0xF3F6FB)
+    public static let mineRead = Pair(light: 0xFFFFFF, dark: 0xFFFFFF)
+    public static let theirs = Pair(light: 0xE4E7F1, dark: 0x1B1C25, lightHC: 0xD9DCE8, darkHC: 0x262733)
     public static let theirsInk = Pair(light: 0x191C2B, dark: 0xE6E7EF)
-    public static let nearby = Pair(light: 0xB07D1C, dark: 0xDCB05A)
+    public static let nearby = Pair(light: 0xB07D1C, dark: 0xDCB05A, lightHC: 0x8E6210, darkHC: 0xDCB05A)
     public static let nearbySoft = Pair(light: 0xF3E6C9, dark: 0x3A3020)
     public static let online = Pair(light: 0x2F7F69, dark: 0x499780)
     public static let callAccept = Pair(light: 0x2F7F69, dark: 0x499780)
@@ -113,28 +153,43 @@ public enum MycelTokens {
     public static let read = Pair(light: 0x367687, dark: 0x4F8E9F)
     public static let toneMint = Pair(light: 0x2F7F69, dark: 0x499780)
     public static let toneSlate = Pair(light: 0x56708C, dark: 0x6B86A3)
-    public static let toneOchre = Pair(light: 0xA47A2A, dark: 0xB58C3D)
+    public static let toneOlive = Pair(light: 0x6D783C, dark: 0x818D51)
     public static let tonePlum = Pair(light: 0x81607D, dark: 0x977391)
     public static let toneClay = Pair(light: 0xA2634A, dark: 0xB67760)
     public static let toneTide = Pair(light: 0x367687, dark: 0x4F8E9F)
     public static let tintMint = Pair(light: 0xCDEFE3, dark: 0x28302D)
     public static let tintSlate = Pair(light: 0xDAE8F8, dark: 0x262F38)
-    public static let tintOchre = Pair(light: 0xF3E6C9, dark: 0x3A3020)
+    public static let tintOlive = Pair(light: 0xE3EBC9, dark: 0x2D2F23)
     public static let tintPlum = Pair(light: 0xF7DDF3, dark: 0x342A33)
     public static let tintClay = Pair(light: 0xFFDED2, dark: 0x372B26)
     public static let tintTide = Pair(light: 0xCAEDF8, dark: 0x233035)
+    public static let avatarInkMint = Pair(light: 0x20735E, dark: 0x57A58D)
+    public static let avatarInkSlate = Pair(light: 0x4F6884, dark: 0x7D99B7)
+    public static let avatarInkOlive = Pair(light: 0x616B2F, dark: 0x909C5F)
+    public static let avatarInkPlum = Pair(light: 0x7B5A77, dark: 0xAF8AA8)
+    public static let avatarInkClay = Pair(light: 0x93553D, dark: 0xC7876F)
+    public static let avatarInkTide = Pair(light: 0x2E6E7F, dark: 0x61A0B1)
+    public static let toggleOffRing = Pair(light: 0x838594, dark: 0x6E7080, lightHC: 0x646774, darkHC: 0x858897)
+    public static let onBlackDanger = Pair(light: 0xA23B2B, dark: 0xA23B2B)
+    public static let onBlackAccept = Pair(light: 0x2F7F69, dark: 0x2F7F69)
     public static let brandBlack = Pair(light: 0x000000, dark: 0x000000)
 
     // MARK: Derived colours (alpha of a token)
     public static let quoteFill = AlphaPair(light: 0x191C2B, lightAlpha: 0.06, dark: 0xE6E7EF, darkAlpha: 0.06)
     public static let ringTranslucent = AlphaPair(light: 0x191C2B, lightAlpha: 0.12, dark: 0xE6E7EF, darkAlpha: 0.12)
     public static let scrim = AlphaPair(light: 0x191C2B, lightAlpha: 0.3, dark: 0x000000, darkAlpha: 0.5)
-    public static let focusRing = AlphaPair(light: 0x5558B9, lightAlpha: 0.45, dark: 0xA8B1F7, darkAlpha: 0.45)
-    public static let photoMetaBg = AlphaPair(light: 0x000000, lightAlpha: 0.4, dark: 0x000000, darkAlpha: 0.4)
+    public static let focusRing = AlphaPair(light: 0x006674, lightAlpha: 1, dark: 0x6AD9DA, darkAlpha: 1)
+    public static let photoMetaBg = AlphaPair(light: 0x000000, lightAlpha: 0.55, dark: 0x000000, darkAlpha: 0.55)
     public static let onBlack2 = AlphaPair(light: 0xFFFFFF, lightAlpha: 0.6, dark: 0xFFFFFF, darkAlpha: 0.6)
     public static let onBlack3 = AlphaPair(light: 0xFFFFFF, lightAlpha: 0.7, dark: 0xFFFFFF, darkAlpha: 0.7)
     public static let onBlackFill = AlphaPair(light: 0xFFFFFF, lightAlpha: 0.12, dark: 0xFFFFFF, darkAlpha: 0.12)
-    public static let waveformRest = AlphaPair(light: 0x191C2B, lightAlpha: 0.18, dark: 0xE6E7EF, darkAlpha: 0.18)
+    public static let waveformRest = AlphaPair(light: 0x191C2B, lightAlpha: 0.3, dark: 0xE6E7EF, darkAlpha: 0.3, lightHC: 0x191C2B, lightAlphaHC: 0.5, darkHC: 0xE6E7EF, darkAlphaHC: 0.5)
+    public static let mineQuoteFill = AlphaPair(light: 0x000000, lightAlpha: 0.14, dark: 0x000000, darkAlpha: 0.14)
+    public static let mineWaveRest = AlphaPair(light: 0xFFFFFF, lightAlpha: 0.45, dark: 0xFFFFFF, darkAlpha: 0.45, lightHC: 0xFFFFFF, lightAlphaHC: 0.65, darkHC: 0xFFFFFF, darkAlphaHC: 0.65)
+    public static let avatarEdge = AlphaPair(light: 0x191C2B, lightAlpha: 0.1, dark: 0xE6E7EF, darkAlpha: 0.1, lightHC: 0x191C2B, lightAlphaHC: 0.2, darkHC: 0xE6E7EF, darkAlphaHC: 0.2)
+    public static let mineSelection = AlphaPair(light: 0xFFFFFF, lightAlpha: 0.35, dark: 0xFFFFFF, darkAlpha: 0.35)
+    public static let searchHit = AlphaPair(light: 0x006674, lightAlpha: 0.22, dark: 0x6AD9DA, darkAlpha: 0.22)
+    public static let mineSearchHit = AlphaPair(light: 0x000000, lightAlpha: 0.28, dark: 0x000000, darkAlpha: 0.28)
 
     // MARK: Shadows
     public static let shadowPop = ShadowPair(
@@ -187,60 +242,72 @@ public enum MycelTokens {
     public enum Typography {
         /// Chats large title, screen titles
         public static let display = TypeRole(
-            phone: TypeStyle(size: 32, line: 38, weight: .semibold, tracking: -0.02, family: .ui),
-            desktop: TypeStyle(size: 24, line: 30, weight: .semibold, tracking: -0.02, family: .ui))
+            phone: TypeStyle(size: 32, line: 38, weight: .semibold, tracking: -0.02, family: .display, relativeTo: .largeTitle, numeric: false),
+            desktop: TypeStyle(size: 24, line: 30, weight: .semibold, tracking: -0.02, family: .display, relativeTo: .largeTitle, numeric: false))
         /// empty-state title
         public static let emptyTitle = TypeRole(
-            phone: TypeStyle(size: 20, line: 26, weight: .semibold, tracking: -0.01, family: .ui),
-            desktop: TypeStyle(size: 17, line: 22, weight: .semibold, tracking: -0.01, family: .ui))
+            phone: TypeStyle(size: 20, line: 26, weight: .semibold, tracking: -0.01, family: .ui, relativeTo: .title3, numeric: false),
+            desktop: TypeStyle(size: 17, line: 22, weight: .semibold, tracking: -0.01, family: .ui, relativeTo: .title3, numeric: false))
         /// caller name on black
         public static let callName = TypeRole(
-            phone: TypeStyle(size: 28, line: 34, weight: .semibold, tracking: -0.01, family: .ui),
-            desktop: TypeStyle(size: 24, line: 30, weight: .semibold, tracking: -0.01, family: .ui))
+            phone: TypeStyle(size: 28, line: 34, weight: .semibold, tracking: -0.01, family: .display, relativeTo: .title, numeric: false),
+            desktop: TypeStyle(size: 24, line: 30, weight: .semibold, tracking: -0.01, family: .display, relativeTo: .title, numeric: false))
         /// chat header name, sheet title, collapsed title
         public static let title = TypeRole(
-            phone: TypeStyle(size: 17, line: 22, weight: .semibold, tracking: 0, family: .ui),
-            desktop: TypeStyle(size: 15, line: 20, weight: .semibold, tracking: 0, family: .ui))
+            phone: TypeStyle(size: 17, line: 22, weight: .semibold, tracking: 0, family: .ui, relativeTo: .headline, numeric: false),
+            desktop: TypeStyle(size: 15, line: 20, weight: .semibold, tracking: 0, family: .ui, relativeTo: .headline, numeric: false))
         /// names in rows, request banner title (was bodyStrong)
         public static let name = TypeRole(
-            phone: TypeStyle(size: 16, line: 22, weight: .semibold, tracking: 0, family: .ui),
-            desktop: TypeStyle(size: 14, line: 18, weight: .semibold, tracking: 0, family: .ui))
+            phone: TypeStyle(size: 16, line: 22, weight: .semibold, tracking: 0, family: .ui, relativeTo: .body, numeric: false),
+            desktop: TypeStyle(size: 14, line: 18, weight: .semibold, tracking: 0, family: .ui, relativeTo: .body, numeric: false))
         /// message text, composer, list row labels
         public static let body = TypeRole(
-            phone: TypeStyle(size: 16, line: 22, weight: .regular, tracking: 0, family: .ui),
-            desktop: TypeStyle(size: 14, line: 20, weight: .regular, tracking: 0, family: .ui))
+            phone: TypeStyle(size: 16, line: 22, weight: .regular, tracking: 0, family: .ui, relativeTo: .body, numeric: false),
+            desktop: TypeStyle(size: 14, line: 20, weight: .regular, tracking: 0, family: .ui, relativeTo: .body, numeric: false))
         /// row previews, list values, empty-state body
         public static let preview = TypeRole(
-            phone: TypeStyle(size: 15, line: 20, weight: .regular, tracking: 0, family: .ui),
-            desktop: TypeStyle(size: 13, line: 18, weight: .regular, tracking: 0, family: .ui))
+            phone: TypeStyle(size: 15, line: 20, weight: .regular, tracking: 0, family: .ui, relativeTo: .subheadline, numeric: false),
+            desktop: TypeStyle(size: 13, line: 18, weight: .regular, tracking: 0, family: .ui, relativeTo: .subheadline, numeric: false))
+        /// reply quote text in bubbles and the composer
+        public static let quote = TypeRole(
+            phone: TypeStyle(size: 14, line: 18, weight: .regular, tracking: 0, family: .ui, relativeTo: .subheadline, numeric: false),
+            desktop: TypeStyle(size: 12, line: 16, weight: .regular, tracking: 0, family: .ui, relativeTo: .subheadline, numeric: false))
+        /// toast message
+        public static let toast = TypeRole(
+            phone: TypeStyle(size: 15, line: 20, weight: .medium, tracking: 0, family: .ui, relativeTo: .subheadline, numeric: false),
+            desktop: TypeStyle(size: 13, line: 18, weight: .medium, tracking: 0, family: .ui, relativeTo: .subheadline, numeric: false))
+        /// recording timer, call duration, voice-note duration
+        public static let timer = TypeRole(
+            phone: TypeStyle(size: 15, line: 20, weight: .regular, tracking: 0, family: .ui, relativeTo: .subheadline, numeric: true),
+            desktop: TypeStyle(size: 13, line: 18, weight: .regular, tracking: 0, family: .ui, relativeTo: .subheadline, numeric: true))
         /// times, statuses, footnotes; quote names at 600
         public static let meta = TypeRole(
-            phone: TypeStyle(size: 13, line: 16, weight: .regular, tracking: 0, family: .ui),
-            desktop: TypeStyle(size: 12, line: 16, weight: .regular, tracking: 0, family: .ui))
+            phone: TypeStyle(size: 13, line: 16, weight: .regular, tracking: 0, family: .ui, relativeTo: .footnote, numeric: false),
+            desktop: TypeStyle(size: 12, line: 16, weight: .regular, tracking: 0, family: .ui, relativeTo: .footnote, numeric: false))
+        /// waiting notice, request banner footnote, settings footnotes
+        public static let footnote = TypeRole(
+            phone: TypeStyle(size: 13, line: 18, weight: .regular, tracking: 0, family: .ui, relativeTo: .footnote, numeric: false),
+            desktop: TypeStyle(size: 12, line: 16, weight: .regular, tracking: 0, family: .ui, relativeTo: .footnote, numeric: false))
         /// time inside bubbles; day separator at 600
         public static let bubbleMeta = TypeRole(
-            phone: TypeStyle(size: 12, line: 16, weight: .regular, tracking: 0, family: .ui),
-            desktop: TypeStyle(size: 11, line: 14, weight: .regular, tracking: 0, family: .ui))
+            phone: TypeStyle(size: 12, line: 16, weight: .regular, tracking: 0, family: .ui, relativeTo: .caption, numeric: false),
+            desktop: TypeStyle(size: 11, line: 14, weight: .regular, tracking: 0, family: .ui, relativeTo: .caption, numeric: false))
         /// counts, pills, reaction counts
         public static let badge = TypeRole(
-            phone: TypeStyle(size: 12, line: 16, weight: .semibold, tracking: 0, family: .ui),
-            desktop: TypeStyle(size: 11, line: 14, weight: .semibold, tracking: 0, family: .ui))
+            phone: TypeStyle(size: 12, line: 16, weight: .semibold, tracking: 0, family: .ui, relativeTo: .caption, numeric: false),
+            desktop: TypeStyle(size: 11, line: 14, weight: .semibold, tracking: 0, family: .ui, relativeTo: .caption, numeric: false))
         /// list section labels, sentence case
         public static let sectionLabel = TypeRole(
-            phone: TypeStyle(size: 13, line: 16, weight: .semibold, tracking: 0, family: .ui),
-            desktop: TypeStyle(size: 11, line: 14, weight: .semibold, tracking: 0, family: .ui))
+            phone: TypeStyle(size: 13, line: 16, weight: .semibold, tracking: 0, family: .ui, relativeTo: .footnote, numeric: false),
+            desktop: TypeStyle(size: 11, line: 14, weight: .semibold, tracking: 0, family: .ui, relativeTo: .footnote, numeric: false))
         /// button labels (DESIGN.md 7.9)
         public static let button = TypeRole(
-            phone: TypeStyle(size: 16, line: 20, weight: .semibold, tracking: 0, family: .ui),
-            desktop: TypeStyle(size: 13, line: 16, weight: .semibold, tracking: 0, family: .ui))
+            phone: TypeStyle(size: 16, line: 20, weight: .semibold, tracking: 0, family: .ui, relativeTo: .body, numeric: false),
+            desktop: TypeStyle(size: 13, line: 16, weight: .semibold, tracking: 0, family: .ui, relativeTo: .body, numeric: false))
         /// pairing codes, safety numbers
         public static let code = TypeRole(
-            phone: TypeStyle(size: 15, line: 20, weight: .medium, tracking: 0, family: .mono),
-            desktop: TypeStyle(size: 15, line: 20, weight: .medium, tracking: 0, family: .mono))
-        /// legacy; not in the DESIGN.md scale
-        public static let caption = TypeRole(
-            phone: TypeStyle(size: 11, line: 14, weight: .medium, tracking: 0, family: .ui),
-            desktop: TypeStyle(size: 11, line: 14, weight: .medium, tracking: 0, family: .ui))
+            phone: TypeStyle(size: 15, line: 20, weight: .medium, tracking: 0, family: .ui, relativeTo: .subheadline, numeric: true),
+            desktop: TypeStyle(size: 15, line: 20, weight: .medium, tracking: 0, family: .ui, relativeTo: .subheadline, numeric: true))
     }
 
     // Font sizes alone, Mac (desktop) values. Prefer Typography, which has the phone sizes too.
@@ -251,13 +318,16 @@ public enum MycelTokens {
     public static let typeName: CGFloat = 14
     public static let typeBody: CGFloat = 14
     public static let typePreview: CGFloat = 13
+    public static let typeQuote: CGFloat = 12
+    public static let typeToast: CGFloat = 13
+    public static let typeTimer: CGFloat = 13
     public static let typeMeta: CGFloat = 12
+    public static let typeFootnote: CGFloat = 12
     public static let typeBubbleMeta: CGFloat = 11
     public static let typeBadge: CGFloat = 11
     public static let typeSectionLabel: CGFloat = 11
     public static let typeButton: CGFloat = 13
     public static let typeCode: CGFloat = 15
-    public static let typeCaption: CGFloat = 11
 
     // MARK: Sizes
     public enum Sizes {
@@ -331,9 +401,9 @@ public enum MycelTokens {
 
     // MARK: Avatars
     /// Tone names in order. The tone colours are `toneMint` ... `toneTide`; the pale forms are `tintMint` ... `tintTide`.
-    public static let toneNames: [String] = ["mint", "slate", "ochre", "plum", "clay", "tide"]
-    public static let tones: [Pair] = [toneMint, toneSlate, toneOchre, tonePlum, toneClay, toneTide]
-    public static let tints: [Pair] = [tintMint, tintSlate, tintOchre, tintPlum, tintClay, tintTide]
+    public static let toneNames: [String] = ["mint", "slate", "olive", "plum", "clay", "tide"]
+    public static let tones: [Pair] = [toneMint, toneSlate, toneOlive, tonePlum, toneClay, toneTide]
+    public static let tints: [Pair] = [tintMint, tintSlate, tintOlive, tintPlum, tintClay, tintTide]
 
     /// Index into `tones` for an id. Same as the host's toneFor: h = h * 31 + UTF-16 unit, wrapping at 32 bits.
     public static func toneIndex(for id: String) -> Int {

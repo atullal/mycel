@@ -82,9 +82,9 @@ pub(crate) struct Chunks {
 impl Chunks {
     /// The chunk store under the blob directory (`<blobs>/.chunks`); `None`
     /// without blob storage, or if it can't be opened.
-    pub(crate) fn open(blob_dir: Option<&Path>) -> Option<Chunks> {
+    pub(crate) fn open(blob_dir: Option<&Path>, budget: u64) -> Option<Chunks> {
         let dir = blob_dir?.join(".chunks");
-        let store = match ChunkStore::open(&dir, DEFAULT_CACHE_BUDGET) {
+        let store = match ChunkStore::open(&dir, budget) {
             Ok(s) => s,
             Err(e) => {
                 eprintln!("[mycel] file store unavailable: {e:#}");

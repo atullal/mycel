@@ -164,4 +164,4 @@ The first public version. It contains:
 More in [ARCHITECTURE.md](docs/ARCHITECTURE.md) and in the
 [limitations](docs/TRUST.md#10-limitations) of TRUST.md.
 
-[Unreleased]: https://github.com/atullal/mycel/commits/main
+[Unreleased]: https://github.com/mycel-org/mycel/commits/main

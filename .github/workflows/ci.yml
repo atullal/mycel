@@ -28,36 +28,62 @@ defaults:
     shell: bash
 
 jobs:
-  # Which machine the macOS jobs run on. GitHub's macOS runners are sometimes
-  # not available at all ("the job was not acquired by Runner of type
-  # hosted"), so the project has a Mac of its own. It is used only when the
-  # repository variable MACOS_RUNNER is `self-hosted`, and only for code a
-  # maintainer pushed: a pull request from a fork or from Dependabot always
-  # gets a GitHub-hosted runner, so nothing an outsider wrote, and no
-  # dependency before it is reviewed, runs on that machine. Unset the variable
-  # and everything is back on GitHub's runners (docs/TESTING.md).
+  # Only a protected main push may use the project Mac. Even same-repository
+  # pull requests run on an isolated hosted runner before review.
   runners:
     name: Runners
     runs-on: ubuntu-latest
-    timeout-minutes: 2
-    permissions: {}
+    timeout-minutes: 5
+    permissions:
+      contents: read
     outputs:
+      native: ${{ steps.scope.outputs.native }}
       macos: ${{ steps.pick.outputs.macos }}
     steps:
+      # PR checkouts point to the test merge. Its first parent is the base.
+      # Inspect both sides of renames, including changes beyond GitHub's path limit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          native=true
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && -n "$BASE" ]]; then
+            git diff --name-only -z --no-renames "$BASE" HEAD > "$RUNNER_TEMP/changed"
+            native=false
+            while IFS= read -r -d '' file; do
+              case "$file" in
+                docs/*|site/*|*.md) continue ;;
+                *) native=true; break ;;
+              esac
+            done < "$RUNNER_TEMP/changed"
+          fi
+          echo "native=$native" >> "$GITHUB_OUTPUT"
       - id: pick
         env:
           OWN: >-
             ${{ vars.MACOS_RUNNER == 'self-hosted'
-            && github.actor != 'dependabot[bot]'
-            && (github.event_name != 'pull_request'
-              || (github.event.pull_request.head.repo.full_name == github.repository
-                && github.event.pull_request.user.login != 'dependabot[bot]')) }}
+            && github.event_name == 'push'
+            && github.ref == 'refs/heads/main'
+            && github.ref_protected }}
         run: |
           if [ "$OWN" = true ]; then
             echo 'macos=["self-hosted", "macOS", "ARM64"]' >> "$GITHUB_OUTPUT"
           else
             echo 'macos="macos-latest"' >> "$GITHUB_OUTPUT"
           fi
+
+  native:
+    needs: runners
+    if: needs.runners.outputs.native == 'true'
+    permissions:
+      contents: read
+    # Use the same-commit syntax supported by actionlint 1.7.12. This top-level
+    # workflow cannot be called by another repository.
+    uses: ./.github/workflows/native.yml # zizmor: ignore[self-repository]
 
   fmt:
     name: Rustfmt
@@ -93,9 +119,12 @@ jobs:
       - name: System libraries
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
+          # Avoid stalling on a single unavailable package mirror. Retry only
+          # package downloads, and let any unresolved installation error fail.
+          apt_options=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+          sudo apt-get "${apt_options[@]}" update
           # webview and tray (Tauri), D-Bus, ALSA (calls)
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+          sudo apt-get "${apt_options[@]}" install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
             librsvg2-dev libdbus-1-dev libasound2-dev libssl-dev pkg-config
       - run: rustup toolchain install --no-self-update
       # The project's own runner keeps its build between runs, outside the
@@ -104,10 +133,13 @@ jobs:
       - name: Build directory (own runner)
         if: runner.environment == 'self-hosted'
         run: echo "CARGO_TARGET_DIR=$RUNNER_WORKSPACE/target-$GITHUB_JOB" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: runner.environment == 'github-hosted'
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Verify the shipped WebAssembly bytes on the release host
+        if: runner.os == 'macOS'
+        run: rules/build.sh --check
       - name: Clippy
         run: |
           # The simulator and benchmarks are Unix dev tools.
@@ -140,7 +172,7 @@ jobs:
       - name: Build directory (own runner)
         if: runner.environment == 'self-hosted'
         run: echo "CARGO_TARGET_DIR=$RUNNER_WORKSPACE/target-$GITHUB_JOB" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: runner.environment == 'github-hosted'
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -194,12 +226,14 @@ jobs:
       - name: System libraries
         run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev libasound2-dev pkg-config
       - run: rustup toolchain install --no-self-update
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # No retries: a security regression must stay a failure.
       - name: Crypto, trust, sync and rules
         run: cargo test --locked --lib -p mycel-crypto -p mycel-trust -p mycel-sync -p mycel-rules
+      - name: Local CLI input and file access
+        run: cargo test --locked -p mycel-cli --bin mycel
       - name: Untrusted blobs and attachments
         run: |
           cargo test --locked -p mycel-net --test blob_security
@@ -218,13 +252,28 @@ jobs:
       - name: System libraries
         run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev libasound2-dev pkg-config
       - run: rustup toolchain install --no-self-update
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # Broken intra-doc links and stray HTML in doc comments fail the build.
       - run: cargo doc --locked --no-deps --workspace --exclude mycel-host
         env:
           RUSTDOCFLAGS: -D warnings
+
+  design:
+    name: Design tokens
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Generated token files are up to date
+        run: node scripts/gen-design-tokens.mjs --check
+      - name: Every text and glyph pair meets its contrast minimum
+        run: node scripts/check-design-contrast.mjs
 
   rules:
     name: Rules (WebAssembly)
@@ -241,10 +290,18 @@ jobs:
       - name: Clippy
         working-directory: rules
         run: cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings
-      # Rebuild the guest bundles into the host's fixtures, then run the host
-      # against them.
-      - name: Build the rules bundles
+      # Linux can emit a different function order. Test both the shipping
+      # bytes and locally built modules. The Mac job checks exact bytes.
+      - name: Verify the frozen beta and test the committed modules
+        run: |
+          echo 'bc15c0c04ac9dece5211e4eaa2edeb71f9532beb29dadbf3b9499a7bff2e52dd  crates/mycel-rules/fixtures/chat_rules_beta.wasm' | sha256sum --check --strict
+          cargo test --locked -p mycel-rules
+      - name: Rebuild for Linux-hosted runtime tests
         run: rules/build.sh
+      - name: Check the chat codec fuzz target
+        run: |
+          cargo fmt --manifest-path fuzz/Cargo.toml --check
+          cargo check --locked --manifest-path fuzz/Cargo.toml
       - name: Rules runtime tests
         run: cargo test --locked -p mycel-rules
 
@@ -260,7 +317,7 @@ jobs:
           persist-credentials: false
       # cargo-deny reads the dependency graph with this toolchain's cargo.
       - run: rustup toolchain install --no-self-update
-      - uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8 # v2.87.28
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: cargo-deny@0.20.2
       # Advisories, licences, bans and sources (deny.toml).
@@ -280,7 +337,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -303,7 +360,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: low
 
@@ -345,7 +402,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: crate-ci/typos@7f9d0819ca1c008ade73f4b41fa9d258d48f605b # v1.51.1
+      - uses: crate-ci/typos@530a344fe896d73d3051f14d9985d10463c95fba # v1.53.0
 
   workflows:
     name: Workflows (actionlint, zizmor)
@@ -357,6 +414,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Verify release signing gates without credentials
+        run: python3 -m unittest discover -s scripts/tests -p test_mac_release.py -v
       - name: actionlint
         env:
           VERSION: 1.7.12
@@ -369,7 +428,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" actionlint
           # The runner's preinstalled ShellCheck also checks every run: script.
           "$RUNNER_TEMP/actionlint" -color
-      - uses: zizmorcore/zizmor-action@f9597c869b2e67095f9b527070297a13a6efe928 # v0.7.0
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
           version: 1.31.0
           inputs: .github/workflows .github/dependabot.yml
@@ -386,24 +445,38 @@ jobs:
         with:
           persist-credentials: false
       # The checked-in gradle-wrapper.jar must be an official Gradle build.
-      - uses: gradle/actions/wrapper-validation@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
   result:
     name: CI result
     if: always()
-    needs: [runners, fmt, clippy, test, security, docs, rules, deny, web, dependency-review, dco, typos, workflows, gradle-wrapper]
+    needs: [runners, native, fmt, clippy, test, security, docs, design, rules, deny, web, dependency-review, dco, typos, workflows, gradle-wrapper]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
       - name: Every job passed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          JOBS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
         run: |
-          echo "$RESULTS"
-          for result in $RESULTS; do
-            case "$result" in
-              success | skipped) ;;
-              *) echo "::error::a required job ended with: $result"; exit 1 ;;
-            esac
-          done
+          python3 - <<'PYTHON'
+          import json, os, sys
+          jobs = json.loads(os.environ['JOBS'])
+          scope = jobs['runners']['outputs'].get('native')
+          pr = os.environ['EVENT'] == 'pull_request'
+          if scope not in ('true', 'false') or (not pr and scope != 'true'):
+              sys.exit('Missing or invalid native build selection')
+          skipped = set() if pr else {'dependency-review', 'dco'}
+          if scope == 'false':
+              skipped.add('native')
+          bad = []
+          for job, info in jobs.items():
+              expected = 'skipped' if job in skipped else 'success'
+              actual = info['result']
+              print(f'{job}: {actual} (expected {expected})')
+              if actual != expected:
+                  bad.append(job)
+          if bad:
+              sys.exit('Required checks did not pass: ' + ', '.join(bad))
+          PYTHON

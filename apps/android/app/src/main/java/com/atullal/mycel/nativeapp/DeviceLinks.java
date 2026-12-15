@@ -32,7 +32,10 @@ final class DeviceLinks {
                                     String step = pending.optString("step", "none");
                                     Map<String, Runnable> choices = new LinkedHashMap<>();
                                     if ("none".equals(step))
-                                        choices.put("Link a device", () -> offer(conversations));
+                                        choices.put("Link a device", () -> app.confirm(
+                                                app.getString(R.string.link_preview_title),
+                                                app.getString(R.string.link_preview_body),
+                                                app.getString(R.string.link_choose), () -> offer(conversations)));
                                     else {
                                         boolean offer = "offer".equals(step);
                                         choices.put(
@@ -150,8 +153,7 @@ final class DeviceLinks {
                                     + "\nGroups: "
                                     + groupNames(p.optJSONArray("groups"))
                                     + "\n"
-                                    + "Includes available history in these groups. Direct chats"
-                                    + " stay on their original devices.\n"
+                                    + app.getString(R.string.link_preview_body) + "\n"
                                     + "Expires "
                                     + java.text.DateFormat.getTimeInstance()
                                             .format(new Date(p.optLong("expiresAt")));

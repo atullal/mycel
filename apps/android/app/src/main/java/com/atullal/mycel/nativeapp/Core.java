@@ -15,6 +15,8 @@ final class Core {
 
     static native String open(String directory, android.content.Context applicationContext);
 
+    static native String openWithMode(String directory, android.content.Context applicationContext, String mode);
+
     static native String call(String command, String args);
 
     static native long revision();
@@ -38,12 +40,30 @@ final class Core {
 
     private static volatile String profileId;
 
-    static synchronized void ensureOpen(android.content.Context context) throws Exception {
+    private static java.io.File profileRoot(android.content.Context context) {
+        return new java.io.File(context.getNoBackupFilesDir(), "mycel");
+    }
+
+    static synchronized boolean needsNetworkChoice(android.content.Context context) {
+        return profileId == null && FirstConnection.needsChoice(profileRoot(context));
+    }
+
+    static void ensureOpen(android.content.Context context) throws Exception {
+        ensureOpen(context, null);
+    }
+
+    // Every entry point, including shares, background jobs and notification actions, must
+    // respect the first-launch choice. Never start a fresh profile with an implicit default.
+    static synchronized void ensureOpen(android.content.Context context, String choice) throws Exception {
         if (profileId != null) return;
-        result(
-                open(
-                        new java.io.File(context.getNoBackupFilesDir(), "mycel").getPath(),
-                        context.getApplicationContext()));
+        String path = profileRoot(context).getPath();
+        if (needsNetworkChoice(context)) {
+            if (!FirstConnection.validMode(choice))
+                throw new IllegalStateException(context.getString(R.string.connection_required));
+            result(openWithMode(path, context.getApplicationContext(), choice));
+        } else {
+            result(open(path, context.getApplicationContext()));
+        }
         profileId = ((JSONObject) run("get_profile", new JSONObject())).getString("id");
     }
 

@@ -232,6 +232,7 @@ impl Runtime {
             contact_code: encode_short_contact_code(&ContactStub::new(&self.keys, &name), &hints),
             contact_code_full: encode_contact_code_with_hints(&self.node.card(), &hints),
             name,
+            photo: self.photo_of(&self.keys.sign_pk()),
         }
     }
 
@@ -350,6 +351,7 @@ impl Runtime {
             nearby: peers.get(pk).is_some_and(PeerState::is_directly_discovered),
             online: peers.get(pk).is_some_and(|p| p.online()),
             awaiting_keys: !has_keys,
+            photo: self.photo_of(pk),
         })
     }
 

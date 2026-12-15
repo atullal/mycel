@@ -43,7 +43,7 @@ final class PresenceStore: ObservableObject {
     var newNearby: Int { nearby.filter { !$0.isContact }.count }
     /// Devices connected right now.
     @Published private(set) var onlineCount = 0
-    /// False until the first `list_contacts` answer, so "Not reachable" never flashes at launch.
+    /// False until the first `list_contacts` answer, so "No live connection" never flashes at launch.
     @Published private(set) var loaded = false
     private var watchers = 0
 
@@ -120,74 +120,83 @@ struct ShellPanelContent: View {
     }
 }
 
-/// A sheet (DESIGN.md §7.12): raised, a 56 header with the title centred and a quiet
-/// "Done" in an 88 slot, then the content on the pearl ground.
+/// A header sheet: Nearby or Contacts, with Done.
 struct ShellPanelSheet: View {
     let panel: ShellPanel
     @EnvironmentObject private var shell: ShellState
 
     var body: some View {
-        SheetScaffold(title: panel.title, done: { shell.panel = nil }) {
+        SheetScaffold(verbatim: panel.title, done: { shell.panel = nil }) {
             ShellPanelContent(panel: panel)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .environment(\.inShellPanel, true)
     }
 }
 
-/// The sheet header and body shared by every sheet: grabber room on phones, the title
-/// in title type centred between two 88 slots, the leading quiet "Cancel" (regular) and
-/// the trailing quiet action (semibold).
+/// The one sheet scaffold (DESIGN.md §7.12, a11y H5): a system NavigationStack, so the
+/// sheet keeps the system material, corners and bar. The title is inline; Cancel sits in
+/// the cancellation slot and the action (Done, Save, Add) in the confirmation slot, where
+/// they grow with Dynamic Type. On the Mac the title heads the sheet and the buttons sit
+/// at its foot, as Mac sheets do.
 struct SheetScaffold<Content: View>: View {
-    let title: String
+    let title: Text
     var cancel: (() -> Void)? = nil
-    var actionTitle = "Done"
+    var actionTitle: Text = Text("Done")
     var actionEnabled = true
     var done: (() -> Void)? = nil
     @ViewBuilder var content: Content
 
+    init(title: LocalizedStringKey, cancel: (() -> Void)? = nil, actionTitle: LocalizedStringKey = "Done",
+         actionEnabled: Bool = true, done: (() -> Void)? = nil, @ViewBuilder content: () -> Content) {
+        self.title = Text(title)
+        self.cancel = cancel
+        self.actionTitle = Text(actionTitle)
+        self.actionEnabled = actionEnabled
+        self.done = done
+        self.content = content()
+    }
+    init(verbatim title: String, cancel: (() -> Void)? = nil, actionTitle: LocalizedStringKey = "Done",
+         actionEnabled: Bool = true, done: (() -> Void)? = nil, @ViewBuilder content: () -> Content) {
+        self.title = Text(verbatim: title)
+        self.cancel = cancel
+        self.actionTitle = Text(actionTitle)
+        self.actionEnabled = actionEnabled
+        self.done = done
+        self.content = content()
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                Text(title).mycelType(Theme.Typo.title).foregroundStyle(Theme.ink).lineLimit(2)
+        NavigationStack {
+            VStack(spacing: 0) {
+                #if os(macOS)
+                title.mycelType(Theme.Typo.title).foregroundStyle(Theme.ink)
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                    .padding(.horizontal, 88)
-                HStack(spacing: 0) {
-                    Group {
-                        if let cancel {
-                            Button("Cancel", action: cancel)
-                                .font(Theme.Typo.body.font).foregroundStyle(Theme.accent)
-                                .keyboardShortcut(.cancelAction)
-                        }
-                    }
-                    .frame(width: 88, alignment: .leading)
-                    Spacer(minLength: 0)
-                    Group {
-                        if let done {
-                            Button(actionTitle, action: done)
-                                .font(Theme.Typo.title.font).foregroundStyle(Theme.accent)
-                                .disabled(!actionEnabled).opacity(actionEnabled ? 1 : 0.4)
-                                .keyboardShortcut(cancel == nil ? .cancelAction : .defaultAction)
-                        }
-                    }
-                    .frame(width: 88, alignment: .trailing)
-                }
-                .buttonStyle(.plain)
+                    .padding(.horizontal, Theme.Space.l).padding(.top, Theme.Space.l).padding(.bottom, Theme.Space.s)
+                #endif
+                content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
-            .padding(.horizontal, Theme.Space.l)
-            .padding(.top, pd(Theme.Space.m, 0))
-            .frame(minHeight: 56)
-            content
+            .background(Theme.raised)
+            .environment(\.pageGround, Theme.raised)
+            .navigationTitle(title)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                if let cancel {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel, action: cancel) }
+                }
+                if let done {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(action: done) { actionTitle }.disabled(!actionEnabled)
+                    }
+                }
+            }
         }
-        .background(Theme.raised)
-        .environment(\.pageGround, Theme.raised)
         #if os(macOS)
         .frame(minWidth: 440, idealWidth: 460, minHeight: 540, idealHeight: 620)
         #else
         .presentationDragIndicator(.visible)
-        .presentationCornerRadius(Theme.Radius.sheet)
-        .presentationBackground(Theme.raised)
         #endif
     }
 }

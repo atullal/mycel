@@ -1,7 +1,7 @@
 # Mycel's patch to noq-proto 1.3.0 and noq 1.3.0
 
 noq is the QUIC implementation under Iroh 1.3 (`vendor/iroh`). Both crates
-are vendored unchanged except for the lines marked `MYCEL PATCH`, and wired
+retain the upstream source except for the lines marked `MYCEL PATCH`, and wired
 in with `[patch.crates-io]` in the workspace `Cargo.toml`. Each has its own
 `[workspace]` table so its own test suite still runs:
 
@@ -159,3 +159,15 @@ transfer after losing a relay in ~6.5 s, where it took 6–25 s before.
 **Drop §3** once upstream sends ACK-only packets on a working path,
 retransmits a dead path's in-flight data promptly, and ignores stale ACK RTT
 samples in multipath.
+
+## MYCEL PATCH · standalone test dependencies
+
+The two independent test lockfiles update Tokio, serde_json, rustix and url
+to patched versions and replace yanked pin-project-lite and async-executor
+versions. Run the library tests above with `--locked`. The daily audit also
+checks both default test graphs with `scripts/ci/noq-deny.toml`.
+
+The optional qlog feature still pulls unmaintained humantime via n0-qlog
+0.2.0 (RUSTSEC-2026-0542). Neither the default tests nor the Mycel workspace
+enable that feature. Check upstream before enabling it or refreshing these
+vendor snapshots. The root application lockfile has no humantime dependency.

@@ -9,14 +9,13 @@ version = "0.0.1"
 rust-version = "1.96"
 license = "MIT OR Apache-2.0"
 authors = ["The Mycel contributors"]
-repository = "https://github.com/atullal/mycel"
-homepage = "https://github.com/atullal/mycel"
+repository = "https://github.com/mycel-org/mycel"
+homepage = "https://github.com/mycel-org/mycel"
 
 # Versions shared by several first-party crates.
 [workspace.dependencies]
-# getifaddrs without hand-rolled pointer walks. 0.31.3 is already in
-# Cargo.lock (via zip), so this adds no new crate version.
-nix = { version = "0.31.3", default-features = false, features = ["net"] }
+# getifaddrs without hand-rolled pointer walks.
+nix = { version = "0.32.0", default-features = false, features = ["net"] }
 
 # Shared by every first-party crate (`[lints] workspace = true`); the rules
 # workspace has its own copy. CI runs clippy with `-D warnings`, so "warn"

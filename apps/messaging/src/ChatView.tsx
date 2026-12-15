@@ -78,6 +78,7 @@ export function ChatView({
   const presence = directPresence(summary, contactsById);
 
   const subtitle = useMemo(() => {
+    if (summary.selfChat) return "Private notes";
     if (!summary.active) return "You're no longer a member. History stays on this device.";
     if (summary.request) return summary.direct ? "Message request" : `Message request, ${others.length + 1} people`;
     if (summary.direct) {

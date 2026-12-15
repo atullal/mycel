@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notify_new_message">Nuevo mensaje</string>
+    <plurals name="notify_new_messages">
+        <item quantity="one">%d mensaje nuevo</item>
+        <item quantity="many">%d mensajes nuevos</item>
+        <item quantity="other">%d mensajes nuevos</item>
+    </plurals>
+    <string name="notify_photo">Foto</string>
+    <string name="notify_video">Vídeo</string>
+    <string name="notify_voice_message">Mensaje de voz</string>
+    <string name="notify_file">Archivo: %1$s</string>
+    <string name="notify_message_deleted">Mensaje eliminado</string>
+    <string name="notify_request">%1$s quiere enviarte un mensaje</string>
+    <string name="notify_request_hidden">Nueva solicitud de mensaje</string>
+    <string name="notify_invitation">%1$s te ha invitado a %2$s</string>
+    <string name="notify_invitation_hidden">Invitación a un grupo</string>
+    <string name="notify_someone">Alguien</string>
+    <string name="notify_you">Tú</string>
+    <string name="notify_reply">Responder</string>
+    <string name="notify_mark_read">Marcar como leído</string>
+    <string name="notify_reply_failed">No se ha enviado tu respuesta. Abre el chat para volver a intentarlo.</string>
+</resources>

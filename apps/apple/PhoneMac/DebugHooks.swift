@@ -11,6 +11,7 @@ import AppKit
 /// - `MYCEL_DEBUG_DUMP=<file>`: write the chats (id, title, members, last message) as text.
 /// - `MYCEL_DEBUG_SET_NAME=<name>`: set this profile's name (for a stranger's profile).
 /// - `MYCEL_DEBUG_ADD=<code>;;<code>`: add contacts by their contact codes.
+/// - `MYCEL_DEBUG_OPEN_CONTACT=1`: open the first added contact without relying on their display name.
 /// - `MYCEL_DEBUG_GROUP=<title>|<contact name>,<contact name>`: create a group chat with
 ///   those contacts unless one with that title exists.
 /// - `MYCEL_DEBUG_SEND=<chat title>|<file path or text>`: send messages once per launch,
@@ -127,6 +128,10 @@ enum DebugHooks {
                 await toLatest(spec, model: model) { chat, latest, emoji in
                     try await model.engine.action("toggle_reaction", ["id": chat.id, "message": latest.id, "emoji": emoji])
                 }
+            }
+            if env["MYCEL_DEBUG_OPEN_CONTACT"] == "1", let person = model.friends.first {
+                do { try await model.openChat(person) }
+                catch { model.error = error.localizedDescription }
             }
             if let open = env["MYCEL_DEBUG_OPEN"] { self.open(open, model: model, shell: shell) }
             if let spec = env["MYCEL_DEBUG_SAMPLE_CALL"] { sampleCall(spec, model: model) }

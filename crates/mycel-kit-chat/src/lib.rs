@@ -27,6 +27,12 @@ use serde::{Deserialize, Serialize};
 pub const MAX_BODY: usize = 16 * 1024;
 pub const MAX_EMOJI: usize = 32;
 pub const MAX_NAME: usize = 64;
+/// Largest profile photo (`Photo`), in bytes.
+pub const MAX_PHOTO: u64 = 256 * 1024;
+/// The only kind of file a profile photo may be.
+pub const PHOTO_MIME: &str = "image/jpeg";
+/// Longest attachment file name / MIME type, in bytes.
+pub const MAX_ATTACHMENT_FIELD: usize = 256;
 
 /// The feed every conversation uses for its messages.
 pub fn messages_feed() -> StreamId {
@@ -96,6 +102,11 @@ pub enum ChatOp {
         title: Option<String>,
         direct: bool,
     },
+    /// The author's profile photo in this conversation; `None` removes it.
+    /// Appended last: variant order is the wire format.
+    Photo {
+        photo: Option<AttachmentRef>,
+    },
 }
 
 impl ChatOp {
@@ -157,6 +168,11 @@ pub struct ChatView {
     /// Signed names per writer, with the versions needed to decide which
     /// one is current across conversations.
     pub profiles: HashMap<SignPk, ProfileHistory>,
+    /// Writers' current profile photos (the causally latest `Photo` op; a
+    /// removed photo has no entry).
+    pub photos: HashMap<SignPk, AttachmentRef>,
+    /// Signed photos per writer, versioned like [`ChatView::profiles`].
+    pub photo_history: HashMap<SignPk, PhotoHistory>,
     /// message id → index in `messages`.
     index: HashMap<Hash32, usize>,
 }
@@ -170,6 +186,26 @@ pub struct ProfileHistory {
     /// The greatest (author time, id) among them.
     pub high_water: (u64, Hash32),
     pub ids: HashSet<Hash32>,
+}
+
+/// One writer's Photo entries in a conversation, like [`ProfileHistory`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PhotoHistory {
+    /// The causally latest entry: (author time, id) and its photo (`None`:
+    /// removed).
+    pub latest: (u64, Hash32),
+    pub photo: Option<AttachmentRef>,
+    /// The greatest (author time, id) among them.
+    pub high_water: (u64, Hash32),
+    pub ids: HashSet<Hash32>,
+}
+
+/// Whether a `Photo` op's photo is one the chat rules accept.
+pub fn photo_ok(photo: &AttachmentRef) -> bool {
+    photo.mime == PHOTO_MIME
+        && photo.size <= MAX_PHOTO
+        && photo.name.len() <= MAX_ATTACHMENT_FIELD
+        && photo.mime.len() <= MAX_ATTACHMENT_FIELD
 }
 
 impl ChatView {
@@ -249,6 +285,12 @@ enum Undo {
         direct: bool,
         ever_group: bool,
     },
+    /// (boxed: a photo is much larger than any other undo record)
+    Photo {
+        who: SignPk,
+        photo: Option<Box<AttachmentRef>>,
+        history: Option<Box<PhotoHistory>>,
+    },
 }
 
 impl ChatState {
@@ -266,7 +308,7 @@ impl ChatState {
     }
 
     /// Fold entries that follow everything folded so far. Returns whether
-    /// any signed name (Profile) changed.
+    /// any signed name or photo (Profile, Photo) changed.
     pub fn apply(&mut self, items: &[FeedItem]) -> bool {
         if items.is_empty() {
             return false;
@@ -281,7 +323,7 @@ impl ChatState {
         let mut profiles = false;
         for (n, item) in items.iter().enumerate() {
             let undo = fold(view, item);
-            profiles |= matches!(undo, Undo::Profile { .. });
+            profiles |= matches!(undo, Undo::Profile { .. } | Undo::Photo { .. });
             if n >= record_from {
                 self.undo.push_back(undo);
             }
@@ -432,6 +474,33 @@ fn fold(view: &mut ChatView, item: &FeedItem) -> Undo {
             view.ever_group |= !direct || view.title.is_some();
             undo
         }
+        ChatOp::Photo { photo } => {
+            // Only writers' photos count (the rules refuse anyone else's).
+            if !item.author_role.can_write() || photo.as_ref().is_some_and(|p| !photo_ok(p)) {
+                return Undo::Nothing;
+            }
+            let undo = Undo::Photo {
+                who: item.author,
+                photo: view.photos.get(&item.author).cloned().map(Box::new),
+                history: view.photo_history.get(&item.author).cloned().map(Box::new),
+            };
+            let version = (item.ts_ms, item.id);
+            let history = view.photo_history.entry(item.author).or_insert_with(|| PhotoHistory {
+                latest: version,
+                photo: None,
+                high_water: version,
+                ids: HashSet::new(),
+            });
+            history.high_water = history.high_water.max(version);
+            history.ids.insert(item.id);
+            history.latest = version;
+            history.photo = photo.clone();
+            match photo {
+                Some(p) => view.photos.insert(item.author, p),
+                None => view.photos.remove(&item.author),
+            };
+            undo
+        }
     }
 }
 
@@ -467,6 +536,16 @@ fn unfold(view: &mut ChatView, undo: Undo) {
             view.title = title;
             view.direct = direct;
             view.ever_group = ever_group;
+        }
+        Undo::Photo { who, photo, history } => {
+            match photo {
+                Some(p) => view.photos.insert(who, *p),
+                None => view.photos.remove(&who),
+            };
+            match history {
+                Some(h) => view.photo_history.insert(who, *h),
+                None => view.photo_history.remove(&who),
+            };
         }
     }
 }
@@ -581,8 +660,65 @@ mod tests {
         assert_eq!(v.names[&pk(2)], "Bob");
     }
 
+    fn photo(n: u8) -> AttachmentRef {
+        AttachmentRef::chunked(Hash32([n; 32]), [n; 32], false, "photo.jpg".into(), PHOTO_MIME.into(), 50_000)
+    }
+
+    #[test]
+    fn photos_are_writers_only_valid_and_the_latest_wins() {
+        let bad_mime = AttachmentRef { mime: "image/png".into(), ..photo(9) };
+        let too_big = AttachmentRef { size: MAX_PHOTO + 1, ..photo(9) };
+        let long_name = AttachmentRef { name: "n".repeat(MAX_ATTACHMENT_FIELD + 1), ..photo(9) };
+        let items = vec![
+            item(1, 2, Role::Writer, ChatOp::Photo { photo: Some(photo(1)) }),
+            item(2, 3, Role::Reader, ChatOp::Photo { photo: Some(photo(2)) }),
+            item(3, 2, Role::Writer, ChatOp::Photo { photo: Some(bad_mime) }),
+            item(4, 2, Role::Writer, ChatOp::Photo { photo: Some(too_big) }),
+            item(5, 2, Role::Writer, ChatOp::Photo { photo: Some(long_name) }),
+            item(6, 1, Role::Admin, ChatOp::Photo { photo: Some(photo(6)) }),
+        ];
+        let v = reduce(&items);
+        assert_eq!(v.photos[&pk(2)], photo(1), "invalid photos are ignored");
+        assert!(!v.photos.contains_key(&pk(3)), "only writers' photos count");
+        assert!(!v.photo_history.contains_key(&pk(3)));
+        assert_eq!(v.photos[&pk(1)], photo(6));
+        let h = &v.photo_history[&pk(2)];
+        assert_eq!(h.latest, (1, Hash32([1; 32])));
+        assert_eq!(h.ids, HashSet::from([Hash32([1; 32])]));
+
+        // A change, then a removal, in feed order; a backdated entry still
+        // wins in its own history but doesn't lower the high-water mark.
+        let mut more = items.clone();
+        more.push(item(7, 2, Role::Writer, ChatOp::Photo { photo: Some(photo(7)) }));
+        assert_eq!(reduce(&more).photos[&pk(2)], photo(7));
+        let mut removed = more.clone();
+        removed.push(FeedItem { ts_ms: 3, ..item(8, 2, Role::Writer, ChatOp::Photo { photo: None }) });
+        let v = reduce(&removed);
+        assert!(!v.photos.contains_key(&pk(2)), "None removes the photo");
+        let h = &v.photo_history[&pk(2)];
+        assert_eq!((h.latest, h.photo.as_ref()), ((3, Hash32([8; 32])), None));
+        assert_eq!(h.high_water, (7, Hash32([7; 32])));
+        assert_eq!(h.ids.len(), 3);
+        // A photo is not a message and doesn't touch names.
+        assert!(v.messages.is_empty() && v.names.is_empty());
+    }
+
+    #[test]
+    fn photo_changes_are_reported_and_taken_back() {
+        let mut state = ChatState::default();
+        assert!(!state.apply(&[text(1, 2, "hi")]));
+        assert!(state.apply(&[item(2, 2, Role::Writer, ChatOp::Photo { photo: Some(photo(2)) })]));
+        assert!(state.apply(&[item(3, 2, Role::Writer, ChatOp::Photo { photo: None })]));
+        assert!(!state.view().photos.contains_key(&pk(2)));
+        assert!(state.rewind(2));
+        assert_eq!(state.view().photos[&pk(2)], photo(2));
+        assert!(state.rewind(1));
+        assert_eq!(**state.view(), reduce(&[text(1, 2, "hi")]));
+    }
+
     /// A random conversation: three people (one admin) writing, editing,
-    /// deleting, reacting, reading, renaming themselves and the chat.
+    /// deleting, reacting, reading, renaming themselves and the chat, and
+    /// changing their photos.
     fn random_ops(seed: u64, len: usize) -> Vec<FeedItem> {
         let mut rng = seed;
         let mut next = || {
@@ -598,7 +734,7 @@ mod tests {
             let role = if author == 1 { Role::Admin } else { Role::Writer };
             let id = Hash32::digest("test/op", &[seed.to_le_bytes(), (n as u64).to_le_bytes()].concat());
             let target = |r: u64| texts.get((r as usize) % texts.len().max(1)).copied();
-            let op = match next() % 9 {
+            let op = match next() % 10 {
                 0..=2 => ChatOp::Text { body: format!("m{n}"), reply_to: None, attachments: vec![] },
                 3 => match target(next()) {
                     Some((t, by)) => ChatOp::Edit { target: t, body: format!("edit {n} by {by}") },
@@ -621,6 +757,7 @@ mod tests {
                     None => ChatOp::Profile { name: "z".into() },
                 },
                 7 => ChatOp::Profile { name: format!("name {n}") },
+                8 => ChatOp::Photo { photo: (next() % 3 != 0).then(|| photo(n as u8)) },
                 _ => ChatOp::Meta { title: (next() % 2 == 0).then(|| format!("t{n}")), direct: next() % 2 == 0 },
             };
             if matches!(op, ChatOp::Text { .. }) {

@@ -42,9 +42,21 @@
   --mycel-type-preview-size: 13px;
   --mycel-type-preview-line: 18px;
   --mycel-type-preview-weight: 400;
+  --mycel-type-quote-size: 12px;
+  --mycel-type-quote-line: 16px;
+  --mycel-type-quote-weight: 400;
+  --mycel-type-toast-size: 13px;
+  --mycel-type-toast-line: 18px;
+  --mycel-type-toast-weight: 500;
+  --mycel-type-timer-size: 13px;
+  --mycel-type-timer-line: 18px;
+  --mycel-type-timer-weight: 400;
   --mycel-type-meta-size: 12px;
   --mycel-type-meta-line: 16px;
   --mycel-type-meta-weight: 400;
+  --mycel-type-footnote-size: 12px;
+  --mycel-type-footnote-line: 16px;
+  --mycel-type-footnote-weight: 400;
   --mycel-type-bubble-meta-size: 11px;
   --mycel-type-bubble-meta-line: 14px;
   --mycel-type-bubble-meta-weight: 400;
@@ -60,9 +72,6 @@
   --mycel-type-code-size: 15px;
   --mycel-type-code-line: 20px;
   --mycel-type-code-weight: 500;
-  --mycel-type-caption-size: 11px;
-  --mycel-type-caption-line: 14px;
-  --mycel-type-caption-weight: 500;
 
   --mycel-size-chat-row: 60px;
   --mycel-size-settings-row: 40px;

@@ -158,6 +158,7 @@ impl ActiveProfile {
         let db_path = staging.path().join("mycel.redb");
         ensure!(fs::metadata(&db_path)?.len() > 0, "backup database is missing");
         DbStore::validate_snapshot(&db_path)?;
+        let current = self.path()?;
         validate_history(&db_path, keys)?;
         let mode_path = staging.path().join("network-mode");
         if let Some(bytes) = identity::read_optional(&mode_path, 64)? {
@@ -166,6 +167,12 @@ impl ActiveProfile {
                 "invalid backup network mode"
             );
         }
+        // Restoring identity and history must not expand local network permissions.
+        // Keep the more restrictive mode and this device's own donation choices.
+        if !matches!(Runtime::saved_network_mode(&current), Ok(None | Some(crate::api::NetworkMode::Internet))) {
+            identity::atomic_write(&mode_path, b"lan", true)?;
+        }
+        super::resources::retain_device_choices(&current, staging.path())?;
         identity::atomic_write(&staging.path().join("identity.key"), &seed[..], false)?;
         {
             let lease = ProfileLock::acquire(staging.path())?;

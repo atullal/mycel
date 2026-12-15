@@ -47,7 +47,23 @@ async fn push(
     bytes: &[u8],
     offer: bool,
 ) -> BlobResp {
-    let conn = sender.node().connect(receiver.node().id(), wire::ALPN).await.unwrap();
+    // A restarted recipient keeps its key and gets a new UDP port. The old
+    // endpoint can still reject the handshake while it drains. Wait for a
+    // live connection before sending anything. Never retry the request or
+    // treat a transport failure as an application-level denial.
+    let conn = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            match sender.node().connect(receiver.node().id(), wire::ALPN).await {
+                Ok(conn) => break conn,
+                Err(e) if e.to_string().contains("refused to accept a new connection") => {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+                Err(e) => panic!("unexpected handshake failure: {e:#}"),
+            }
+        }
+    })
+    .await
+    .expect("recipient did not accept a connection");
     let (mut tx, mut rx) = conn.open_bi().await.unwrap();
     tx.write_all(&[StreamKind::Blob as u8]).await.unwrap();
     let hash = wire::blob_hash(bytes);

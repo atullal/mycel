@@ -1,13 +1,14 @@
 import SwiftUI
 
 /// Where the New message sheet starts.
-enum ComposeRoute: Hashable { case group, nearby }
+enum ComposeRoute: Hashable { case group, nearby, groupCode }
 
 /// A list that opens in the conversation pane from the chat list.
 enum InboxFolder: String, Identifiable {
     case requests = "Message requests", archived = "Archived chats"
     var id: Self { self }
     var symbol: String { self == .requests ? "envelope" : "archivebox" }
+    var title: LocalizedStringKey { self == .requests ? "Message requests" : "Archived chats" }
 }
 
 /// Window-level UI state shared by the shell, its menus, the rail and the chat list.
@@ -27,7 +28,16 @@ final class ShellState: ObservableObject {
     @Published var inviteTab: FriendInviteView.Tab = .mine
     #if os(iOS)
     @Published var showSettings = false
+    #else
+    // The View menu must also work when the composer owns keyboard focus.
+    @Published var sidebarHidden = false
+    func toggleSidebar() {
+        withAnimation(.mycelEnter) { sidebarHidden.toggle() }
+    }
     #endif
+    /// A Settings page to open next (You menu › Linked devices, a notice's button).
+    /// Settings pushes it, or selects its pane on the Mac, and then clears it.
+    @Published var settingsPane: SettingsPane?
 
     /// Opens a rail panel, or closes it if it is already open (host App.tsx toggle).
     func toggle(_ next: ShellPanel) {
@@ -58,9 +68,13 @@ struct MycelApp: App {
     @StateObject private var model = ChatsModel.shared
     @StateObject private var shell = ShellState.shared
 
+    init() { MycelFonts.register() }
+
     private var chats: some View {
         Group {
-            if model.restartRequired {
+            if model.choosingNetwork {
+                InitialNetworkChoice()
+            } else if model.restartRequired {
                 EmptyState(title: "Your profile is ready",
                            message: "Quit and reopen Mycel to use the restored profile. You can check its name in Settings after it opens.") {
                     #if os(macOS)
@@ -99,25 +113,30 @@ struct MycelApp: App {
                     shell.invite(.mine)
                     return
                 }
+                if url == ShareInbox.sendURL {
+                    Task { await ShareOutbox.shared.drain(model) }
+                    return
+                }
                 Task { await model.receive(url) }
             }
     }
 
     var body: some Scene {
         #if os(macOS)
-        // No title bar or toolbar: the rail and the raised panel are the whole window, as
-        // in the web host. The traffic lights sit over the rail. Contacts, Nearby, Network
-        // and your profile open from the rail inside this window.
         WindowGroup("Mycel", id: "chats") {
-            chats.frame(minWidth: 720, minHeight: 480)
+            chats.frame(minWidth: 760, minHeight: 520)
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         }
-        .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 1080, height: 760)
+        .windowToolbarStyle(.unified(showsTitle: false))
+        .defaultSize(width: 1100, height: 720)
         .commands { ShellCommands(model: model, shell: shell) }
 
         Settings {
-            SettingsRoot().environmentObject(model).environmentObject(shell).tint(Theme.accent)
+            if model.choosingNetwork {
+                Text("Choose your network in the main Mycel window first.").padding(Theme.Space.xl)
+            } else {
+                SettingsRoot().environmentObject(model).environmentObject(shell).tint(Theme.accent)
+            }
         }
         #else
         WindowGroup { chats }
@@ -147,7 +166,14 @@ struct ShellCommands: Commands {
                 .disabled(model.profile == nil)
         }
         CommandGroup(after: .sidebar) {
-            Button("Chats") { shell.panel = nil; ShellState.focusChats() }
+            Button(shell.sidebarHidden ? "Show sidebar" : "Hide sidebar") { shell.toggleSidebar() }
+                .keyboardShortcut("s", modifiers: [.control, .command])
+            Divider()
+            Button("Chats") {
+                shell.panel = nil
+                shell.sidebarHidden = false
+                ShellState.focusChats()
+            }
                 .keyboardShortcut("0")
             ShowPanelButton(panel: .nearby, title: "Nearby", shell: shell)
             ShowPanelButton(panel: .contacts, title: "Contacts", shell: shell)

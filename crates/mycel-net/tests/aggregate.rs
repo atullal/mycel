@@ -151,9 +151,10 @@ const TOTAL: u64 = 40 * MB;
 async fn two_links_add_up() {
     let _measuring = MEASURING.lock().await;
     // Each shaped packet competes for CPU with QUIC on these in-memory radios.
-    // Leave headroom on Windows hosted runners so the two-link measurement
-    // exercises the link limits instead of hitting the runner's pacing limit.
-    let rate = if cfg!(windows) { 4 * MB } else { 10 * MB };
+    // Unoptimized QUIC can saturate the runner before two 10 MB/s links
+    // fill. Shape debug traffic at 4 MB/s and keep the full transfer so
+    // slow start doesn't dominate. Optimized Unix runs still measure 10.
+    let rate = if cfg!(windows) || cfg!(debug_assertions) { 4 * MB } else { 10 * MB };
     let total = if cfg!(windows) { 24 * MB } else { TOTAL };
     eprintln!("one {} MB/s link:", rate / MB);
     let one = link(1, PathKind::PeerWifi, rate, 5);
