@@ -764,6 +764,8 @@ def sidebar_header(new_chat, main_menu):
 def message_text(message):
     if message.get("deleted"):
         return _("Message deleted")
+    if message.get("linkedCopy"):
+        return message["body"]
     if message.get("body", "").startswith("MD1-"):
         return _("Device sharing request")
     parts = [message.get("displayBody") or message["body"]]
@@ -2480,7 +2482,7 @@ class Messenger(Gtk.Application):
 
         def receive(_target, files, _x, _y):
             paths = [f.get_path() for f in files.get_files() if f.get_path() and Path(f.get_path()).is_file()]
-            if not self.selected or not paths or self.onboarding:
+            if not self.selected or not paths or self.onboarding or (self.current and self.current.get("linkedCopy")):
                 return False
             self.attach(paths=paths)
             return True
@@ -3105,7 +3107,7 @@ class Messenger(Gtk.Application):
             self.you_button.set_sensitive(True)
             self.compose_button.set_sensitive(True)
             self.inbox()
-            key = (selected, chat["request"], chat["active"], chat["myRole"], chat["title"], len(chat["members"])) if chat else None
+            key = (selected, chat["request"], chat["active"], chat["myRole"], chat.get("linkedCopy"), chat["title"], len(chat["members"])) if chat else None
             empty = None if chat else ("first-run" if not self.chats else "idle")
             if rebuild or key != getattr(self, "thread_key", None) or empty != getattr(self, "empty_kind", None):
                 self.thread_key = key
@@ -3266,7 +3268,7 @@ class Messenger(Gtk.Application):
             preview.set_markup('<span weight="500" foreground="%s">%s</span> %s' % (
                 self.hex("accent"), GLib.markup_escape_text(_("Draft")), GLib.markup_escape_text(draft.replace("\n", " "))))
         elif last:
-            if last["isMine"] and not chat.get("selfChat"):
+            if last["isMine"] and not chat.get("selfChat") and not last.get("linkedCopy"):
                 bottom.append(self.delivery_glyph(last, 16, "row-glyph"))
             text = GLib.markup_escape_text(message_text(last).replace("\n", " "))
             preview = Gtk.Label(xalign=0)
@@ -3442,7 +3444,7 @@ class Messenger(Gtk.Application):
             GLib.timeout_add(int((until - time.monotonic()) * 1000) + 100, lambda: (self.update_typing(conversation), False)[1])
 
     def presence_of(self, chat):
-        if not chat["direct"]:
+        if chat.get("linkedCopy") or not chat["direct"]:
             return None
         peer = next((m["id"] for m in chat["members"] if not m["isMe"]), None)
         if peer in self.nearby_ids:
@@ -3530,7 +3532,11 @@ class Messenger(Gtk.Application):
         title.set_max_width_chars(36)
         names.append(title)
         line = row(6)
-        if status:
+        if chat.get("linkedCopy"):
+            writable = chat["active"] and chat["myRole"] in ("member", "admin")
+            text = _("Text via your linked device") if writable else _("Read-only linked history")
+            line.append(label(text, "chat-status t-meta"))
+        elif status:
             dot = presence_dot(status, 32, "bg")
             dot.set_valign(Gtk.Align.CENTER)
             line.append(dot)
@@ -3552,7 +3558,7 @@ class Messenger(Gtk.Application):
         actions = []
         if not chat["request"]:
             actions.append(ring("info", _("Chat info"), lambda: self.toggle_details(chat)))
-            if not chat.get("selfChat") and chat["active"] and chat["myRole"] in ("member", "admin"):
+            if not chat.get("linkedCopy") and not chat.get("selfChat") and chat["active"] and chat["myRole"] in ("member", "admin"):
                 actions.append(
                     ring("video", _("Video call"), lambda: self.call_action("start_call", conversation=chat["id"], video=True))
                 )
@@ -3589,7 +3595,7 @@ class Messenger(Gtk.Application):
         self.typing_label.set_margin_bottom(2)
         self.detail.append(self.typing_label)
         self.typing_label.set_visible(False)
-        if chat["direct"] and not chat.get("selfChat") and not chat["request"] and chat["active"] and not status:
+        if not chat.get("linkedCopy") and chat["direct"] and not chat.get("selfChat") and not chat["request"] and chat["active"] and not status:
             wait = row(6, "notice")
             wait.set_halign(Gtk.Align.CENTER)
             clock = Glyph("clock", 14)
@@ -3793,14 +3799,15 @@ class Messenger(Gtk.Application):
             column.append(box)
             self.attach_actions(box, message)
             return column
-        if message.get("replyTo"):
+        linked = message.get("linkedCopy") or (self.current and self.current.get("linkedCopy"))
+        if not linked and message.get("replyTo"):
             box.append(self.reply_quote(message))
-        body = message.get("displayBody") or message["body"]
-        attachments = message["attachments"]
+        body = message["body"] if linked else (message.get("displayBody") or message["body"])
+        attachments = [] if linked else message["attachments"]
         photos = [a for a in attachments if a["mime"].startswith("image/") and a.get("localPath")]
         voices = [a for a in attachments if a["mime"].startswith("audio/")]
         files = [a for a in attachments if a not in photos and a not in voices]
-        if body.startswith("MD1-") and self.current and self.current["direct"]:
+        if not linked and body.startswith("MD1-") and self.current and self.current["direct"]:
             if mine:
                 box.append(label(_("Device sharing request"), "t-body"))
             else:
@@ -3834,13 +3841,17 @@ class Messenger(Gtk.Application):
             meta.set_margin_top(2)
             edited = (" · " + _("Edited")) if message.get("edited") else ""
             meta.append(label(time_of(message) + edited, "t-bubble-meta tabular"))
-            if mine and not (self.current and self.current.get("selfChat")):
+            if mine and linked and message["delivery"] == "local":
+                pending = self.delivery_glyph(message, 14)
+                pending.set_tooltip_text(_("Waiting for linked device"))
+                meta.append(pending)
+            elif mine and not linked and not (self.current and self.current.get("selfChat")):
                 meta.append(self.delivery_glyph(message, 14))
             box.append(meta)
         if voices:
             box.set_size_request(250, -1)
         column.append(box)
-        if message["reactions"]:
+        if not linked and message["reactions"]:
             column.append(self.reaction_chips(message))
         self.attach_actions(box, message)
         return column
@@ -3848,7 +3859,10 @@ class Messenger(Gtk.Application):
     def make_focusable(self, box, message):
         box.set_focusable(True)
         parts = [_("You") if message["isMine"] else message["authorName"], message_text(message), time_of(message)]
-        if message["isMine"] and not (self.current and self.current.get("selfChat")):
+        if message["isMine"] and message.get("linkedCopy"):
+            if message["delivery"] == "local":
+                parts.append(_("Waiting for linked device"))
+        elif message["isMine"] and not (self.current and self.current.get("selfChat")):
             parts.append({"local": _("Waiting"), "sent": _("Sent"), "delivered": _("Delivered"), "read": _("Read")}.get(
                 message["delivery"], _("Waiting")))
         if message.get("edited"):
@@ -4118,7 +4132,8 @@ class Messenger(Gtk.Application):
         bar.set_valign(Gtk.Align.END)
         self.lead_slot = Gtk.Box()
         self.lead_slot.set_valign(Gtk.Align.END)
-        bar.append(self.lead_slot)
+        if not chat.get("linkedCopy"):
+            bar.append(self.lead_slot)
         field = stack(0, "field")
         field.set_hexpand(True)
         self.quote_slot = stack(0)
@@ -4176,6 +4191,8 @@ class Messenger(Gtk.Application):
         if self.editing:
             return "editing"
         has_text = bool(self.entry and self.entry.get_text().strip())
+        if self.composer_chat.get("linkedCopy"):
+            return "send" if has_text else "empty"
         return "send" if has_text or self.pending_files.get(self.selected) else "empty"
 
     def update_trailing(self):
@@ -4190,12 +4207,14 @@ class Messenger(Gtk.Application):
         if state != "holding":
             clear(self.trail_slot)
         clear(self.lead_slot)
+        linked = self.composer_chat.get("linkedCopy", False)
         if state in ("holding", "recording"):
             self.lead_slot.append(bare("trash", _("Discard recording"), self.discard_recording))
-        else:
+        elif not linked:
             self.lead_slot.append(bare("plus", _("Add an attachment"), self.attachment_menu))
         if state == "empty":
-            self.trail_slot.append(self.voice_button())
+            if not linked:
+                self.trail_slot.append(self.voice_button())
         elif state != "holding":
             send = Gtk.Button()
             send.add_css_class("send")
@@ -4260,6 +4279,9 @@ class Messenger(Gtk.Application):
         if not self.entry:
             return
         clear(self.quote_slot)
+        if self.composer_chat.get("linkedCopy"):
+            self.update_trailing()
+            return
         attachments = self.pending_files.get(self.selected, [])
         reply = self.replies.get(self.draft_key)
         if self.editing:
@@ -4490,7 +4512,7 @@ class Messenger(Gtk.Application):
         if self.draft_save:
             GLib.source_remove(self.draft_save)
         self.draft_save = GLib.timeout_add(250, self.store_draft)
-        if self.entry.get_text().strip() and time.monotonic() - self.last_typing > 2.5:
+        if not self.composer_chat.get("linkedCopy") and self.entry.get_text().strip() and time.monotonic() - self.last_typing > 2.5:
             self.last_typing = time.monotonic()
             chat_id = self.selected
             self.worker.submit(lambda: self.node.call("set_typing", id=chat_id))
@@ -4511,8 +4533,9 @@ class Messenger(Gtk.Application):
             return
         chat_id, body = self.selected, self.entry.get_text()
         draft_key = self.draft_key
-        reply = self.replies.get(draft_key)
-        files = list(self.pending_files.get(chat_id, []))
+        linked = self.composer_chat.get("linkedCopy", False)
+        reply = None if linked else self.replies.get(draft_key)
+        files = [] if linked else list(self.pending_files.get(chat_id, []))
         if self.sending or not (body.strip() or files):
             return
         self.sending = True
@@ -4560,6 +4583,8 @@ class Messenger(Gtk.Application):
 
     def add_files(self, chat_id, paths):
         """Queue files for the next send; photos lose their metadata first (location)."""
+        if any(c["id"] == chat_id and c.get("linkedCopy") for c in self.chats):
+            return
         queued = self.pending_files.setdefault(chat_id, [])
         for path in paths:
             if path not in queued:
@@ -4720,6 +4745,10 @@ class Messenger(Gtk.Application):
         self.toast_timer = GLib.timeout_add(6000 if action else 4000, dismiss)
 
     def message_actions(self, msg, anchor):
+        if msg.get("linkedCopy") or (self.current and self.current.get("linkedCopy")):
+            if not msg["deleted"] and msg["body"]:
+                self.menu(anchor, [("copy", _("Copy"), lambda: self.window.get_clipboard().set(msg["body"]))])
+            return
         chat, mid = msg["conversation"], msg["id"]
         items = []
         if not msg["deleted"] and self.entry:
@@ -4928,7 +4957,10 @@ class Messenger(Gtk.Application):
         name.set_wrap(True)
         name.set_justify(Gtk.Justification.CENTER)
         body.append(name)
-        if chat.get("selfChat"):
+        if chat.get("linkedCopy"):
+            writable = chat["active"] and chat["myRole"] in ("member", "admin")
+            words = _("Text via your linked device") if writable else _("Read-only linked history")
+        elif chat.get("selfChat"):
             words = _("Private notes")
         elif chat["direct"]:
             words = {"nearby": "Nearby", "online": "Online"}.get(status, "No live connection")
@@ -4948,7 +4980,7 @@ class Messenger(Gtk.Application):
             ("video", "Video", lambda: self.call_action("start_call", conversation=chat["id"], video=True), can_call),
             ("search", "Search", lambda: self.search_history(chat), True),
         ):
-            if chat.get("selfChat") and glyph != "search":
+            if (chat.get("selfChat") or chat.get("linkedCopy")) and glyph != "search":
                 continue
             item = stack(6)
             ring_button = ring(glyph, caption, action, 40)
@@ -4959,6 +4991,14 @@ class Messenger(Gtk.Application):
             item.append(label(caption, "quick-caption t-meta", 0.5))
             quick.append(item)
         body.append(quick)
+        if chat.get("linkedCopy"):
+            if writable:
+                note = label(_("Your linked device sends the text when it connects. Use the original device for calls and files."), "t-body")
+                note.set_wrap(True)
+                body.append(note)
+            self.details.set_child(pane)
+            self.details.set_reveal_child(True)
+            return
 
         key = chat.get("threadKey") or chat["id"]
         prefs = self.chat_pref(chat)
@@ -5927,7 +5967,7 @@ class Messenger(Gtk.Application):
         targets = [
             (c["title"], lambda target=c["id"]: send(target))
             for c in self.chats
-            if c["active"] and not c["request"] and c["myRole"] in ("admin", "member")
+            if not c.get("linkedCopy") and c["active"] and not c["request"] and c["myRole"] in ("admin", "member")
         ]
         self.options("Forward to", targets)
 
@@ -6508,16 +6548,28 @@ class Messenger(Gtk.Application):
         self.submit(lambda: self.node.call("keeper_preferences"), show)
 
 
+    @staticmethod
+    def link_scope(full_history):
+        return _("Read and send texts") if full_history else _("Selected groups only")
+
+    @staticmethod
+    def link_notice(full_history):
+        if full_history:
+            return (_("Only link devices you own and trust. Both can read past and future chat text, including private messages and notes. Either can send text as you through the original device when it reconnects. Files stay on the original device.")
+                    + "\n\n" + _("Each profile keeps its own keys. Only selected groups add the second device as a separate member. Unlinking cannot erase copies already received."))
+        return _("The second device joins only the selected groups and can read their available history. Private chats and notes stay on their original devices. Choose this option for older apps.")
+
     def link_devices(self):
         def show(devices):
             choices = [
-                ("Continue or cancel pending setup", self.link_pending),
-                ("Link another device", self.link_offer),
-                ("Enter a linking code", self.link_input),
-                ("Scan a linking code", lambda: self.scan(self.link_preview)),
+                (_("Continue or cancel pending setup"), self.link_pending),
+                (_("Link a device"), self.link_offer),
+                (_("Enter a linking code"), self.link_input),
+                (_("Scan a linking code"), lambda: self.scan(self.link_preview)),
             ]
             for device in devices:
-                title = device["name"] + " · " + device["state"]
+                scope = self.link_scope(device.get("fullHistory", False))
+                title = device["name"] + " · " + scope + " · " + device["state"]
 
                 def details(d=device):
                     groups = ", ".join(g["title"] for g in d["groups"]) or "No groups shared"
@@ -6534,12 +6586,31 @@ class Messenger(Gtk.Application):
 
                         self.submit(lambda: self.node.call("link_revoke", id=d["id"]), finish)
 
-                    self.dialog(d["name"], groups + "\n" + d["id"], [("Revoke access", revoke)])
+                    scope = self.link_scope(d.get("fullHistory", False))
+
+                    def retry():
+                        def finish(result):
+                            if result.get("code"):
+                                self.link_code(result["code"])
+                            else:
+                                self.link_devices()
+
+                        self.submit(lambda: self.node.call("link_retry", id=d["id"]), finish)
+
+                    actions = []
+                    if d["state"] != "linked":
+                        actions.append((_("Retry pending changes"), retry))
+                    elif d["role"] == "companion":
+                        actions.append((_("Show final code"), retry))
+                    if d["state"] != "revoking":
+                        actions.append((_("Revoke access"), revoke))
+                    self.dialog(d["name"], scope + "\n" + groups + "\n" + d["id"]
+                                + "\n\n" + _("Unlinking ends sharing through this link. Group changes take effect as devices reconnect. Copies already received stay on each device."), actions)
 
                 choices.append((title, details))
             self.options(
                 _("Linked devices"), choices,
-                footnote=_("Each device keeps its own notes and existing chats. You choose which groups to share."),
+                footnote=_("Each profile keeps its own keys. Existing links keep their original sharing settings."),
             )
 
         self.submit(lambda: self.node.call("link_devices"), show)
@@ -6548,20 +6619,31 @@ class Messenger(Gtk.Application):
     def link_pending(self):
         def show(result):
             if not result.get("code"):
-                self.dialog("Device linking", "No pending setup.")
+                self.dialog(_("Linked devices"), _("No pending setup."))
                 return
             self.options(
-                "Continue device setup",
+                _("Linked devices"),
                 [
-                    ("Show code", lambda: self.link_code(result["code"])),
-                    ("Cancel setup", lambda: self.command("link_cancel")),
+                    (_("Show code"), lambda: self.link_code(result["code"])),
+                    (_("Cancel setup"), lambda: self.command("link_cancel")),
                 ],
+                footnote=_("Clearing this response cannot prevent the other device from approving a copy. Check Linked devices there and revoke access if needed.") if result.get("step") == "response" else None,
             )
 
         self.submit(lambda: self.node.call("link_pending"), show)
 
 
     def link_offer(self):
+        self.options(
+            _("Link a device"),
+            [
+                (_("Selected groups only"), lambda: self.link_groups(False)),
+                (_("Read and send as me"), lambda: self.link_groups(True)),
+            ],
+            footnote=_("Each profile keeps its own keys. Existing links keep their original sharing settings."),
+        )
+
+    def link_groups(self, full_history):
         fields = stack(6)
         boxes = []
         for chat in self.chats:
@@ -6570,15 +6652,23 @@ class Messenger(Gtk.Application):
                 fields.append(toggle)
                 boxes.append((chat["id"], toggle))
 
+        def limit(_toggle):
+            at_limit = sum(check.get_active() for _, check in boxes) >= 12
+            for _, check in boxes:
+                check.set_sensitive(check.get_active() or not at_limit)
+
+        for _key, check in boxes:
+            check.connect("toggled", limit)
+
         def offer():
             ids = [key for key, check in boxes if check.get_active()]
-            self.submit(lambda: self.node.call("link_offer", groups=ids), lambda r: self.link_code(r["code"]))
+            self.submit(lambda: self.node.call("link_offer", groups=ids, fullHistory=full_history),
+                        lambda r: self.link_code(r["code"]))
 
         self.dialog(
-            "Link another device",
-            _("Selected groups include past messages. Your existing private chats and notes stay on this device. "
-              "Sharing future private messages requires the other person’s approval."),
-            [("Create linking code", offer)],
+            self.link_scope(full_history),
+            self.link_notice(full_history) + "\n\n" + _("Choose up to 12 groups you manage. You can also link without joining any groups. Codes expire in ten minutes."),
+            [(_("Create code"), offer)],
             fields,
         )
 
@@ -6608,30 +6698,31 @@ class Messenger(Gtk.Application):
     def link_code(self, code):
         fields = self.code_picture(code)
         self.dialog(
-            "Continue on your other device",
-            "Scan or copy this code into Linked devices.",
-            [("Copy linking code", lambda: self.window.get_clipboard().set(code))],
+            _("Continue on your other device"),
+            _("Scan or paste this code in Linked devices on your other device. Keep the code private."),
+            [(_("Copy linking code"), lambda: self.window.get_clipboard().set(code))],
             fields,
         )
 
 
     def link_input(self):
-        field = Gtk.Entry(placeholder_text="Paste the code from the other device")
+        field = Gtk.Entry(placeholder_text=_("Paste the code from the other device"))
         self.dialog(
-            "Link a device",
-            actions=[("Review", lambda: self.link_preview(field.get_text().strip()))],
+            _("Link a device"),
+            actions=[(_("Review"), lambda: self.link_preview(field.get_text().strip()))],
             content=field,
         )
 
 
     def link_preview(self, code):
         def show(info):
-            groups = ", ".join(g["title"] for g in info["groups"]) or "No groups selected"
+            full_history = info.get("fullHistory") is True
+            groups = ", ".join(g["title"] for g in info["groups"]) or _("No groups selected")
             title = {
-                "accept": "Accept linking request?",
-                "authorize": "Authorize this device?",
-                "finish": "Finish linking?",
-            }.get(info["step"], "Link device?")
+                "accept": _("Accept invitation"),
+                "authorize": _("Authorize device"),
+                "finish": _("Finish linking"),
+            }.get(info["step"], _("Review device"))
 
             def confirm():
                 def result(value):
@@ -6640,9 +6731,17 @@ class Messenger(Gtk.Application):
                     else:
                         self.link_devices()
 
-                self.submit(lambda: self.node.call("link_confirm", code=code), result)
+                self.submit(lambda: self.node.call("link_confirm", code=code, fullHistory=full_history), result)
 
-            self.dialog(title, info["name"] + "\n" + info["id"] + "\n" + groups, [("Confirm", confirm)])
+            expires = datetime.fromtimestamp(info["expiresAt"] / 1000).strftime("%X")
+            details = (self.link_notice(full_history) + "\n\n" + info["name"] + "\n" + info["id"]
+                       + "\n" + _("Group membership") + " · " + groups + "\n" + _("Expires") + " " + expires)
+            action = _("Allow read and send") if full_history else _("Confirm")
+            trusted = Gtk.CheckButton(label=_("I own and trust both devices")) if full_history else None
+            sheet = self.dialog(title, details, [(action, confirm)], trusted)
+            if trusted is not None:
+                sheet.trailing.set_sensitive(False)
+                trusted.connect("toggled", lambda check: sheet.trailing.set_sensitive(check.get_active()))
 
         self.submit(lambda: self.node.call("link_preview", code=code), show)
 
@@ -6790,6 +6889,8 @@ class Messenger(Gtk.Application):
         """Attach files to the open chat. Photos are re-encoded without their metadata
         (location, camera) before they leave this device."""
         chat_id = chat_id or self.selected
+        if any(c["id"] == chat_id and c.get("linkedCopy") for c in self.chats):
+            return
         if paths is None:
             self.pick(
                 _("Choose photos") if photo else _("Attach files"),

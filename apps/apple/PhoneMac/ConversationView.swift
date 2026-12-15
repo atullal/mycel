@@ -116,9 +116,11 @@ struct ConversationView: View {
 
     private var someoneTyping: Bool { model.typing.keys.contains { chat.matches($0) } }
 
-    private var abilities: MessageAbilities {
-        MessageAbilities(canReply: chat.canReply, canForward: !chat.request, allowFiles: !chat.request,
-                         showsDelivery: !chat.isSelfChat, myID: model.profile?.id)
+    private func abilities(for message: ChatMessage) -> MessageAbilities {
+        let copyOnly = chat.linkedCopy == true || message.linkedCopy == true
+        return MessageAbilities(canReply: chat.canReply && !copyOnly, canForward: !chat.request && !copyOnly,
+                                allowFiles: !chat.request && !copyOnly, showsDelivery: !chat.isSelfChat && !copyOnly,
+                                myID: model.profile?.id, copyOnly: copyOnly)
     }
 
     private var peer: Chat.Member? { chat.members.first { !$0.isMe && $0.role != "keeper" } }
@@ -186,7 +188,7 @@ struct ConversationView: View {
             if !Task.isCancelled { undoDelete = nil }
         }
         .task(id: chat.stableID) {
-            guard chat.direct, !chat.isSelfChat else { return }
+            guard chat.linkedCopy != true, chat.direct, !chat.isSelfChat else { return }
             await presenceStore.watch(model)
         }
         .dropDestination(for: URL.self) { urls, _ in
@@ -299,7 +301,7 @@ struct ConversationView: View {
     }
 
     @ViewBuilder private var callButtons: some View {
-        if chat.canReply && peer != nil {
+        if chat.canCall {
             Button { model.startCall(chat) } label: {
                 Label(chat.direct ? "Voice call \(chat.title)" : "Call everyone in \(chat.title)", systemImage: "phone")
             }
@@ -390,6 +392,9 @@ struct ConversationView: View {
     /// The status under the name: "Nearby" (ochre dot), "Online" (sea-glass dot), "4 people".
     private var subtitle: Subtitle? {
         let people = chat.members.filter { $0.role != "keeper" }.count
+        if chat.linkedCopy == true {
+            return .init(text: chat.canSendText ? "Text via your linked device" : "Read-only linked history")
+        }
         if !chat.active { return .init(text: "You’re no longer a member") }
         if chat.request { return .init(text: "Message request") }
         if chat.isSelfChat { return .init(text: "Private notes") }
@@ -408,7 +413,7 @@ struct ConversationView: View {
 
     /// The other person's first name when there is no live connection (SCREENS.md §4).
     private var unreachableName: String? {
-        guard chat.direct, chat.active, presenceStore.loaded, let peer,
+        guard chat.linkedCopy != true, chat.direct, chat.active, presenceStore.loaded, let peer,
               model.friends.contains(where: { $0.id == peer.id }),
               presenceStore.presence(for: chat) == nil else { return nil }
         return peer.name.split(separator: " ").first.map(String.init) ?? peer.name
@@ -457,7 +462,7 @@ struct ConversationView: View {
                         .buttonStyle(PillButtonStyle(kind: .quiet))
                         .disabled(loadingOlder)
                         .padding(.top, 4).padding(.bottom, Theme.Space.l)
-                    } else if loadedOnce {
+                    } else if loadedOnce && chat.linkedCopy != true {
                         OriginNote(chat: chat)
                     }
                     ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
@@ -474,11 +479,11 @@ struct ConversationView: View {
                                    joinsBelow: sameRun(message, next),
                                    highlighted: highlighted == message.id,
                                    editingThis: editing?.id == message.id,
-                                   abilities: abilities, handlers: handlers, compactActions: compactActions)
+                                   abilities: abilities(for: message), handlers: handlers, compactActions: compactActions)
                             .id(message.id)
                     }
                     ForEach(missedCalls) { call in
-                        MissedCallRow(call: call, callBack: chat.canReply && !inCall ? { model.startCall(chat) } : nil) {
+                        MissedCallRow(call: call, callBack: chat.canCall && !inCall ? { model.startCall(chat) } : nil) {
                             dismissedCalls.insert(call.id)
                         }
                     }
@@ -615,7 +620,7 @@ struct ConversationView: View {
             hasEarlier = page.count > count
             apply(Array(page.suffix(count)))
             #if DEBUG
-            if !loadedOnce && DebugHooks.replying { reply = messages.last { !$0.isMine && !$0.deleted } }
+            if !loadedOnce && DebugHooks.replying { reply = messages.last { !$0.isMine && !$0.deleted && $0.linkedCopy != true } }
             if !loadedOnce && DebugHooks.toast { undoDelete = "debug" }
             #endif
             loadedOnce = true
@@ -659,8 +664,8 @@ struct ConversationView: View {
                              decline: { respond("decline_request") },
                              allowReplies: { respond("allow_replies") },
                              block: { respond("decline_request", block: true) })
-            } else if chat.canReply {
-                if recording {
+            } else if chat.canSendText {
+                if recording && chat.canReply {
                     VoiceNoteRecorder(recipient: chat.title, use: { sendVoiceNote($0) }, inline: true,
                                       close: { recording = false })
                         .onChange(of: inCall) { _, active in if active { recording = false } }
@@ -696,7 +701,8 @@ struct ConversationView: View {
                                 editLast: editLast, escape: escape)
                 }
             } else {
-                Text(chat.active ? "You can read this chat, but only members can post."
+                Text(chat.linkedCopy == true ? "Read-only linked history" :
+                     chat.active ? "You can read this chat, but only members can post."
                                  : "You were removed from this chat, so you can’t send messages here.")
                     .mycelType(Theme.Typo.meta).foregroundStyle(Theme.ink3).multilineTextAlignment(.center)
                     .padding(Theme.Space.m)
@@ -710,7 +716,7 @@ struct ConversationView: View {
 
     /// Up arrow in an empty composer: edit the last message you can edit.
     private func editLast() -> Bool {
-        guard let last = messages.last(where: { abilities.canEdit($0) }) else { return false }
+        guard let last = messages.last(where: { abilities(for: $0).canEdit($0) }) else { return false }
         beginEdit(last)
         return true
     }
@@ -767,6 +773,7 @@ struct ConversationView: View {
     }
 
     private func add(_ what: ComposerAddition) {
+        guard chat.canReply else { return }
         switch what {
         case .photo: pickingMedia = true
         case .file: choosingFile = true
@@ -806,7 +813,7 @@ struct ConversationView: View {
     }
 
     private func send() {
-        guard canSend else { return }
+        guard canSend, chat.canSendText, chat.canReply || (reply == nil && editing == nil) else { return }
         if let editing { save(editing); return }
         let body = draft
         let replyID = reply?.id
@@ -838,6 +845,7 @@ struct ConversationView: View {
     }
 
     fileprivate func sendAttachment(_ file: URL, isPhoto: Bool, choice: AttachmentChoice) async throws {
+        guard chat.canReply else { throw MycelError("Use the original device to send files.") }
         let scoped = file.startAccessingSecurityScopedResource()
         defer { if scoped { file.stopAccessingSecurityScopedResource() } }
         var prepared: URL?

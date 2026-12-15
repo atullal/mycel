@@ -42,9 +42,10 @@ and confirmation getting back from the recipient.
 
 - Start a chat with a QR code or invitation. Review requests from new
   people. Send text, voice messages and files, or make a call.
-- Keep your identity on your device. You can link existing profiles and
-  share selected groups. Existing private chats stay on their original
-  devices. Both people can approve a new shared chat for future messages.
+- [Link devices you own](docs/USER_GUIDE.md#link-devices-or-move-a-profile).
+  The 0.1.1 downloads support selected groups. In current source builds,
+  both devices can also approve sharing chat text and personal notes.
+  Replies in a copied chat go through its original device when it reconnects.
 - Back up a profile locally and keep the recovery key separately. You
   need both to restore your identity and the history in the backup.
 - Choose **Local only** to restrict Mycel to local routes. Internet mode

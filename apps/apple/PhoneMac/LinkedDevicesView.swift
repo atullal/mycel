@@ -2,14 +2,16 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 private struct SharedGroup: Decodable, Identifiable { let id, title: String }
-private struct DevicePreview: Decodable { let step, name, id: String; let groups: [SharedGroup]; let expiresAt: Double }
+private struct DevicePreview: Decodable { let step, name, id: String; let groups: [SharedGroup]; let expiresAt: Double; let fullHistory: Bool? }
 private struct LinkStep: Decodable { let step, code, state: String?; let remaining: [SharedGroup]? }
-private struct LinkedDevice: Decodable, Identifiable { let id, name, role, state: String; let groups: [SharedGroup] }
+private struct LinkedDevice: Decodable, Identifiable { let id, name, role, state: String; let groups: [SharedGroup]; let fullHistory: Bool? }
 
 struct LinkedDevicesView: View {
     @EnvironmentObject private var model: ChatsModel
     @State private var devices: [LinkedDevice] = []
     @State private var groups: Set<String> = []
+    @State private var fullHistory = false
+    @State private var reviewedCode = ""
     @State private var input = ""
     @State private var preview: DevicePreview?
     @State private var output: LinkStep?
@@ -22,10 +24,14 @@ struct LinkedDevicesView: View {
     private var available: [Chat] { model.chats.filter { !$0.direct && !$0.isSelfChat && $0.active && !$0.request && $0.myRole == "admin" } }
     private let labels: [String: LocalizedStringKey] = ["accept": "Accept invitation", "authorize": "Authorize device", "finish": "Finish linking"]
 
+    private let historyNotice: LocalizedStringKey = "Only link devices you own and trust. Both can read past and future chat text, including private messages and notes. Either can send text as you through the original device when it reconnects. Files stay on the original device."
+    private let groupNotice: LocalizedStringKey = "The second device joins only the selected groups and can read their available history. Private chats and notes stay on their original devices. Choose this option for older apps."
+    private let membershipNotice: LocalizedStringKey = "Each profile keeps its own keys. Only selected groups add the second device as a separate member. Unlinking cannot erase copies already received."
+
     var body: some View {
         Page {
             Card(title: "Your devices",
-                 footer: "Both devices keep their profiles, private messages and personal notes. To share future private messages, ask the other person for approval in Chat info.") {
+                 footer: "Each profile keeps its own keys. Existing links keep their original sharing settings.") {
                 if devices.isEmpty {
                     CardRow(icon: "laptopcomputer", title: "This device only", showsDivider: false)
                 }
@@ -46,14 +52,17 @@ struct LinkedDevicesView: View {
         }
         .confirmationDialog("Unlink this device?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                             titleVisibility: .visible, presenting: removing) { device in
-            Button("Remove group access", role: .destructive) { update(device, "link_revoke") }
-        } message: { _ in Text("Mycel removes the shared group memberships as devices reconnect. Messages already received stay on the device.") }
+            Button("Unlink", role: .destructive) { update(device, "link_revoke") }
+        } message: { _ in Text("Unlinking ends sharing through this link. Group changes take effect as devices reconnect. Copies already received stay on each device.") }
     }
 
     private func deviceRow(_ device: LinkedDevice, last: Bool) -> some View {
-        VStack(spacing: 0) {
+        let scope = device.fullHistory == true ? String(localized: "Read and send texts") : String(localized: "Selected groups only")
+        let state = device.state == "linked" ? String(localized: "Linked")
+            : device.state == "revoking" ? String(localized: "Removing access") : String(localized: "Waiting to finish")
+        return VStack(spacing: 0) {
             CardRow(icon: device.role == "companion" ? "iphone" : "laptopcomputer", verbatim: device.name,
-                    detail: (device.state == "linked" ? "Linked" : "Waiting to finish")
+                    detail: state + " · " + scope
                         + (device.groups.isEmpty ? "" : " · " + device.groups.map(\.title).joined(separator: ", ")),
                     showsDivider: false) {
                 Button("Unlink") { removing = device }.buttonStyle(SecondaryButtonStyle(destructive: true))
@@ -134,30 +143,45 @@ struct LinkedDevicesView: View {
                     DetailsDisclosure { Text(preview.id).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink2).textSelection(.enabled) }
                 }
                 VStack(alignment: .leading, spacing: Theme.Space.s) {
-                    Label(preview.groups.isEmpty ? "No group messages will be shared." : "All past messages in the listed groups will be shared.", systemImage: "person.2")
-                    Label("Private chats and personal notes stay on their original devices.", systemImage: "lock")
+                    if preview.fullHistory == true {
+                        Label(historyNotice, systemImage: "lock")
+                        Label(membershipNotice, systemImage: "person.2")
+                    } else {
+                        Label(groupNotice, systemImage: "person.2")
+                    }
                 }
                 .mycelType(Theme.Typo.preview).foregroundStyle(Theme.ink2)
                 .fixedSize(horizontal: false, vertical: true)
                 Text("Expires at \(Date(timeIntervalSince1970: preview.expiresAt / 1000), style: .time)")
                     .font(Theme.meta).foregroundStyle(Theme.ink3)
                 HStack {
-                    Button(labels[preview.step] ?? "Continue") { run {
-                        let next: LinkStep = try await model.engine.call("link_confirm", ["code": input])
+                    Button(preview.fullHistory == true ? "Allow read and send" : (labels[preview.step] ?? "Continue")) { run {
+                        let next: LinkStep = try await model.engine.call("link_confirm", [
+                            "code": reviewedCode, "fullHistory": preview.fullHistory == true
+                        ])
+                        reviewedCode = ""
+                        fullHistory = false
                         output = next.code == nil ? nil : next
                         self.preview = nil
                         input = ""
                         copied = false
-                        status = next.step == "linked" ? "Device linked." : nil
+                        status = next.step == "linked" ? String(localized: "Device linked.") : nil
                     } }.buttonStyle(PrimaryButtonStyle())
-                    Button("Cancel") { self.preview = nil; input = "" }.buttonStyle(SecondaryButtonStyle())
+                    Button("Cancel") { self.preview = nil; input = ""; reviewedCode = "" }.buttonStyle(SecondaryButtonStyle())
                 }
             }
         } else {
-            Card(title: "Link a new device",
-                 footer: "The second device can read the full history of each selected group. You can link without sharing groups. Codes expire in ten minutes.") {
+            Card(title: "Link a new device", footer: fullHistory ? historyNotice : groupNotice) {
+                ToggleRow(icon: "text.bubble", "Read and send as me", isOn: $fullHistory, showsDivider: false)
+                    .accessibilityIdentifier("linkFullHistory")
+            }
+            if fullHistory {
+                Text(membershipNotice).font(Theme.meta).foregroundStyle(Theme.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Card(title: "Group membership", footer: "Choose up to 12 groups you manage. You can also link without joining any groups. Codes expire in ten minutes.") {
                 if available.isEmpty {
-                    CardRow(icon: "person.2", title: "No groups to share", detail: "Only groups you manage can be shared with a new device.", showsDivider: false)
+                    CardRow(icon: "person.2", title: "No groups you manage", detail: "You can link without adding the second device to a group.", showsDivider: false)
                 }
                 ForEach(Array(available.enumerated()), id: \.element.id) { index, chat in
                     ToggleRow(icon: "person.2", verbatim: chat.title, isOn: Binding(get: { groups.contains(chat.id) }, set: { chosen in
@@ -167,7 +191,9 @@ struct LinkedDevicesView: View {
                 }
             }
             Button("Link a new device") { run {
-                output = try await model.engine.call("link_offer", ["groups": groups.sorted()])
+                output = try await model.engine.call("link_offer", ["groups": groups.sorted(), "fullHistory": fullHistory])
+                fullHistory = false
+                groups.removeAll()
                 input = ""
                 scanning = false
                 copied = false
@@ -216,8 +242,12 @@ struct LinkedDevicesView: View {
     private func check(_ code: String) {
         guard !busy else { return }
         scanning = false
-        input = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        run { preview = try await model.engine.call("link_preview", ["code": input]) }
+        let value = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        input = value
+        run {
+            preview = try await model.engine.call("link_preview", ["code": value])
+            reviewedCode = value
+        }
     }
 
     private func update(_ device: LinkedDevice, _ command: String) {
@@ -230,7 +260,7 @@ struct LinkedDevicesView: View {
             else { output = nil }
             if let remaining = result.remaining, !remaining.isEmpty {
                 status = "Pending group changes: " + remaining.map(\.title).joined(separator: ", ")
-            } else if command == "link_revoke" { status = "Group access removed on this device." }
+            } else if command == "link_revoke" { status = String(localized: "Device unlinked.") }
         }
     }
 

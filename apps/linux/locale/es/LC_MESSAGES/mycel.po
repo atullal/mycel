@@ -445,3 +445,123 @@ msgstr "No se puede acceder al micrófono"
 
 msgid "Voice message"
 msgstr "Mensaje de voz"
+
+msgid "Read and send texts"
+msgstr "Leer y enviar mensajes"
+
+msgid "Selected groups only"
+msgstr "Solo los grupos elegidos"
+
+msgid "Read and send as me"
+msgstr "Leer y enviar en mi nombre"
+
+msgid "Allow read and send"
+msgstr "Permitir leer y enviar"
+
+msgid "Only link devices you own and trust. Both can read past and future chat text, including private messages and notes. Either can send text as you through the original device when it reconnects. Files stay on the original device."
+msgstr "Vincula solo dispositivos tuyos de confianza. Ambos pueden leer el texto anterior y futuro de todos los chats, incluidos los mensajes privados y las notas. Cualquiera de los dos puede enviar mensajes en tu nombre a través del dispositivo original cuando se vuelva a conectar. Los archivos quedan en el dispositivo original."
+
+msgid "Each profile keeps its own keys. Only selected groups add the second device as a separate member. Unlinking cannot erase copies already received."
+msgstr "Cada perfil conserva sus propias claves. Solo los grupos elegidos añaden el segundo dispositivo como miembro independiente. Desvincularlo no borra las copias ya recibidas."
+
+msgid "The second device joins only the selected groups and can read their available history. Private chats and notes stay on their original devices. Choose this option for older apps."
+msgstr "El segundo dispositivo se une solo a los grupos elegidos y puede leer su historial disponible. Los chats privados y las notas se quedan en sus dispositivos originales. Elige esta opción para versiones anteriores."
+
+msgid "Each profile keeps its own keys. Existing links keep their original sharing settings."
+msgstr "Cada perfil conserva sus propias claves. Los vínculos existentes mantienen su configuración original."
+
+msgid "Choose up to 12 groups you manage. You can also link without joining any groups. Codes expire in ten minutes."
+msgstr "Elige hasta 12 grupos que administres. También puedes vincular sin unirte a ningún grupo. Los códigos caducan en diez minutos."
+
+msgid "Group membership"
+msgstr "Participación en grupos"
+
+msgid "Unlinking ends sharing through this link. Group changes take effect as devices reconnect. Copies already received stay on each device."
+msgstr "Desvincular interrumpe el intercambio a través de este vínculo. Los cambios en los grupos se aplican al reconectarse los dispositivos. Cada dispositivo conserva las copias ya recibidas."
+
+msgid "Clearing this response cannot prevent the other device from approving a copy. Check Linked devices there and revoke access if needed."
+msgstr "Borrar la respuesta no impide que el otro dispositivo apruebe una copia. Revisa Dispositivos vinculados en ese dispositivo y revoca el acceso si es necesario."
+
+msgid "Link a device"
+msgstr "Vincular un dispositivo"
+
+msgid "Create code"
+msgstr "Crear código"
+
+msgid "No groups selected"
+msgstr "Ningún grupo seleccionado"
+
+msgid "Review device"
+msgstr "Revisar dispositivo"
+
+msgid "Expires"
+msgstr "Caduca"
+
+msgid "Accept invitation"
+msgstr "Aceptar invitación"
+
+msgid "Authorize device"
+msgstr "Autorizar dispositivo"
+
+msgid "Finish linking"
+msgstr "Terminar vinculación"
+
+msgid "Scan a linking code"
+msgstr "Escanear un código de vinculación"
+
+msgid "Enter a linking code"
+msgstr "Introducir un código de vinculación"
+
+msgid "Continue or cancel pending setup"
+msgstr "Continuar o cancelar la configuración pendiente"
+
+msgid "Continue on your other device"
+msgstr "Continuar en el otro dispositivo"
+
+msgid "Scan or paste this code in Linked devices on your other device. Keep the code private."
+msgstr "Escanea o pega este código en Dispositivos vinculados en el otro dispositivo. Mantén el código en privado."
+
+msgid "Copy linking code"
+msgstr "Copiar código de vinculación"
+
+msgid "Confirm"
+msgstr "Confirmar"
+
+msgid "I own and trust both devices"
+msgstr "Ambos dispositivos son míos y de confianza"
+
+msgid "Paste the code from the other device"
+msgstr "Pega el código del otro dispositivo"
+
+msgid "Revoke access"
+msgstr "Revocar acceso"
+
+msgid "Show final code"
+msgstr "Mostrar código final"
+
+msgid "Retry pending changes"
+msgstr "Reintentar cambios pendientes"
+
+msgid "No pending setup."
+msgstr "No hay configuraciones pendientes."
+
+msgid "Show code"
+msgstr "Mostrar código"
+
+msgid "Cancel setup"
+msgstr "Cancelar configuración"
+
+msgid "Review"
+msgstr "Revisar"
+
+msgid "Text via your linked device"
+msgstr "Texto a través de tu dispositivo vinculado"
+
+msgid "Read-only linked history"
+msgstr "Historial vinculado de solo lectura"
+
+msgid "Your linked device sends the text when it connects. Use the original device for calls and files."
+msgstr "Tu dispositivo vinculado envía el texto cuando se conecta. Usa el dispositivo original para llamadas y archivos."
+
+msgid "Waiting for linked device"
+msgstr "Esperando al dispositivo vinculado"

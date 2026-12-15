@@ -189,17 +189,39 @@ opening any attachment or link.
 
 ## Link devices or move a profile
 
-**To keep using both devices**, leave both profiles intact. In **Settings →
-Linked devices**, start a link and choose any groups you manage that you
-want to share. Accept the code on your second device. Enter the response on
-the first device, check the details and approve. Enter the final code on
-the second device. If 0.1.0 on Mac hides a code field, keep your data in
-place and see [linking help](https://mycel-chat.com/support/#link-devices).
+Keep both profiles, even if you've started conversations on each device.
+Open **Settings → Linked devices** on both. Only pair devices you control.
+Keep the codes private and check the other device before each approval.
 
-The selected groups can share their available history. Both devices keep
-their own identities, contacts, earlier private chats and personal notes.
-For future one-to-one messages, choose **Share with my other devices** in
-chat details. Both people must approve a new shared chat.
+1. Start on either device. In builds that offer **Read and send as me**,
+   turn it on to combine chat text and personal notes on both devices.
+   This gives each device permission to send text as you. You can leave
+   the groups list empty. Selecting a group adds a separate member.
+2. Enter the invitation on the second device and review the access.
+3. Enter its response on the first device and approve the same access.
+4. Enter the final code on the second device. Codes expire in ten minutes.
+   Keep both apps open and connected while they catch up.
+
+**How messages arrive.** A contact who already has one device can keep
+using that same chat. The original device passes the text to your other
+device and sends its replies. If it's offline, replies wait for it to
+reconnect. File names appear with the text. Open the original device for
+the files, photos and voice recordings. Copied chats support plain text
+up to 4,096 bytes. Calls and reactions require the original chat.
+
+Chats with the same contact key appear together on your devices. If the
+contact had separate chats with each profile, those chats remain separate
+on their side. Each pair shares its own history. To share another device's
+original conversations, link it directly. Unlinking stops future transfers
+through the link. It cannot erase copies on another device.
+
+**Older versions and group-only links.** The 0.1.1 downloads support
+selected groups and keep private chats and notes separate. Both people
+can approve a new shared chat for future one-to-one messages. Updating
+preserves existing link permissions. To change them, review any separate
+group memberships before unlinking and pairing again. If 0.1.0 on Mac
+hides a code field, keep your data in place and see
+[linking help](https://mycel-chat.com/support/#link-devices).
 
 **To replace a device**, open **Settings → Backup and recovery** and save
 an encrypted backup. Store its recovery key separately. Restore with both

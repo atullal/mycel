@@ -115,7 +115,9 @@ struct ComposerBar: View {
 
     private var box: some View {
         HStack(alignment: .bottom, spacing: Theme.Space.s) {
-            attachButton.opacity(editing == nil ? 1 : 0.4).disabled(editing != nil)
+            if chat.linkedCopy != true {
+                attachButton.opacity(editing == nil ? 1 : 0.4).disabled(editing != nil)
+            }
             VStack(alignment: .leading, spacing: 0) {
                 if let editing {
                     ComposerContext(editing: true, title: "Editing message", text: editing.text) { cancelEdit() }
@@ -290,7 +292,7 @@ struct ComposerBar: View {
 
     /// The "@partial" being typed at the end of the draft, if any.
     private var mentionQuery: String? {
-        guard !chat.direct, let at = draft.lastIndex(of: "@") else { return nil }
+        guard chat.linkedCopy != true, !chat.direct, let at = draft.lastIndex(of: "@") else { return nil }
         if at > draft.startIndex, !draft[draft.index(before: at)].isWhitespace { return nil }
         let partial = draft[draft.index(after: at)...]
         guard partial.count <= 24, !partial.contains("\n"), partial.filter({ $0 == " " }).count <= 1 else { return nil }

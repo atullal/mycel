@@ -227,7 +227,7 @@ struct ConversationDetails: View {
         .onExitCommand { if pages.isEmpty { close() } else { pop() } }
         #endif
         .task(id: "\(peer?.id ?? "")-\(pages.count)") {
-            guard let peer, !chat.request else { return }
+            guard let peer, !chat.request, chat.linkedCopy != true else { return }
             safety = try? await model.engine.call("contact_verification", ["id": peer.id])
         }
         .sheet(item: $sheet) { which in
@@ -308,10 +308,17 @@ struct ConversationDetails: View {
                 }
                 .padding(.top, Theme.Space.s)
                 quickActions
-                if !chat.direct && !chat.request { peopleCard }
-                if !chat.request { thisChatCard }
-                if chat.direct && !chat.request && peer != nil { securityCard }
-                endCard
+                if chat.linkedCopy == true {
+                    if chat.canSendText {
+                        Text("Your linked device sends the text when it connects. Use the original device for calls and files.")
+                            .font(Theme.body).foregroundStyle(Theme.ink2).fixedSize(horizontal: false, vertical: true)
+                    }
+                } else {
+                    if !chat.direct && !chat.request { peopleCard }
+                    if !chat.request { thisChatCard }
+                    if chat.direct && !chat.request && peer != nil { securityCard }
+                    endCard
+                }
                 if let status { StatusLine(text: status, isError: true).frame(maxWidth: .infinity, alignment: .leading) }
             }
             .padding(Theme.Space.l)
@@ -321,6 +328,9 @@ struct ConversationDetails: View {
     }
 
     private var subtitle: String? {
+        if chat.linkedCopy == true {
+            return chat.canSendText ? String(localized: "Text via your linked device") : String(localized: "Read-only linked history")
+        }
         if chat.request { return String(localized: "Message request") }
         if chat.isSelfChat { return String(localized: "Private notes") }
         if !chat.direct { return peopleCount }
@@ -330,11 +340,11 @@ struct ConversationDetails: View {
 
     private var quickActions: some View {
         HStack(alignment: .top, spacing: 0) {
-            if !chat.isSelfChat {
+            if chat.canCall {
                 DetailsQuickAction(icon: "phone", title: String(localized: "Audio")) { call(video: false) }
-                    .disabled(!chat.canReply || inCall).frame(maxWidth: .infinity)
+                    .disabled(inCall).frame(maxWidth: .infinity)
                 DetailsQuickAction(icon: "video", title: String(localized: "Video")) { call(video: true) }
-                    .disabled(!chat.canReply || inCall).frame(maxWidth: .infinity)
+                    .disabled(inCall).frame(maxWidth: .infinity)
             }
             DetailsQuickAction(icon: "magnifyingglass", title: String(localized: "Search")) { onSearch?() }
                 .disabled(onSearch == nil)
