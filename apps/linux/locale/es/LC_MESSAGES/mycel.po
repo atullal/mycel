@@ -4,7 +4,7 @@ msgstr ""
 "Language: es\n"
 "Language-Team: Spanish\n"
 "Last-Translator: Mycel contributors\n"
-"PO-Revision-Date: 2026-12-14 15:00-0500\n"
+"PO-Revision-Date: 2026-12-15 06:33-0500\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -13,20 +13,11 @@ msgstr ""
 msgid "Welcome"
 msgstr "Te damos la bienvenida"
 
-msgid "How do you want to connect?"
-msgstr "¿Cómo quieres conectarte?"
-
 msgid "Any network"
 msgstr "Cualquier red"
 
 msgid "Local only"
-msgstr "Solo red local"
-
-msgid "Connect nearby and over the internet."
-msgstr "Conéctate con dispositivos cercanos y por internet."
-
-msgid "Use nearby devices and the local network without internet discovery."
-msgstr "Usa dispositivos cercanos y la red local sin buscar contactos por internet."
+msgstr "Solo local"
 
 msgid "Messages that go from device to device"
 msgstr "Mensajes de un dispositivo a otro"
@@ -196,20 +187,8 @@ msgstr "Red"
 msgid "Restart Mycel"
 msgstr "Reiniciar Mycel"
 
-msgid "To switch to Local only"
-msgstr "Para usar solo la red local"
-
-msgid "To switch to Any network"
-msgstr "Para usar cualquier red"
-
 msgid "To switch"
 msgstr "Para cambiar"
-
-msgid "Reach people over"
-msgstr "Conectar por"
-
-msgid "Local only never uses the internet: the same network, peer‑to‑peer Wi‑Fi and Bluetooth. Changes apply the next time Mycel starts."
-msgstr "El modo local solo usa la red local, wifi directo y Bluetooth. Los cambios se aplicarán al reiniciar Mycel."
 
 msgid "Delivery"
 msgstr "Entrega"
@@ -220,27 +199,15 @@ msgstr "Dispositivo de entrega"
 msgid "Help deliver messages for others"
 msgstr "Ayudar a entregar mensajes de otros"
 
-msgid "Hold sealed messages for later delivery for up to seven days, up to 64 MiB."
-msgstr "Guarda hasta 64 MiB de mensajes cifrados durante siete días como máximo para entregarlos más tarde."
-
 msgid "Forward live traffic"
 msgstr "Reenviar tráfico en directo"
 
 msgid "Pass encrypted traffic between connected devices without saving it for later."
 msgstr "Transmite tráfico cifrado entre dispositivos conectados sin guardarlo."
 
-msgid "File cache for others"
-msgstr "Caché de archivos de otros"
-
 #, python-brace-format
 msgid "{n:.1f} MiB used for encrypted files outside your chats."
 msgstr "{n:.1f} MiB para archivos cifrados ajenos a tus chats."
-
-msgid "Lowering the limit frees space. Files in your conversations stay on this device."
-msgstr "Al reducir el límite liberas espacio. Los archivos de tus chats se conservan."
-
-msgid "Stop all delivery help"
-msgstr "Desactivar toda la ayuda de entrega"
 
 msgid "Stop helping with delivery?"
 msgstr "¿Dejar de ayudar con las entregas?"
@@ -299,12 +266,6 @@ msgstr "Mycel crea los avisos en este dispositivo. El servicio de activación no
 msgid "Linked devices"
 msgstr "Dispositivos vinculados"
 
-msgid "Each device keeps its own notes and existing chats. You choose which groups to share."
-msgstr "Cada dispositivo conserva sus notas y chats. Tú eliges qué grupos compartir."
-
-msgid "Selected groups include past messages. Your existing private chats and notes stay on this device. Sharing future private messages requires the other person’s approval."
-msgstr "Los grupos incluyen mensajes anteriores. Tus chats privados y notas se quedan en este dispositivo. Para compartir futuros mensajes privados, la otra persona debe dar su aprobación."
-
 msgid "Message info"
 msgstr "Información del mensaje"
 
@@ -349,12 +310,6 @@ msgid "{n} hour"
 msgid_plural "{n} hours"
 msgstr[0] "{n} hora"
 msgstr[1] "{n} horas"
-
-#, python-brace-format
-msgid "Holding {n} message for others, kept for up to {d}."
-msgid_plural "Holding {n} messages for others, kept for up to {d}."
-msgstr[0] "Se conserva {n} mensaje para otras personas durante un máximo de {d}."
-msgstr[1] "Se conservan {n} mensajes para otras personas durante un máximo de {d}."
 
 #, python-brace-format
 msgid "{n} person"
@@ -571,3 +526,1140 @@ msgstr "Compartir historial de chats"
 
 msgid "Both devices keep their current groups. Approve the change on both devices to share past and future chat text and notes, and to send messages as you."
 msgstr "Ambos dispositivos conservan sus grupos actuales. Aprueba el cambio en ambos para compartir el texto de los chats pasados y futuros, las notas y el permiso para enviar mensajes en tu nombre."
+
+msgid "Audio"
+msgstr "Voz"
+
+msgid "Video"
+msgstr "Vídeo"
+
+msgid "Add people"
+msgstr "Añadir personas"
+
+msgid "Admin"
+msgstr "Admin."
+
+msgid "You"
+msgstr "Tú"
+
+msgid "Remove from group chat"
+msgstr "Quitar del grupo"
+
+#, python-brace-format
+msgid "Remove {person}?"
+msgstr "¿Quitar a {person} del grupo?"
+
+#, python-brace-format
+msgid "They stop getting new messages in {group}."
+msgstr "Dejará de recibir los mensajes nuevos de {group}."
+
+msgid "Remove"
+msgstr "Quitar"
+
+msgid "See all people"
+msgstr "Ver participantes"
+
+msgid "Chat archived"
+msgstr "Chat archivado"
+
+msgid "Chat moved back to Chats"
+msgstr "El chat vuelve a aparecer en Chats"
+
+msgid "This chat"
+msgstr "Este chat"
+
+msgid "Pin to top"
+msgstr "Fijar arriba"
+
+msgid "Mute notifications"
+msgstr "Silenciar avisos"
+
+msgid "Shared media and files"
+msgstr "Archivos compartidos"
+
+msgid "Unarchive"
+msgstr "Desarchivar"
+
+msgid "Archive"
+msgstr "Archivar"
+
+msgid "Rename group chat"
+msgstr "Cambiar nombre del grupo"
+
+msgid "Save"
+msgstr "Guardar"
+
+#, python-brace-format
+msgid "Use {person}’s device?"
+msgstr "¿Usar el dispositivo de {person}?"
+
+msgid "This device stores encrypted messages for this chat and passes them on when it can."
+msgstr "Este dispositivo guarda mensajes cifrados de este chat y los reenvía cuando puede."
+
+msgid "Use"
+msgstr "Usar"
+
+msgid "Security"
+msgstr "Seguridad"
+
+msgid "Safety code"
+msgstr "Código de seguridad"
+
+msgid "Not checked"
+msgstr "Sin verificar"
+
+msgid "Checked"
+msgstr "Verificado"
+
+msgid "Share with my other devices"
+msgstr "Compartir en mis dispositivos"
+
+#, python-brace-format
+msgid "Block {person}"
+msgstr "Bloquear a {person}"
+
+#, python-brace-format
+msgid "Block {person}?"
+msgstr "¿Bloquear a {person}?"
+
+msgid "Hide this chat and silence their calls and new invitations. Shared group chats stay visible. Unblocking shows the synced history."
+msgstr "Se ocultará este chat y se silenciarán sus llamadas y nuevas invitaciones. Los grupos en común seguirán visibles. Al desbloquear a esta persona, volverás a ver el historial sincronizado."
+
+msgid "Block"
+msgstr "Bloquear"
+
+msgid "Leave group chat"
+msgstr "Salir del grupo"
+
+#, python-brace-format
+msgid "Leave {group}?"
+msgstr "¿Salir de {group}?"
+
+msgid "You stop getting its messages. Someone can add you again."
+msgstr "Dejarás de recibir mensajes del grupo. Podrán volver a añadirte."
+
+msgid "Leave"
+msgstr "Salir"
+
+msgid "Unknown chat color"
+msgstr "Color de chat desconocido"
+
+msgid "How should Mycel connect?"
+msgstr "¿Cómo quieres conectar Mycel?"
+
+msgid "Reach people nearby and over the internet, even through other devices."
+msgstr "Conéctate con personas cercanas y por internet, incluso a través de otros dispositivos."
+
+msgid "Use the local network or Bluetooth when available. No internet connection needed."
+msgstr "Usa la red local o Bluetooth si está disponible. No necesitas internet."
+
+msgid "Switch to Local only"
+msgstr "Cambiar a Solo local"
+
+msgid "Switch to Any network"
+msgstr "Cambiar a Cualquier red"
+
+msgid "Connection"
+msgstr "Conexión"
+
+msgid "Local only uses the local network or Bluetooth when available. Restart Mycel to apply changes."
+msgstr "Solo local usa la red local o Bluetooth si está disponible. Reinicia Mycel para aplicar los cambios."
+
+#, python-brace-format
+msgid "Holding {n} batch of messages for up to {d}."
+msgid_plural "Holding {n} batches of messages for up to {d}."
+msgstr[0] "Se conserva {n} lote de mensajes durante un máximo de {d}."
+msgstr[1] "Se conservan {n} lotes de mensajes durante un máximo de {d}."
+
+msgid "Devices carrying messages can see sender and recipient IDs, timing and approximate sizes."
+msgstr "Los dispositivos que transportan mensajes pueden ver los identificadores del remitente y del destinatario, la hora y el tamaño aproximado."
+
+msgid "Carry up to 64 MiB of encrypted messages for up to 7 days."
+msgstr "Guarda hasta 64 MiB de mensajes cifrados durante un máximo de 7 días."
+
+msgid "Couldn’t change forwarding"
+msgstr "No se pudo cambiar el reenvío"
+
+#, python-brace-format
+msgid "{n} MiB"
+msgstr "{n} MiB"
+
+msgid "Files for others"
+msgstr "Archivos para otros"
+
+msgid "Choose how much space to use for other people’s encrypted files. Off clears the cache and keeps your own files."
+msgstr "Elige cuánto espacio reservar para archivos cifrados de otras personas. Al desactivar esta opción se borra la caché y se conservan tus archivos."
+
+msgid "Stop forwarding and storage"
+msgstr "Dejar de reenviar y almacenar"
+
+msgid "Couldn’t turn on the wake service"
+msgstr "No se pudo activar el servicio"
+
+msgid "Wake contacts’ phones?"
+msgstr "¿Activar los teléfonos de tus contactos?"
+
+#, python-brace-format
+msgid "When you send a message or call, Mycel can ask {host} to wake your contacts’ phones. The service sees your IP address, the sender and recipient device IDs and the time of each request. It can’t read messages or chat names."
+msgstr "Cuando envías un mensaje o llamas, Mycel puede pedir a {host} que active los teléfonos de tus contactos. El servicio ve tu dirección IP, los identificadores de los dispositivos de origen y destino y la hora de cada solicitud. No puede leer los mensajes ni los nombres de los chats."
+
+msgid "Turn on"
+msgstr "Activar"
+
+msgid "Wake contacts’ phones"
+msgstr "Activar los teléfonos de tus contactos"
+
+#, python-brace-format
+msgid "Uses {host} for messages and calls. Requires Any network."
+msgstr "Usa {host} para mensajes y llamadas. Requiere la opción Cualquier red."
+
+msgid "Add members"
+msgstr "Añadir participantes"
+
+msgid "Add someone to your contacts first."
+msgstr "Primero añade a alguien a tus contactos."
+
+msgid "Group name"
+msgstr "Nombre del grupo"
+
+msgid "Group"
+msgstr "Grupo"
+
+msgid "Choose at least one person and enter a group name."
+msgstr "Selecciona al menos a una persona y escribe un nombre para el grupo."
+
+msgid "Choose someone."
+msgstr "Selecciona a una persona."
+
+msgid "Create a group"
+msgstr "Crear un grupo"
+
+msgid "Add"
+msgstr "Añadir"
+
+msgid "Create"
+msgstr "Crear"
+
+#, python-brace-format
+msgid "Unblock {person}"
+msgstr "Desbloquear a {person}"
+
+msgid "No blocked people"
+msgstr "No hay personas bloqueadas"
+
+#, python-brace-format
+msgid "You checked this code with {person}."
+msgstr "Verificaste este código con {person}."
+
+#, python-brace-format
+msgid "Compare this code with {person} in person or on a trusted call."
+msgstr "Compara este código con {person} en persona o en una llamada de confianza."
+
+msgid "The codes match"
+msgstr "Los códigos coinciden"
+
+msgid "Choose devices that can read and send future messages. Both people must approve. Prior messages stay in this chat."
+msgstr "Elige qué dispositivos podrán leer y enviar mensajes nuevos. Las dos personas deben aprobarlo. Los mensajes anteriores se quedan en este chat."
+
+msgid "Share future messages"
+msgstr "Compartir mensajes nuevos"
+
+msgid "Send request"
+msgstr "Enviar solicitud"
+
+msgid "Send approval"
+msgstr "Enviar aprobación"
+
+msgid "Open shared chat"
+msgstr "Abrir chat compartido"
+
+msgid "Device sharing"
+msgstr "Compartir con otros dispositivos"
+
+msgid "Send this request in your existing chat so they can review it."
+msgstr "Envía la solicitud en este chat para que la otra persona pueda revisarla."
+
+msgid "Send this approval in your existing chat so they can review it."
+msgstr "Envía tu aprobación en este chat para que la otra persona pueda revisarla."
+
+msgid "Waiting for the shared chat"
+msgstr "Esperando el chat compartido"
+
+msgid "Try again when they’re reachable."
+msgstr "Vuelve a intentarlo cuando puedas conectar con la otra persona."
+
+msgid "Try again"
+msgstr "Reintentar"
+
+msgid "No devices selected by the other person"
+msgstr "La otra persona no seleccionó dispositivos"
+
+msgid "Approve device sharing?"
+msgstr "¿Aprobar el uso compartido con otros dispositivos?"
+
+msgid "Future messages will use a separate shared chat."
+msgstr "Los mensajes nuevos se enviarán en otro chat compartido."
+
+msgid "Approve"
+msgstr "Aprobar"
+
+msgid "Awaiting confirmation"
+msgstr "Esperando confirmación"
+
+msgid "Sent"
+msgstr "Enviado"
+
+msgid "Delivered"
+msgstr "Entregado"
+
+msgid "Read"
+msgstr "Leído"
+
+msgid "No other recipients for this message."
+msgstr "Este mensaje no tiene otros destinatarios."
+
+msgid "Couldn’t load message info"
+msgstr "No se pudo cargar la información del mensaje"
+
+msgid "Couldn’t forward message"
+msgstr "No se pudo reenviar el mensaje"
+
+msgid "Forward to"
+msgstr "Reenviar a"
+
+msgid "No chats available for forwarding."
+msgstr "No hay chats disponibles para reenviar el mensaje."
+
+msgid "Couldn’t load earlier messages"
+msgstr "No se pudieron cargar los mensajes anteriores"
+
+msgid "Search messages and file names"
+msgstr "Buscar mensajes y nombres de archivo"
+
+msgid "Couldn’t search this chat"
+msgstr "No se pudo buscar en este chat"
+
+msgid "Search this chat"
+msgstr "Buscar en este chat"
+
+msgid "Earlier messages"
+msgstr "Mensajes anteriores"
+
+msgid "No earlier messages."
+msgstr "No hay mensajes anteriores."
+
+msgid "No matching messages."
+msgstr "No se encontraron mensajes."
+
+msgid "Search results"
+msgstr "Resultados de la búsqueda"
+
+msgid "Chat history"
+msgstr "Historial del chat"
+
+msgid "Couldn’t open chat history"
+msgstr "No se pudo abrir el historial del chat"
+
+msgid "Today"
+msgstr "Hoy"
+
+msgid "Yesterday"
+msgstr "Ayer"
+
+msgid "bytes"
+msgstr "bytes"
+
+msgid "Message"
+msgstr "Mensaje"
+
+msgid "Mycel couldn’t open your profile"
+msgstr "Mycel no ha podido abrir tu perfil"
+
+msgid "New chat    Ctrl+N\nFind    Ctrl+F\nSettings    Ctrl+,\nBack    Alt+Left\nQuit    Ctrl+Q"
+msgstr "Nuevo chat    Ctrl+N\nBuscar    Ctrl+F\nAjustes    Ctrl+,\nAtrás    Alt+Izquierda\nSalir    Ctrl+Q"
+
+msgid "Receive messages and calls when the window is closed."
+msgstr "Recibe mensajes y llamadas con la ventana cerrada."
+
+msgid "Couldn’t change sign-in settings"
+msgstr "No se han podido cambiar los ajustes de inicio de sesión"
+
+msgid "Move and zoom your photo"
+msgstr "Mueve la foto y ajusta el zoom"
+
+msgid "Choose photo"
+msgstr "Elegir foto"
+
+msgid "Remove photo"
+msgstr "Quitar foto"
+
+msgid "Remove your photo?"
+msgstr "¿Quitar tu foto?"
+
+msgid "Your photo"
+msgstr "Tu foto"
+
+msgid "Change your photo"
+msgstr "Cambiar tu foto"
+
+msgid "Photo"
+msgstr "Foto"
+
+msgid "Only a single profile stored in the default folder with a local key can be moved."
+msgstr "Solo puedes mover un perfil si es el único de la carpeta predeterminada y tiene una clave local."
+
+msgid "Couldn’t move this profile to Trash"
+msgstr "No se ha podido mover este perfil a la papelera"
+
+msgid "Move this profile to Trash?"
+msgstr "¿Mover este perfil a la papelera?"
+
+msgid "Mycel will restart with a new profile. Your chats, photos and identity key remain in Trash until you empty it. Your contacts and linked devices keep their copies."
+msgstr "Mycel se reiniciará con un perfil nuevo. Tus chats, fotos y clave de identidad seguirán en la papelera hasta que la vacíes. Tus contactos y dispositivos vinculados conservarán sus copias."
+
+#, python-brace-format
+msgid "{title} – Mycel"
+msgstr "{title} – Mycel"
+
+msgid "Mycel"
+msgstr "Mycel"
+
+msgid "Couldn’t finish that"
+msgstr "No se ha podido completar la acción"
+
+msgid "Choose file"
+msgstr "Elegir archivo"
+
+msgid "Event delivery interrupted"
+msgstr "Se ha interrumpido la entrega de eventos"
+
+msgid "Chats couldn’t refresh"
+msgstr "No se han podido actualizar los chats"
+
+msgid "Clear search"
+msgstr "Borrar búsqueda"
+
+msgid "No message requests"
+msgstr "No hay solicitudes de mensajes"
+
+msgid "Nothing archived"
+msgstr "No hay chats archivados"
+
+msgid "Wants to message you"
+msgstr "Quiere enviarte un mensaje"
+
+msgid "Draft"
+msgstr "Borrador"
+
+msgid "Request"
+msgstr "Solicitud"
+
+msgid "nearby"
+msgstr "cerca"
+
+msgid "online"
+msgstr "en línea"
+
+msgid "message request"
+msgstr "solicitud de mensaje"
+
+msgid "pinned"
+msgstr "fijado"
+
+msgid "muted"
+msgstr "silenciado"
+
+msgid "inactive"
+msgstr "inactivo"
+
+msgid "typing"
+msgstr "escribiendo"
+
+#, python-brace-format
+msgid "Draft: {text}"
+msgstr "Borrador: {text}"
+
+#, python-brace-format
+msgid "You: {text}"
+msgstr "Tú: {text}"
+
+#, python-brace-format
+msgid "{name}, nearby"
+msgstr "{name}, cerca"
+
+msgid "Add this person?"
+msgstr "¿Añadir a esta persona?"
+
+msgid "Someone nearby has hidden their name. Add them to your contacts to start a chat."
+msgstr "Alguien cerca de ti ha ocultado su nombre. Añade a esa persona a tus contactos para iniciar un chat."
+
+#, python-brace-format
+msgid "Add {name}?"
+msgstr "¿Añadir a {name}?"
+
+#, python-brace-format
+msgid "{name} is nearby. Add them to your contacts to start a chat."
+msgstr "{name} está cerca. Añade a esta persona a tus contactos para iniciar un chat."
+
+msgid "Typing…"
+msgstr "Escribiendo…"
+
+#, python-brace-format
+msgid "{name} is typing…"
+msgstr "{name} está escribiendo…"
+
+msgid "No chats yet"
+msgstr "Aún no hay chats"
+
+msgid "Add someone by their code, or meet nearby and swap codes in person."
+msgstr "Añade a alguien con su código o intercambia códigos en persona."
+
+msgid "Start a chat"
+msgstr "Iniciar un chat"
+
+msgid "No chat open"
+msgstr "No hay ningún chat abierto"
+
+msgid "Choose a chat from the list, or start a new one."
+msgstr "Elige un chat de la lista o inicia uno nuevo."
+
+#, python-brace-format
+msgid "You can still send messages. Other Mycel devices can pass them along to {name}."
+msgstr "Puedes seguir enviando mensajes. Otros dispositivos con Mycel pueden hacerlos llegar a {name}."
+
+msgid "You can read this chat but no longer send to it."
+msgstr "Puedes leer este chat, pero ya no puedes enviar mensajes."
+
+#, python-brace-format
+msgid "{name} isn’t in your contacts. Accept to reply and add them."
+msgstr "{name} no está en tus contactos. Acepta la solicitud para responder y añadir a esta persona."
+
+msgid "Accept"
+msgstr "Aceptar"
+
+msgid "Private notes saved in this profile."
+msgstr "Notas privadas guardadas en este perfil."
+
+msgid "End-to-end encrypted. Messages go between the members’ devices."
+msgstr "Cifrado de extremo a extremo. Los mensajes se envían entre los dispositivos del grupo."
+
+msgid "End-to-end encrypted. Messages go from device to device."
+msgstr "Cifrado de extremo a extremo. Los mensajes van de un dispositivo a otro."
+
+msgid "Save notes, links and files here."
+msgstr "Guarda aquí notas, enlaces y archivos."
+
+msgid "No messages yet"
+msgstr "Aún no hay mensajes"
+
+msgid "Say hello. Your first message starts the chat."
+msgstr "Saluda para iniciar el chat."
+
+msgid "Someone"
+msgstr "Alguien"
+
+msgid "You deleted this message"
+msgstr "Has eliminado este mensaje"
+
+msgid "Message deleted"
+msgstr "Mensaje eliminado"
+
+msgid "Device sharing request"
+msgstr "Solicitud para compartir el chat en otros dispositivos"
+
+msgid "Review device sharing"
+msgstr "Revisar dispositivos"
+
+msgid "Waiting"
+msgstr "En espera"
+
+msgid "Edited"
+msgstr "Editado"
+
+msgid "Earlier message"
+msgstr "Mensaje anterior"
+
+msgid "Quoted message"
+msgstr "Mensaje citado"
+
+#, python-brace-format
+msgid "Reply to {name}: {text}"
+msgstr "Respuesta a {name}: {text}"
+
+#, python-brace-format
+msgid "{emoji}, {n} reaction"
+msgid_plural "{emoji}, {n} reactions"
+msgstr[0] "{emoji}, {n} reacción"
+msgstr[1] "{emoji}, {n} reacciones"
+
+msgid "Couldn’t load this photo."
+msgstr "No se ha podido cargar esta foto."
+
+#, python-brace-format
+msgid "Photo: {name}"
+msgstr "Foto: {name}"
+
+msgid "Download"
+msgstr "Descargar"
+
+msgid "Pause voice message"
+msgstr "Pausar mensaje de voz"
+
+msgid "Play voice message"
+msgstr "Reproducir mensaje de voz"
+
+#, python-brace-format
+msgid "Voice message, {length}"
+msgstr "Mensaje de voz, {length}"
+
+msgid "This voice message can’t be played here."
+msgstr "No se puede reproducir aquí este mensaje de voz."
+
+msgid "Add an attachment"
+msgstr "Añadir un archivo adjunto"
+
+msgid "Send"
+msgstr "Enviar"
+
+msgid "Save edit"
+msgstr "Guardar cambios"
+
+msgid "Photo without location"
+msgstr "Foto sin ubicación"
+
+msgid "Take a photo"
+msgstr "Hacer una foto"
+
+msgid "File"
+msgstr "Archivo"
+
+msgid "Mention someone"
+msgstr "Mencionar a alguien"
+
+msgid "Editing message"
+msgstr "Editando mensaje"
+
+msgid "Replying"
+msgstr "Respondiendo"
+
+#, python-brace-format
+msgid "Replying to {name}"
+msgstr "Respondiendo a {name}"
+
+msgid "Attachment"
+msgstr "Adjunto"
+
+msgid "Message not sent"
+msgstr "Mensaje sin enviar"
+
+msgid "Message is still in your draft"
+msgstr "El mensaje sigue en el borrador"
+
+msgid "Disable"
+msgstr "Desactivar"
+
+msgid "Move to Trash"
+msgstr "Mover a la papelera"
+
+msgid "Nothing here yet"
+msgstr "Aún no hay nada aquí"
+
+msgid "yourself"
+msgstr "tu propio mensaje"
+
+msgid "Reply"
+msgstr "Responder"
+
+msgid "Forward"
+msgstr "Reenviar"
+
+msgid "Edit"
+msgstr "Editar"
+
+msgid "Message hidden"
+msgstr "Mensaje oculto"
+
+msgid "Undo"
+msgstr "Deshacer"
+
+msgid "Delete for me"
+msgstr "Eliminar para mí"
+
+msgid "Delete for everyone"
+msgstr "Eliminar para todos"
+
+msgid "Delete for everyone?"
+msgstr "¿Eliminar para todos?"
+
+msgid "This message will be removed when the others’ devices sync."
+msgstr "El mensaje se eliminará cuando se sincronicen los dispositivos de los demás."
+
+msgid "Delete"
+msgstr "Eliminar"
+
+msgid "This device"
+msgstr "Este dispositivo"
+
+msgid "Message requests"
+msgstr "Solicitudes de mensajes"
+
+msgid "Archived chats"
+msgstr "Chats archivados"
+
+msgid "Keyboard shortcuts"
+msgstr "Atajos de teclado"
+
+msgid "Quit Mycel"
+msgstr "Salir de Mycel"
+
+msgid "Message yourself"
+msgstr "Mensaje para ti"
+
+msgid "Contacts"
+msgstr "Contactos"
+
+msgid "Waiting to connect"
+msgstr "Esperando conexión"
+
+msgid "Add someone with their code, or find them nearby, to start a chat."
+msgstr "Añade a alguien con su código o busca a personas cercanas para iniciar un chat."
+
+msgid "No matches"
+msgstr "Sin resultados"
+
+msgid "Someone nearby"
+msgstr "Alguien cerca de ti"
+
+msgid "No one nearby right now"
+msgstr "No hay nadie cerca ahora"
+
+msgid "Your name and photo, as your contacts see them"
+msgstr "Tu nombre y tu foto tal como los ven tus contactos"
+
+msgid "People nearby see your name while Mycel is open."
+msgstr "Las personas cercanas ven tu nombre mientras Mycel está abierto."
+
+msgid "Read receipts"
+msgstr "Confirmaciones de lectura"
+
+msgid "System"
+msgstr "Sistema"
+
+msgid "Light"
+msgstr "Claro"
+
+msgid "Dark"
+msgstr "Oscuro"
+
+msgid "Theme"
+msgstr "Tema"
+
+msgid "Devices and backup"
+msgstr "Dispositivos y copias de seguridad"
+
+msgid "Protect identity in desktop keyring"
+msgstr "Proteger tu identidad con el depósito de claves"
+
+msgid "Move this profile to Trash"
+msgstr "Mover este perfil a la papelera"
+
+msgid "About"
+msgstr "Acerca de"
+
+msgid "Couldn’t open the website"
+msgstr "No se ha podido abrir el sitio web"
+
+msgid "App privacy"
+msgstr "Privacidad de la app"
+
+msgid "Terms of use"
+msgstr "Condiciones de uso"
+
+msgid "Help and report abuse"
+msgstr "Ayuda y denuncias"
+
+#, python-brace-format
+msgid "Version {x}"
+msgstr "Versión {x}"
+
+msgid "Couldn’t open Settings"
+msgstr "No se han podido abrir los ajustes"
+
+msgid "Couldn’t update alerts"
+msgstr "No se han podido actualizar los avisos"
+
+msgid "Couldn’t save your name"
+msgstr "No se ha podido guardar tu nombre"
+
+msgid "Backup and recovery"
+msgstr "Copia de seguridad y recuperación"
+
+msgid "Create encrypted backup"
+msgstr "Crear copia de seguridad cifrada"
+
+msgid "Restore a backup"
+msgstr "Restaurar una copia de seguridad"
+
+msgid "Import older Mycel profile"
+msgstr "Importar un perfil anterior de Mycel"
+
+msgid "Restart Mycel?"
+msgstr "¿Reiniciar Mycel?"
+
+msgid "Restart"
+msgstr "Reiniciar"
+
+msgid "This ends your call."
+msgstr "La llamada finalizará."
+
+msgid "Copy"
+msgstr "Copiar"
+
+msgid "Diagnostics"
+msgstr "Diagnóstico"
+
+msgid "Copied"
+msgstr "Copiado"
+
+msgid "Incoming call"
+msgstr "Llamada entrante"
+
+msgid "Missed call"
+msgstr "Llamada perdida"
+
+msgid "{name} wants to message you"
+msgstr "{name} quiere enviarte un mensaje"
+
+msgid "New message request"
+msgstr "Nueva solicitud de mensaje"
+
+msgid "{name} invited you to {group}"
+msgstr "{name} te ha invitado a {group}"
+
+msgid "{n} new message"
+msgid_plural "{n} new messages"
+msgstr[0] "{n} mensaje nuevo"
+msgstr[1] "{n} mensajes nuevos"
+
+msgid "New message"
+msgstr "Nuevo mensaje"
+
+msgid "File: {name}"
+msgstr "Archivo: {name}"
+
+msgid "{name}: {text}"
+msgstr "{name}: {text}"
+
+msgid "Decline"
+msgstr "Rechazar"
+
+msgid "Answer"
+msgstr "Contestar"
+
+msgid "Call Back"
+msgstr "Devolver la llamada"
+
+msgid "Mark as Read"
+msgstr "Marcar como leído"
+
+msgid "Import this profile?"
+msgstr "¿Importar este perfil?"
+
+msgid "Close the older Mycel app first. Mycel will copy its identity and chats."
+msgstr "Cierra primero la versión anterior de Mycel. Se copiarán la identidad y los chats de ese perfil."
+
+msgid "Import"
+msgstr "Importar"
+
+msgid "Couldn’t import the profile"
+msgstr "No se ha podido importar el perfil"
+
+msgid "Choose your previous Mycel profile"
+msgstr "Elige tu perfil anterior de Mycel"
+
+msgid "Couldn’t restore the backup"
+msgstr "No se ha podido restaurar la copia"
+
+msgid "Restore a profile"
+msgstr "Restaurar un perfil"
+
+msgid "Enter your recovery key. Keep your previous profile on this computer."
+msgstr "Introduce tu clave de recuperación. Conserva tu perfil anterior en este ordenador."
+
+msgid "Restore"
+msgstr "Restaurar"
+
+msgid "Recovery key"
+msgstr "Clave de recuperación"
+
+msgid "Save your recovery key"
+msgstr "Guarda tu clave de recuperación"
+
+msgid "Keep this key separately. You need it to open the backup."
+msgstr "Guarda esta clave por separado. La necesitarás para abrir la copia de seguridad."
+
+msgid "Copy key"
+msgstr "Copiar clave"
+
+msgid "Couldn’t export the backup"
+msgstr "No se ha podido exportar la copia de seguridad"
+
+msgid "Restore encrypted backup"
+msgstr "Restaurar una copia cifrada"
+
+msgid "Choose"
+msgstr "Elegir"
+
+msgid "Export encrypted backup"
+msgstr "Exportar una copia cifrada"
+
+msgid "Copy it to this computer first, then choose it again."
+msgstr "Cópialo primero en este ordenador y vuelve a elegirlo."
+
+msgid "Choose a file on this computer"
+msgstr "Elige un archivo de este ordenador"
+
+msgid "Images"
+msgstr "Imágenes"
+
+msgid "Try Again"
+msgstr "Reintentar"
+
+msgid "Call Without Video"
+msgstr "Llamar sin vídeo"
+
+msgid "Can’t Reach a Camera"
+msgstr "Cámara no disponible"
+
+msgid "Mycel can’t reach a camera. Check it’s connected and allowed in Settings › Privacy › Camera."
+msgstr "Mycel no puede acceder a la cámara. Comprueba que esté conectada y que tenga permiso en Ajustes › Privacidad › Cámara."
+
+msgid "Attach files"
+msgstr "Adjuntar archivos"
+
+msgid "Choose photos"
+msgstr "Elegir fotos"
+
+msgid "Attach"
+msgstr "Adjuntar"
+
+msgid "Couldn’t attach that"
+msgstr "No se ha podido adjuntar"
+
+msgid "Install zbar-tools to scan an image."
+msgstr "Instala zbar-tools para escanear una imagen."
+
+msgid "No QR code found in this image."
+msgstr "No se ha encontrado ningún código QR en esta imagen."
+
+msgid "Couldn’t read a code"
+msgstr "No se ha podido leer el código"
+
+msgid "Open"
+msgstr "Abrir"
+
+msgid "Use your desktop keyring?"
+msgstr "¿Usar el depósito de claves del sistema?"
+
+msgid "Future launches need this keyring. Keep a separate encrypted recovery backup."
+msgstr "Necesitarás el depósito de claves cada vez que abras Mycel. Guarda una copia de seguridad cifrada por separado."
+
+msgid "Use keyring"
+msgstr "Usar depósito"
+
+msgid "Your desktop keyring holds the device key"
+msgstr "La clave del dispositivo se ha guardado en el depósito de claves del sistema"
+
+msgid "Future invitations from this identity will be blocked."
+msgstr "Se bloquearán las próximas invitaciones de esta identidad."
+
+msgid "Block sender?"
+msgstr "¿Bloquear al remitente?"
+
+msgid "Devices selected by {name}"
+msgstr "Dispositivos que ha elegido {name}"
+
+msgid "Your selected devices"
+msgstr "Dispositivos que has elegido"
+
+msgid "None selected"
+msgstr "Ninguno"
+
+msgid "Your linked devices"
+msgstr "Tus dispositivos vinculados"
+
+msgid "You have no linked devices to add."
+msgstr "No tienes dispositivos vinculados que puedas añadir."
+
+msgid "Choose up to six devices."
+msgstr "Elige hasta seis dispositivos."
+
+msgid "Link a device before approving this request."
+msgstr "Vincula un dispositivo antes de aprobar esta solicitud."
+
+msgid "Review devices"
+msgstr "Revisar dispositivos"
+
+msgid "Paste the contact code"
+msgstr "Pega el código de contacto"
+
+msgid "Contact code"
+msgstr "Código de contacto"
+
+msgid "This contact keeps encrypted copies for chats you manage and can see when messages arrive."
+msgstr "Este contacto guarda copias cifradas de los chats que administras y puede ver cuándo llegan los mensajes."
+
+msgid "Current contact: {name}"
+msgstr "Contacto actual: {name}"
+
+msgid "Use contact"
+msgstr "Usar contacto"
+
+msgid "Couldn’t open file"
+msgstr "No se ha podido abrir el archivo"
+
+msgid "Pause"
+msgstr "Pausar"
+
+msgid "Download interrupted"
+msgstr "Descarga interrumpida"
+
+msgid "Reopen Mycel to use your profile."
+msgstr "Vuelve a abrir Mycel para usar tu perfil."
+
+msgid "Profile is ready"
+msgstr "Perfil listo"
+
+msgid "Close and reopen Mycel to continue."
+msgstr "Cierra Mycel y vuelve a abrirlo para continuar."
+
+msgid "Older files"
+msgstr "Archivos anteriores"
+
+msgid "No shared files in this history."
+msgstr "No hay archivos compartidos en este historial."
+
+msgid "Video unavailable"
+msgstr "Vídeo no disponible"
+
+msgid "Device access"
+msgstr "Acceso del dispositivo"
+
+#, python-brace-format
+msgid "Removal is still pending in {groups}."
+msgstr "La eliminación sigue pendiente en {groups}."
+
+msgid "Device access updated."
+msgstr "Se ha actualizado el acceso del dispositivo."
+
+msgid "Install qrencode to display your QR code."
+msgstr "Instala qrencode para mostrar tu código QR."
+
+msgid "Share as a link"
+msgstr "Compartir como enlace"
+
+msgid "Camera unavailable"
+msgstr "Cámara no disponible"
+
+msgid "Install zbar-tools, or enter their code."
+msgstr "Instala zbar-tools o introduce el código de la otra persona."
+
+msgid "Point your camera at their code."
+msgstr "Apunta la cámara al código de la otra persona."
+
+msgid "Scan a saved image, or enter their code."
+msgstr "Escanea una imagen guardada o introduce el código de la otra persona."
+
+msgid "Copy link"
+msgstr "Copiar enlace"
+
+msgid "Share your code"
+msgstr "Comparte tu código"
+
+msgid "This invite link is invalid."
+msgstr "Este enlace de invitación no es válido."
+
+#, python-brace-format
+msgid "Chat with {name}?"
+msgstr "¿Iniciar un chat con {name}?"
+
+msgid "Add them to your contacts and start a chat."
+msgstr "Añade a esta persona a tus contactos e inicia un chat."
+
+msgid "Start chat"
+msgstr "Iniciar un chat"
+
+msgid "Contact saved"
+msgstr "Contacto guardado"
+
+msgid "You can chat when their device connects."
+msgstr "Podrás iniciar el chat cuando se conecte el dispositivo de la otra persona."
+
+msgid "No answer"
+msgstr "Sin respuesta"
+
+msgid "Declined"
+msgstr "Llamada rechazada"
+
+msgid "Call ended"
+msgstr "Llamada finalizada"
+
+msgid "Group call"
+msgstr "Llamada de grupo"
+
+msgid "Ringing…"
+msgstr "Sonando…"
+
+msgid "Calling…"
+msgstr "Llamando…"
+
+msgid "I’ll call you back."
+msgstr "Te llamo luego."
+
+msgid "The call ended. No message was sent."
+msgstr "La llamada ha terminado. No se ha enviado ningún mensaje."
+
+msgid "Decline and send this message?"
+msgstr "¿Rechazar y enviar este mensaje?"
+
+msgid "Dismiss"
+msgstr "Descartar"
+
+msgid "Join"
+msgstr "Unirse"
+
+msgid "Accept with video"
+msgstr "Aceptar con vídeo"
+
+msgid "Unmute"
+msgstr "Activar micrófono"
+
+msgid "Mute"
+msgstr "Silenciar"
+
+msgid "End"
+msgstr "Colgar"
+
+msgid "Choose one to six devices."
+msgstr "Elige entre uno y seis dispositivos."
+
+msgid "Linked"
+msgstr "Vinculado"
+
+msgid "Linking"
+msgstr "Vinculando"
+
+msgid "Unlinking"
+msgstr "Desvinculando"
+
+msgid "Unknown"
+msgstr "Desconocido"
+
+msgid "No groups shared"
+msgstr "No hay grupos compartidos"
+
+#, python-brace-format
+msgid "Group call · {n} participant"
+msgid_plural "Group call · {n} participants"
+msgstr[0] "Llamada de grupo · {n} participante"
+msgstr[1] "Llamada de grupo · {n} participantes"

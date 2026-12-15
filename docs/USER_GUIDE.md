@@ -234,6 +234,12 @@ The old conversation stays separate. The ordinary group controls cannot
 add members to this chat. A device you authorize to read your history
 can still read your copy of the conversation.
 
+On Linux builds with **Your linked devices**, review the other person's
+list and select up to six of your linked devices. None start selected.
+If the other person chose no devices, choose at least one of yours to
+continue. Check both lists before approving. If two devices have the same
+name, compare the first eight characters of their IDs in **Linked devices**.
+
 **To add history sharing to an existing link**, choose **Share chat
 history** beside the correct device, then **Create code**. Follow steps
 2–4 above. Check that both devices show **Read and send texts**. Keep
@@ -397,6 +403,11 @@ camera button a video call. The other side sees three buttons: *Decline*,
 *Accept with video* and *Accept*, which answers with voice only. Either side
 can turn its camera on or off during the call. You can be in one call at a
 time.
+
+On newer Linux builds, **Message** on an incoming one-to-one call opens
+a reply preview. **Send** declines the call and sends the displayed text.
+**Cancel** leaves the call ringing. On earlier Linux builds, including the
+public beta, **Message** can send a reply immediately.
 
 While a call is on, the call bar shows its duration, the path in use, the
 voice bitrate, a level meter for each side, and buttons for the camera,
