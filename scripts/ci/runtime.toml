@@ -1,0 +1,7 @@
+# CI links these crates into dozens of test executables. Skip optimization
+# here while keeping dependencies and the crypto/media profiles unchanged.
+[profile.dev.package.mycel-node]
+opt-level = 0
+
+[profile.dev.package.mycel-net]
+opt-level = 0

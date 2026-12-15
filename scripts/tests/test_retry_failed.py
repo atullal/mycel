@@ -68,7 +68,8 @@ class RetryTests(unittest.TestCase):
         status, output, commands = self.invoke(LOG.replace("\n", "\r\n"), success())
         self.assertEqual(status, 0)
         self.assertIn("::warning title=Flaky test::", output)
-        self.assertEqual(commands, [["cargo", "test", "--locked", "--no-fail-fast", *flags.split(),
+        self.assertEqual(commands, [["cargo", "test", "--config", "scripts/ci/runtime.toml",
+                                     "--locked", "--no-fail-fast", *flags.split(),
                                      "--test", "calls", "--", "--exact", CALL]])
 
     def test_macos_colors_and_lan_skips(self):

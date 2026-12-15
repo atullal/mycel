@@ -81,7 +81,7 @@ def run(case):
     name = case.name.removesuffix(" - should panic")
     if not name or name.startswith("-") or "\0" in name:
         raise ValueError("invalid test name")
-    cmd = ["cargo", "test", "--locked", "--no-fail-fast", *PACKAGE_ARGS,
+    cmd = ["cargo", "test", "--config", "scripts/ci/runtime.toml", "--locked", "--no-fail-fast", *PACKAGE_ARGS,
            *case.selector.split()]
     # Rustdoc splits filters on spaces in e.g. "src/lib.rs - example (line 4)".
     # Recheck the docs as a suite and verify this specific example ran below.

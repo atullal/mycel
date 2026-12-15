@@ -195,9 +195,12 @@ simulator and the benchmarks are Unix development tools.
 
 Runs the runtime crates' tests on Linux, macOS and Windows. Windows uses
 optimization level 1 to reduce compiler work across integration executables.
-Linux and macOS use level 2. The higher per-package levels in Cargo.toml
-remain in force on every platform. The same tests measure sync ingest and
-multipath throughput with the original thresholds.
+Linux and macOS use level 2. For the test matrix and its retries,
+[`runtime.toml`](../scripts/ci/runtime.toml) sets level 0 for `mycel-node`
+and `mycel-net` to reduce the cost of compiling their integration tests.
+Crypto and media retain the per-package settings in Cargo.toml. The same
+tests measure sync ingest and multipath throughput with the original
+thresholds. Local Cargo defaults and release profiles are unchanged.
 
 ```bash
 export CARGO_PROFILE_DEV_OPT_LEVEL=2  # Use 1 on Windows.
