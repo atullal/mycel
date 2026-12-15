@@ -6603,8 +6603,10 @@ class Messenger(Gtk.Application):
                     actions = []
                     if d["state"] != "linked":
                         actions.append((_("Retry pending changes"), retry))
-                    elif d["role"] == "companion":
+                    elif d.get("canRetryUpgrade") or (d["role"] == "companion" and not d.get("upgraded")):
                         actions.append((_("Show final code"), retry))
+                    if d["state"] == "linked" and d.get("fullHistory") is False:
+                        actions.append((_("Share chat history"), lambda: self.link_upgrade(d)))
                     if d["state"] != "revoking":
                         actions.append((_("Revoke access"), revoke))
                     self.dialog(d["name"], scope + "\n" + groups + "\n" + d["id"]
@@ -6618,6 +6620,19 @@ class Messenger(Gtk.Application):
 
         self.submit(lambda: self.node.call("link_devices"), show)
 
+
+    def link_upgrade(self, device):
+        def create():
+            self.submit(
+                lambda: self.node.call("link_offer", groups=[], upgrade=device["id"], fullHistory=True),
+                lambda result: self.link_code(result["code"]),
+            )
+
+        self.dialog(
+            _("Share chat history"),
+            device["name"] + "\n\n" + _("Both devices keep their current groups. Approve the change on both devices to share past and future chat text and notes, and to send messages as you."),
+            [(_("Create code"), create)],
+        )
 
     def link_pending(self):
         def show(result):
@@ -6737,8 +6752,10 @@ class Messenger(Gtk.Application):
                 self.submit(lambda: self.node.call("link_confirm", code=code, fullHistory=full_history), result)
 
             expires = datetime.fromtimestamp(info["expiresAt"] / 1000).strftime("%X")
+            membership = (_("Both devices keep their current groups. Approve the change on both devices to share past and future chat text and notes, and to send messages as you.") if info.get("upgrade")
+                          else _("Group membership") + " · " + groups)
             details = (self.link_notice(full_history) + "\n\n" + info["name"] + "\n" + info["id"]
-                       + "\n" + _("Group membership") + " · " + groups + "\n" + _("Expires") + " " + expires)
+                       + "\n" + membership + "\n" + _("Expires") + " " + expires)
             action = _("Allow read and send") if full_history else _("Confirm")
             trusted = Gtk.CheckButton(label=_("I own and trust both devices")) if full_history else None
             sheet = self.dialog(title, details, [(action, confirm)], trusted)

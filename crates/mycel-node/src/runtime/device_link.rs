@@ -17,6 +17,7 @@ mod direct;
 pub(super) mod history;
 pub(super) mod outbox;
 pub(super) mod replication;
+mod upgrade;
 pub(super) use direct::PeopleCache;
 
 const SLOT: &str = "native-device-links-v1";
@@ -128,6 +129,7 @@ enum Token {
     Offer(Signed<Invitation>),
     Response(Box<Signed<Response>>),
     Receipt(Signed<Approval>),
+    Upgrade(Box<upgrade::Step>),
 }
 
 impl Token {
@@ -229,14 +231,21 @@ impl Runtime {
         }
         let state: Registry = self.store.kv_decode(SLOT)?.unwrap_or_default();
         let me = self.keys.sign_pk();
+        if state.devices.is_empty() {
+            return Ok(Vec::new());
+        }
         let mut result = Vec::new();
+        let upgrades = self.upgrades(&state)?;
         for link in state.devices.values() {
             let pair = &link.pair;
             let receipt = &link.approval;
-            if link.state != LinkState::Linked
-                || self.blocked.lock().contains(&link.peer())
-                || !pair.invitation.full_history()
-            {
+            if link.state != LinkState::Linked || self.blocked.lock().contains(&link.peer()) {
+                continue;
+            }
+            if !pair.invitation.full_history() {
+                if let Some(generation) = upgrades.generation(link, me)? {
+                    result.push((link.peer(), generation));
+                }
                 continue;
             }
             let owner = pair.invitation.body.owner;
@@ -272,9 +281,14 @@ impl Runtime {
             | "direct_share_preview"
             | "direct_share_confirm"
             | "direct_share_clear" => self.direct_share(command, args, &state),
-            "link_offer" => self.create_device_offer(&mut state, args),
+            "link_offer" if args.get("upgrade").is_some() => self.offer_upgrade(&state, &args),
+            "link_offer" => {
+                self.upgrades(&state)?.require_idle()?;
+                self.create_device_offer(&mut state, args)
+            }
             "link_devices" => {
                 let mut rooms = self.shared_device_rooms()?;
+                let upgrades = self.upgrades(&state)?;
                 let mut devices = Vec::new();
                 for link in state.devices.values().filter(|v| v.state != LinkState::Revoked) {
                     let mut groups = link.pair.invitation.body.groups.clone();
@@ -283,13 +297,17 @@ impl Runtime {
                     } else {
                         groups.extend(self.received_shared_rooms(link)?);
                     }
+                    let (upgraded, retry) = upgrades.status(link, self)?;
                     devices.push(json!({"id":hex_id(&link.peer()),"name":link.name(),"role":if link.owner {"companion"} else {"owner"},
-                        "fullHistory":link.pair.invitation.full_history(),"state":link.state,"groups":groups,"remaining":link.remaining}));
+                        "fullHistory":upgraded || link.pair.invitation.full_history(),"upgraded":upgraded,
+                        "canRetryUpgrade":retry,"state":link.state,"groups":groups,"remaining":link.remaining}));
                 }
                 Ok(Value::Array(devices))
             }
             "link_pending" => {
-                if let Some(pair) = state.accepted {
+                if let Some(saved) = self.upgrades(&state)?.pending()? {
+                    Ok(saved)
+                } else if let Some(pair) = state.accepted {
                     Ok(json!({"step":"response","code":Token::Response(Box::new(pair.response)).code()?}))
                 } else if let Some(offer) = state.offered {
                     Ok(json!({"step":"offer","code":Token::Offer(offer).code()?}))
@@ -298,6 +316,10 @@ impl Runtime {
                 }
             }
             "link_cancel" => {
+                self.upgrades(&state)?.cancel(self)?;
+                if state.offered.is_none() && state.accepted.is_none() {
+                    return Ok(json!(true));
+                }
                 state.offered = None;
                 state.accepted = None;
                 self.save_links(&state)?;
@@ -318,13 +340,16 @@ impl Runtime {
                     }
                     record.remaining = groups.into_iter().map(|g| g.id).collect::<BTreeSet<_>>().into_iter().collect();
                     self.save_links(&state)?;
+                    self.emit(crate::api::Event::ContactsChanged);
                 }
                 let record = &state.devices[id];
-                if matches!(record.state, LinkState::Revoking | LinkState::Revoked)
-                    && record.pair.invitation.full_history()
-                {
-                    self.clear_linked_outbox(record.peer(), record.approval.digest(RECEIPT)?)?;
-                    self.clear_linked_history(record.peer(), record.approval.digest(RECEIPT)?)?;
+                let mut upgrades = self.upgrades(&state)?;
+                if matches!(record.state, LinkState::Revoking | LinkState::Revoked) {
+                    upgrades.revoke(self, record)?;
+                    if record.pair.invitation.full_history() {
+                        self.clear_linked_outbox(record.peer(), record.approval.digest(RECEIPT)?)?;
+                        self.clear_linked_history(record.peer(), record.approval.digest(RECEIPT)?)?;
+                    }
                 }
                 self.apply_link(&mut state, id)?;
                 let record = &state.devices[id];
@@ -338,11 +363,14 @@ impl Runtime {
                 }
                 Ok(json!({"state":record.state, "remaining":rooms.iter()
                     .filter(|g| record.remaining.contains(&g.id)).collect::<Vec<_>>(),
-                    "code":if record.owner && record.state == LinkState::Linked {Some(Token::Receipt(record.approval.clone()).code()?)} else {None}}))
+                    "code":upgrades.retry(record,self)?}))
             }
             "link_preview" | "link_confirm" => {
                 let confirm = command == "link_confirm";
                 let token = Token::parse(args["code"].as_str().context("Enter a device code")?)?;
+                if confirm && !matches!(&token, Token::Upgrade(_)) {
+                    self.upgrades(&state)?.require_idle()?;
+                }
                 if confirm {
                     let offer = match &token {
                         Token::Offer(offer) => Some(offer),
@@ -356,6 +384,7 @@ impl Runtime {
                                 .or(state.offered.as_ref())
                         }
                         Token::Receipt(_) => state.accepted.as_ref().map(|p| &p.invitation),
+                        Token::Upgrade(_) => None,
                     };
                     if let Some(offer) = offer {
                         ensure!(
@@ -368,6 +397,7 @@ impl Runtime {
                     Token::Offer(offer) => self.receive_device_offer(&mut state, offer, confirm),
                     Token::Response(response) => self.authorize_device(&mut state, *response, confirm),
                     Token::Receipt(receipt) => self.finish_device_link(&mut state, receipt, confirm),
+                    Token::Upgrade(step) => self.confirm_upgrade(&state, *step, confirm, args["fullHistory"] == true),
                 }
             }
             _ => anyhow::bail!("Unknown device action"),
@@ -453,6 +483,10 @@ impl Runtime {
             v.owner && v.state != LinkState::Revoked && v.pair.response.digest(RESPONSE).ok() == Some(digest)
         }) {
             ensure!(existing.state != LinkState::Revoking, "Device access is being revoked");
+            ensure!(
+                self.upgrades(state)?.generation(existing, self.keys.sign_pk())?.is_none(),
+                "This pairing was already upgraded"
+            );
             if !confirm {
                 return Ok(preview("authorize", existing.name(), peer, &existing.pair.invitation));
             }

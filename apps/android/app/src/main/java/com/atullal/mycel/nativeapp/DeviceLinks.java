@@ -90,6 +90,12 @@ final class DeviceLinks {
                                                         + " · "
                                                         + id.substring(0, Math.min(6, id.length())),
                                                 () -> device(d));
+                                        if ("none".equals(step) && "linked".equals(d.optString("state"))
+                                                && !d.optBoolean("fullHistory", true)) {
+                                            String label = app.getString(R.string.link_upgrade) + " · "
+                                                    + d.optString("name") + " · " + id.substring(0, Math.min(6, id.length()));
+                                            choices.put(label, () -> upgrade(d));
+                                        }
                                     }
                                     app.menu(app.getString(R.string.settings_links), choices);
                                 }));
@@ -102,6 +108,19 @@ final class DeviceLinks {
     private String notice(boolean fullHistory) {
         if (!fullHistory) return app.getString(R.string.link_preview_body);
         return app.getString(R.string.link_history_notice) + "\n\n" + app.getString(R.string.link_membership);
+    }
+
+    private void upgrade(JSONObject device) {
+        app.confirm(
+                app.getString(R.string.link_upgrade),
+                device.optString("name") + "\n\n" + app.getString(R.string.link_history_notice)
+                        + "\n\n" + app.getString(R.string.link_upgrade_notice),
+                app.getString(R.string.link_create),
+                () -> app.command(
+                        "link_offer",
+                        out -> code(app.getString(R.string.link_upgrade), ((JSONObject) out).optString("code"),
+                                app.getString(R.string.link_upgrade_notice)),
+                        "upgrade", device.optString("id"), "groups", new JSONArray(), "fullHistory", true));
     }
 
     private void chooseScope(JSONArray conversations) {
@@ -179,16 +198,15 @@ final class DeviceLinks {
                             step.equals("authorize") ? R.string.link_authorize
                                     : step.equals("finish") ? R.string.link_finish : R.string.link_accept);
                     String details =
-                            notice(fullHistory)
+                            (p.optBoolean("upgrade") ? app.getString(R.string.link_history_notice)
+                                    + "\n\n" + app.getString(R.string.link_upgrade_notice) : notice(fullHistory))
                                     + "\n\n"
                                     + p.optString("name")
                                     + "\nDevice ID: "
                                     + p.optString("id")
                                     + "\n"
-                                    + app.getString(R.string.link_group_title)
-                                    + ": "
-                                    + groupNames(p.optJSONArray("groups"))
-                                    + "\n"
+                                    + (p.optBoolean("upgrade") ? "" : app.getString(R.string.link_group_title)
+                                            + ": " + groupNames(p.optJSONArray("groups")) + "\n")
                                     + app.getString(R.string.link_expiry)
                                     + " "
                                     + java.text.DateFormat.getTimeInstance()
@@ -250,7 +268,8 @@ final class DeviceLinks {
         boolean owner = "companion".equals(d.optString("role"));
         if ("granting".equals(state)
                 || "revoking".equals(state)
-                || (owner && "linked".equals(state))) {
+                || ("linked".equals(state) && (d.optBoolean("canRetryUpgrade")
+                        || (owner && !d.optBoolean("upgraded"))))) {
             dialog.setNeutralButton(
                     "linked".equals(state) ? "Show receipt" : "Retry",
                     (ignored, i) ->

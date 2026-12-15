@@ -565,3 +565,9 @@ msgstr "Tu dispositivo vinculado envía el texto cuando se conecta. Usa el dispo
 
 msgid "Waiting for linked device"
 msgstr "Esperando al dispositivo vinculado"
+
+msgid "Share chat history"
+msgstr "Compartir historial de chats"
+
+msgid "Both devices keep their current groups. Approve the change on both devices to share past and future chat text and notes, and to send messages as you."
+msgstr "Ambos dispositivos conservan sus grupos actuales. Aprueba el cambio en ambos para compartir el texto de los chats pasados y futuros, las notas y el permiso para enviar mensajes en tu nombre."
