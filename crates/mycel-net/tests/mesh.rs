@@ -512,6 +512,7 @@ async fn relay_budget_is_enforced() {
 /// carrying the traffic over its other link.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_hop_moves_between_its_links() {
+    let _measuring = MEASURING.lock().await;
     let wifi = MemNet::new(8, PathKind::PeerWifi);
     wifi.set_rate_limit(Some(1_000_000));
     let bt = MemNet::new(0, PathKind::Bluetooth);
@@ -521,16 +522,54 @@ async fn a_hop_moves_between_its_links() {
     let b = device("b", &[&wifi, &bt, &bc], fast()).await;
     let c = device("c", &[&bc], fast()).await;
     mesh_route(&a, &c).await;
-    let bid = b.id();
-    eventually("both links to the relay", 20, || a.peers().get(&bid).is_some_and(|p| p.links.len() == 2)).await;
+    let paths = || [a.mesh().unwrap().neighbour_paths(b.id()), b.mesh().unwrap().neighbour_paths(a.id())];
+    eventually("both paths open at both ends of the relay hop", 20, || {
+        paths().iter().all(|p| p.contains(&PathKind::PeerWifi) && p.contains(&PathKind::Bluetooth))
+    })
+    .await;
     let space = shared(&a, &c).await;
     let conn = a.connect(c.id(), BULK).await.unwrap();
     push(&conn, 100_000).await;
-    let transfer = tokio::spawn(async move { push(&conn, 1_500_000).await });
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    // Observe bulk packets at the relay after warmup. A scheduled sender
+    // and radio keepalives alone cannot establish a mid-transfer handoff.
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let relayed = Arc::new(AtomicUsize::new(0));
+    let counter = relayed.clone();
+    b.mesh().unwrap().set_tap(Some(Arc::new(move |packet| {
+        if packet.len() > 400 {
+            counter.fetch_add(packet.len(), Ordering::Relaxed);
+        }
+    })));
+    let before = wifi.radio_stats().sent;
+    let stream = conn.clone();
+    let transfer = tokio::spawn(async move { push(&stream, 1_500_000).await });
+    eventually("bulk data reaches the relay over Wi-Fi", 5, || {
+        relayed.load(Ordering::Relaxed) >= 256 * 1024 && wifi.radio_stats().sent > before + 10
+    })
+    .await;
     assert!(!transfer.is_finished(), "still going when the link is cut");
     wifi.cut();
-    let took = tokio::time::timeout(Duration::from_secs(60), transfer).await.expect("finishes over bluetooth").unwrap();
+    let at_cut = relayed.load(Ordering::Relaxed);
+    let fast_packets = wifi.radio_stats().sent - before;
+    let backup = bt.radio_stats().sent;
+    let result = tokio::time::timeout(Duration::from_secs(60), transfer).await;
+    let backup_packets = bt.radio_stats().sent - backup;
+    eprintln!(
+        "relay paths {:?}, Wi-Fi packets before cut {fast_packets}, Bluetooth packets after {backup_packets}",
+        paths()
+    );
+    if !matches!(result, Ok(Ok(_))) {
+        eprintln!(
+            "end to end {}, Wi-Fi {:?}, Bluetooth {:?}",
+            path_report(&conn),
+            wifi.radio_stats(),
+            bt.radio_stats()
+        );
+        eprintln!("relay {:?}", b.mesh().unwrap().stats());
+    }
+    let took = result.expect("finishes over bluetooth").unwrap();
+    assert!(backup_packets > 100, "the transfer must continue over Bluetooth");
+    assert!(relayed.load(Ordering::Relaxed) >= at_cut + 256 * 1024, "bulk data crossed after the cut");
     eprintln!("hop lost its peer-to-peer Wi-Fi mid-transfer; finished over Bluetooth in {took:?}");
     write_and_sync(&a, &c, space, "the hop is on bluetooth now").await;
     assert_eq!(c.peers()[&a.id()].mesh.as_ref().map(|m| m.via), Some(b.id()));

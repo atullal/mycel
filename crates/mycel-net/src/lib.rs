@@ -478,7 +478,20 @@ impl Inner {
                     return;
                 }
                 let kind = PathKind::of_custom_addr(&addr);
-                if self.link_addrs.lock().entry(peer).or_default().insert(addr.clone()) {
+                // Each radio has its own discovery task. Publish under the
+                // address lock so a slower task cannot overwrite a newer set.
+                // A live-path notification can be ignored before a dial starts,
+                // so the dialer's lookup must already include the new address.
+                let added = {
+                    let mut map = self.link_addrs.lock();
+                    let set = map.entry(peer).or_default();
+                    let added = set.insert(addr.clone());
+                    if added {
+                        self.publish_link_addrs(peer, set);
+                    }
+                    added
+                };
+                if added {
                     self.open_on_live_connections(peer, addr);
                 }
                 let mut peers = self.peers.lock();
@@ -497,7 +510,9 @@ impl Inner {
                 let kind = PathKind::of_custom_addr(&addr);
                 let mut map = self.link_addrs.lock();
                 if let Some(set) = map.get_mut(&peer) {
-                    set.remove(&addr);
+                    if set.remove(&addr) {
+                        self.publish_link_addrs(peer, set);
+                    }
                     let still = set.iter().any(|a| PathKind::of_custom_addr(a) == kind);
                     if set.is_empty() {
                         map.remove(&peer);
@@ -509,7 +524,6 @@ impl Inner {
                 (peer, false, kind)
             }
         };
-        self.publish_link_addrs(peer);
         if kind != PathKind::Mesh {
             self.update_direct(peer);
         }
@@ -543,17 +557,12 @@ impl Inner {
         });
     }
 
-    fn publish_link_addrs(&self, peer: SignPk) {
+    fn publish_link_addrs(&self, peer: SignPk, set: &HashSet<link::CustomAddr>) {
         let Ok(id) = to_endpoint_id(&peer) else { return };
-        let addrs: Vec<iroh::TransportAddr> = self
-            .link_addrs
-            .lock()
-            .get(&peer)
-            .map(|s| s.iter().cloned().map(iroh::TransportAddr::Custom).collect())
-            .unwrap_or_default();
-        if addrs.is_empty() {
+        if set.is_empty() {
             self.link_lookup.remove_endpoint_info(id);
         } else {
+            let addrs = set.iter().cloned().map(iroh::TransportAddr::Custom);
             self.link_lookup.set_endpoint_info(EndpointAddr::from_parts(id, addrs));
         }
     }
@@ -2202,6 +2211,45 @@ mod discovery_tests {
         assert!(node.peers()[&live].online());
         node.inner.expire_reachability(last_seen + ONLINE_WINDOW);
         assert!(events.try_recv().is_err());
+        node.shutdown().await.unwrap();
+    }
+
+    /// A dial can start while a radio discovery is waiting to update the
+    /// peer list. At that point the endpoint must already know the new path.
+    #[tokio::test]
+    async fn a_dial_can_see_a_second_radio_before_the_peer_list_updates() {
+        let opts = NodeOptions::new(NetMode::Local, "dial");
+        let node = Node::spawn(Arc::new(DeviceKeys::generate()), opts).await.unwrap();
+        let peer = DeviceKeys::generate().sign_pk();
+        let id = to_endpoint_id(&peer).unwrap();
+        let wifi = CustomAddr::from_parts(TRANSPORT_PEER_WIFI, &peer.0);
+        let bt = CustomAddr::from_parts(TRANSPORT_BLUETOOTH, &peer.0);
+        node.inner.on_link_event(LinkEvent::Found { peer, addr: wifi.clone(), name: None });
+
+        let inner = node.inner.clone();
+        let radio = bt.clone();
+        let (update, published) = {
+            // Pin discovery between address registration and updating the UI.
+            let _peers = node.inner.peers.lock();
+            let update = tokio::task::spawn_blocking(move || {
+                inner.on_link_event(LinkEvent::Found { peer, addr: radio, name: None });
+            });
+            let start = Instant::now();
+            // Never block on the address lock while holding the peer lock.
+            while !node.inner.link_addrs.try_lock().is_some_and(|map| map.get(&peer).is_some_and(|s| s.contains(&bt))) {
+                assert!(start.elapsed() < Duration::from_secs(5), "radio registration stalled");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            (update, node.inner.link_lookup.get_endpoint_info(id).unwrap().into_endpoint_addr())
+        };
+        update.await.unwrap();
+        assert!(published.addrs.contains(&iroh::TransportAddr::Custom(wifi.clone())));
+        assert!(published.addrs.contains(&iroh::TransportAddr::Custom(bt.clone())), "backup missing at dial");
+        node.inner.on_link_event(LinkEvent::Lost { peer, addr: wifi });
+        let only = node.inner.link_lookup.get_endpoint_info(id).unwrap().into_endpoint_addr();
+        assert_eq!(only.addrs, BTreeSet::from([iroh::TransportAddr::Custom(bt.clone())]));
+        node.inner.on_link_event(LinkEvent::Lost { peer, addr: bt });
+        assert!(node.inner.link_lookup.get_endpoint_info(id).is_none());
         node.shutdown().await.unwrap();
     }
 

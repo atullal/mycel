@@ -617,9 +617,10 @@ outside a conversation cannot ring or join.
 - Calls between real nodes (`tests/calls.rs`): audio both ways with measured
   latency, mute, and hang-up by either side; decline, no answer, missed,
   busy, and rings forged by a non-member refused; simultaneous calls merged
-  into one; a call that moves from a fast in-memory link to a Bluetooth-like
-  one at 12 kbps; datagrams falling back to a stream; a call through a mesh
-  relay, and one across two gateways.
+  into one. A call moves from simulated Wi-Fi to a Bluetooth-like link at
+  up to 12 kbps, then returns to Wi-Fi on the same call. Other cases cover
+  datagrams falling back to a stream, a call through a mesh relay and a
+  call across two gateways.
 - Group calls (`tests/group_calls.rs`): ringing everyone, joining late,
   leaving without ending the call, outsiders and removed members refused, a
   call with no IP at all.
@@ -812,12 +813,15 @@ In-process tests in `crates/mycel-call/tests/calls.rs`:
 |---|---|
 | Ring to active | ~105 ms |
 | Mouth to ear over loopback | 75–95 ms, no loss |
-| No IP: the fast in-memory link is cut and the call moves to a Bluetooth-like link (20 KB/s, 20 ms each way) | after ~5.8 s (the 5 s dead-path timeout) |
+| Wi-Fi cut during a call with IP off, Bluetooth simulated at 20 KB/s and 20 ms each way | Both participants must report Bluetooth within 1.5 s of the cut |
 | The same call on the Bluetooth-like link | 12 kbps, 50 frames/s, RTT 50 ms, jitter buffer 80 ms, ~160 ms mouth to ear |
 | A call through a mesh relay, with no direct link | 0 % loss, ≈95 ms |
 
 After the move to the Bluetooth-like link, both directions still heard the
-right tone.
+right tone. In `call_leg_reports_bluetooth_promptly_after_wifi_dies`, each
+participant checks the bitrate cap for 30 samples. After restoring Wi-Fi,
+both must report Wi-Fi, raise the bitrate and receive additional audio frames
+on the original call. These are simulated links with real QUIC connections.
 
 Long-lived connections keep their quiet backup link paths because Mycel's
 Iroh patch pings link paths every second (item 3 in
@@ -1051,7 +1055,7 @@ per radio "edge". Unit tests are in `src/mesh/`.
 | A 6-device ring | `ring_has_no_storms_or_loops` | no more announcements than predicted; nothing loops (no TTL drops) |
 | A 100 KB/s relay budget | `relay_budget_is_enforced` | the budget holds; a non-relaying device isn't routed through |
 | Hops over a fast link, then a Bluetooth-like one | `hops_over_peer_wifi_and_bluetooth` | ok |
-| A hop whose fast link is cut mid-transfer | `a_hop_moves_between_its_links` | carries on over its Bluetooth-like link |
+| A hop whose fast link is cut mid-transfer | `a_hop_moves_between_its_links` | Both ends open both paths. The transfer starts on Wi-Fi and finishes over simulated Bluetooth through the same relay. |
 | A live QUIC connection moves to another link mid-transfer (no mesh) | `tests/links.rs` `live_connection_moves_to_another_link` | failover ≈5 s |
 
 ### Global routing and store-and-forward
