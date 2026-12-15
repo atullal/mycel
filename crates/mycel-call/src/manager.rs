@@ -600,19 +600,16 @@ fn place_call(mgr: &Arc<Mgr>, space: Hash32, members: Vec<SignPk>) -> Arc<Call> 
     let cref = CallRef::new(space, me, mycel_crypto::random());
     let group = members.len() > 1;
     let peer = if group { me } else { members[0] };
-    let call = new_call(mgr, cref, group, Direction::Outgoing, peer, CallPhase::Connecting);
-    {
-        let mut core = call.core.lock();
+    new_call(mgr, cref, group, Direction::Outgoing, peer, CallPhase::Connecting, |call, core| {
         let timeout = *mgr.ring_timeout.lock();
         // a group call ends once every ring is over (each member's own
         // ring timeout answers `Decline{missed}`); this is a backstop
         core.deadline = Some(Instant::now() + if group { timeout + CALLEE_RING_SLACK * 2 } else { timeout });
         for m in members {
-            let leg = dial(mgr, &call, m, Why::Ring, Ctrl::Ring { version: VERSION, call: cref, group });
+            let leg = dial(mgr, call, m, Why::Ring, Ctrl::Ring { version: VERSION, call: cref, group });
             core.legs.insert(m, leg);
         }
-    }
-    call
+    })
 }
 
 async fn prepare_audio(mgr: &Mgr) -> Result<()> {
@@ -620,7 +617,18 @@ async fn prepare_audio(mgr: &Mgr) -> Result<()> {
     tokio::task::spawn_blocking(move || audio.prepare()).await.context("audio check failed")?
 }
 
-fn new_call(mgr: &Arc<Mgr>, cref: CallRef, group: bool, dir: Direction, peer: SignPk, phase: CallPhase) -> Arc<Call> {
+/// Set the deadline and initial legs before publishing the call. The task's
+/// first tick can run immediately and treats an empty outgoing call as over.
+/// The leg tasks can already queue events while setup finishes.
+fn new_call(
+    mgr: &Arc<Mgr>,
+    cref: CallRef,
+    group: bool,
+    dir: Direction,
+    peer: SignPk,
+    phase: CallPhase,
+    setup: impl FnOnce(&Arc<Call>, &mut Core),
+) -> Arc<Call> {
     let (tx, rx) = mpsc::unbounded_channel();
     let call = Arc::new(Call {
         cref,
@@ -652,6 +660,11 @@ fn new_call(mgr: &Arc<Mgr>, cref: CallRef, group: bool, dir: Direction, peer: Si
             accept_ack: None,
         }),
     });
+    {
+        let mut core = call.core.lock();
+        setup(&call, &mut core);
+        debug_assert!(core.deadline.is_some() && !core.legs.is_empty());
+    }
     mgr.calls.lock().insert(cref.call, call.clone());
     tokio::spawn(run(mgr.clone(), call.clone(), rx));
     call
@@ -778,7 +791,12 @@ async fn handle_incoming(mgr: &Arc<Mgr>, conn: Connection) -> Result<()> {
     }
     let Some(Ctrl::Ring { group, .. }) = first else {
         // Join / Watch: only for a call we're in; the call decides the rest
-        let call = mgr.calls.lock().get(&cref.call).cloned();
+        // A fast peer can respond to a ring before we finish setting up
+        // the other legs. Wait for placement before looking up the call.
+        let call = {
+            let _placing = mgr.placing.lock();
+            mgr.calls.lock().get(&cref.call).cloned()
+        };
         let Some(call) = call.filter(|c| in_call(c, c.core.lock().phase)) else {
             refuse(&conn, tx, Ctrl::Denied).await;
             bail!("not in that call");
@@ -852,17 +870,15 @@ fn ring_here(
     tx: SendStream,
     rx: RecvStream,
 ) -> Arc<Call> {
-    let call = new_call(mgr, cref, group, Direction::Incoming, peer, CallPhase::Ringing);
-    let serial = mgr.next_serial();
-    let out = attach_incoming(&call.tx, peer, serial, conn, tx, rx);
-    let _ = out.send(Ctrl::Ringing);
-    let mut core = call.core.lock();
-    core.deadline = Some(Instant::now() + *mgr.ring_timeout.lock() + CALLEE_RING_SLACK);
-    let mut leg = Leg::new(serial, LegState::Anchor, Some(conn.clone()), out);
-    leg.path = selected_path(conn).0;
-    core.legs.insert(peer, leg);
-    drop(core);
-    call
+    new_call(mgr, cref, group, Direction::Incoming, peer, CallPhase::Ringing, |call, core| {
+        let serial = mgr.next_serial();
+        let out = attach_incoming(&call.tx, peer, serial, conn, tx, rx);
+        let _ = out.send(Ctrl::Ringing);
+        core.deadline = Some(Instant::now() + *mgr.ring_timeout.lock() + CALLEE_RING_SLACK);
+        let mut leg = Leg::new(serial, LegState::Anchor, Some(conn.clone()), out);
+        leg.path = selected_path(conn).0;
+        core.legs.insert(peer, leg);
+    })
 }
 
 // ─────────────────────────────── the call task ───────────────────────────────
@@ -1585,11 +1601,11 @@ fn join_existing(mgr: &Arc<Mgr>, cref: CallRef, via: SignPk) {
         return;
     }
     let group = mgr.host.members(&cref.space).map(|m| m.len() > 1).unwrap_or(true);
-    let call = new_call(mgr, cref, group, Direction::Outgoing, cref.initiator, CallPhase::Connecting);
-    let mut core = call.core.lock();
-    core.deadline = Some(Instant::now() + SETUP_TIMEOUT);
-    let leg = dial(mgr, &call, via, Why::Join, Ctrl::Join { version: VERSION, call: cref });
-    core.legs.insert(via, leg);
+    new_call(mgr, cref, group, Direction::Outgoing, cref.initiator, CallPhase::Connecting, |call, core| {
+        core.deadline = Some(Instant::now() + SETUP_TIMEOUT);
+        let leg = dial(mgr, call, via, Why::Join, Ctrl::Join { version: VERSION, call: cref });
+        core.legs.insert(via, leg);
+    });
 }
 
 /// Our call lost a glare to `peer`'s. If their ring already came (and was
@@ -1811,5 +1827,49 @@ fn info(mgr: &Mgr, c: &Call) -> CallInfo {
         echo_cancellation: audio.echo_cancellation(),
         stats,
         video: mgr.video.info(&c.id(), phase != CallPhase::Ended),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Host;
+
+    impl CallHost for Host {
+        fn me(&self) -> SignPk {
+            SignPk([1; 32])
+        }
+        fn members(&self, _: &Hash32) -> Result<Vec<SignPk>> {
+            unreachable!()
+        }
+        fn may_call(&self, _: &Hash32, _: &SignPk) -> bool {
+            unreachable!()
+        }
+        fn name_of(&self, peer: &SignPk) -> String {
+            peer.short()
+        }
+        fn connect(&self, _: SignPk) -> BoxFuture<Result<Connection>> {
+            Box::pin(std::future::pending())
+        }
+        fn emit(&self, _: CallEvent) {}
+    }
+
+    #[tokio::test]
+    async fn connecting_call_is_private_until_its_first_leg_is_ready() {
+        let manager = CallManager::new(Arc::new(Host));
+        let mgr = &manager.inner;
+        let peer = SignPk([2; 32]);
+        let cref = CallRef::new(Hash32([3; 32]), mgr.me(), mycel_crypto::random());
+        let call = new_call(mgr, cref, false, Direction::Outgoing, peer, CallPhase::Connecting, |call, core| {
+            // Observe the publication boundary directly, without racing the scheduler.
+            assert!(!mgr.calls.lock().contains_key(&call.id()));
+            core.deadline = Some(Instant::now() + SETUP_TIMEOUT);
+            core.legs.insert(peer, dial(mgr, call, peer, Why::Join, Ctrl::Join { version: VERSION, call: cref }));
+        });
+        assert_eq!(live_calls(mgr).len(), 1);
+        let mut core = call.core.lock();
+        check_end(&call, &mut core);
+        assert_eq!(core.phase, CallPhase::Connecting);
     }
 }
