@@ -23,6 +23,9 @@ def affected(paths):
         # locations fall through to ALL. Do not exempt a file by suffix alone.
         if path.endswith((".rs", "/Cargo.toml", "/Cargo.lock")):
             return ALL
+        # The spelling dictionary is only read by the always-run spelling job.
+        if path == "_typos.toml":
+            continue
         if len(parts) == 1 and path.endswith(".md"):
             continue
         if parts[0] == "docs" and path.endswith((".md", ".png")):

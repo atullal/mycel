@@ -120,6 +120,13 @@ def check_scale(app, dpi):
         check_profile(app, box)
         check_header(app, box)
         check_bubble(app, box)
+        setting = app["list_row"]("Mostrar mi nombre a las personas cercanas", "eye", toggle=(False, lambda value: None))
+        box.append(setting)
+        height = setting.measure(gtk.Orientation.VERTICAL, 360).natural
+        setting.allocate(360, height, -1, None)
+        caption = setting.get_last_child().get_first_child()
+        assert not caption.get_layout().is_ellipsized()
+        assert caption.get_layout().get_line_count() > 1
         for role, (family, weight, size) in expected.items():
             label = app["label"]("Mycel", role)
             box.append(label)
@@ -208,6 +215,203 @@ def check_navigation(app):
         assert not client.details.get_reveal_child() and not client.details_open
         assert client.selected == "chat"
     print("Back closes Chat info first in both layouts. Only navigation rows show chevrons.")
+
+
+def check_window_resize(app):
+    """The layout signal must reach the app when a real window crosses 700px."""
+    glib = app["GLib"]
+    loop = glib.MainLoop()
+    window = app["Gtk"].Window()
+    widths = []
+
+    def changed(width):
+        if width < 700 and not widths:
+            widths.append(width)
+            window.set_default_size(780, 520)
+        elif width >= 700 and widths:
+            widths.append(width)
+            loop.quit()
+
+    app["observe_width"](window, changed)
+    window.set_default_size(360, 520)
+    window.present()
+    timeout = glib.timeout_add_seconds(10, loop.quit)
+    try:
+        loop.run()
+        assert len(widths) == 2, f"Window failed to switch between compact and wide layouts: {widths}"
+        glib.source_remove(timeout)
+    finally:
+        window.destroy()
+    print("Actual window resize crossed the single-pane breakpoint", widths)
+
+
+def check_catalog(path):
+    """Exercise the Spanish catalog shipped beside the installed launcher."""
+    import ast
+    import gettext
+    import io
+    import string
+    import subprocess
+    import symtable
+
+    source = path.read_text(encoding="utf-8")
+    po = path.parent / "locale/es/LC_MESSAGES/mycel.po"
+    if po.is_file():
+        binary = subprocess.check_output(["msgfmt", "--check", "-o", "-", str(po)])
+    else:
+        binary = (path.parent.parent / "share/locale/es/LC_MESSAGES/mycel.mo").read_bytes()
+    spanish = gettext.GNUTranslations(io.BytesIO(binary))
+    assert spanish.gettext("Local only") == "Solo local"
+
+    def fields(text):
+        return sorted((key, spec, conversion) for _, key, spec, conversion in string.Formatter().parse(text)
+                      if key is not None)
+
+    # Do not let gettext's English fallback hide missing singular or plural entries.
+    for call in ast.walk(ast.parse(source)):
+        if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name) or call.func.id not in ("_", "ngettext"):
+            continue
+        plural = call.func.id == "ngettext"
+        for index, arg in enumerate(call.args[:2 if plural else 1]):
+            key = (call.args[0].value, index) if plural else arg.value
+            translated = spanish._catalog.get(key)
+            assert translated and fields(translated) == fields(arg.value), f"Missing or invalid Spanish text for {key}"
+
+    def check_scope(scope):
+        if "_" in scope.get_identifiers():
+            symbol = scope.lookup("_")
+            assert not (symbol.is_local() and symbol.is_referenced()), f"Shadowed gettext in {scope.get_name()}"
+        for child in scope.get_children():
+            check_scope(child)
+
+    for scope in symtable.symtable(source, str(path), "exec").get_children():
+        check_scope(scope)
+    print("Spanish translation coverage, format fields and gettext bindings passed")
+
+
+def check_call_reply(app):
+    """Use synthetic calls only. Opening or dismissing the preview cannot send a reply."""
+    from unittest.mock import Mock, call, patch
+
+    gtk, shell = app["Gtk"], app["Messenger"]
+    incoming = dict(id="test", conversation="chat", direction="incoming", state="ringing",
+                    peer="aa" * 32, peerName="Alex", joinedCount=1, muted=False, video={"remoteCamera": True})
+    with patch.object(app["DESKTOP"], "Ringer"):
+        client = shell()
+        client.dialog, client.node, client.toast, client.refresh = Mock(), Mock(), Mock(), Mock()
+        client.submit = lambda work, done: done(work())
+        try:
+            client.window = gtk.Window()
+            client.sidebar, client.side_header = gtk.Box(), gtk.HeaderBar()
+            client.content_overlay, client.detail, client.details = gtk.Overlay(), gtk.Box(), gtk.Revealer()
+            client.width_changed(360)
+            assert client.sidebar.get_visible() and not client.content_overlay.get_visible()
+            client.show_calls([incoming])
+            assert client.content_overlay.get_visible() and not client.sidebar.get_visible()
+            message = client.call_screen.get_last_child().get_first_child().get_first_child()
+            message.emit("clicked")
+            _, body, actions = client.dialog.call_args.args
+            assert body == app["_"]("I’ll call you back.")
+            client.node.call.assert_not_called()
+            send = actions[0][1]
+            client.node.call.return_value = [dict(incoming, state="active"), dict(incoming, id="other")]
+            send()
+            client.node.call.assert_called_once_with("call_status")
+            client.node.call.reset_mock()
+            client.node.call.return_value = [incoming]
+            send()
+            assert client.node.call.call_args_list == [
+                call("call_status"), call("decline_call", call="test"),
+                call("send_message", id="chat", body=body),
+            ]
+            client.show_calls([])
+            assert client.sidebar.get_visible() and not client.content_overlay.get_visible()
+            client.selected = "another chat"
+            client.show_calls([dict(incoming, state="joinable")])
+            client.dismiss_call()
+            assert client.content_overlay.get_visible() and client.selected == "another chat"
+        finally:
+            client.window.destroy()
+            client.worker.shutdown()
+            client.media_worker.shutdown()
+    print("Narrow call visibility, return to list, reply preview, stale call rejection and explicit send passed")
+
+
+def check_device_consent(app):
+    """Exercise translated confirmations and the recipient's picker without a native node."""
+    from unittest.mock import Mock, patch
+
+    gtk, shell = app["Gtk"], app["Messenger"]
+    companions = [dict(id=str(i) * 64, name="Laptop", role="companion", state="linked") for i in range(1, 8)]
+    devices = [
+        dict(companions[0], id="owner", role="owner"),
+        dict(companions[0], id="pending", state="granting"),
+        dict(companions[0], id="removed", state="revoking"),
+        *companions,
+    ]
+    # An incoming offer contains the sender's selection only.
+    preview = dict(step="accept", name="Alex", devices=[])
+    replies = {"direct_share_preview": preview, "link_devices": devices,
+               "direct_share_confirm": {}, "decline_request": None}
+    sheet = None
+
+    def dialog(*args, **kwargs):
+        nonlocal sheet
+        sheet = shell.dialog(client, *args, **kwargs)
+        return sheet
+
+    with patch.object(app["DESKTOP"], "Ringer"), patch.dict(shell.dialog.__globals__, _=lambda s: "T " + s):
+        client = shell()
+        client.window = gtk.Window()
+        client.dialog = dialog
+        client.submit = lambda work, done: done(work())
+        client.node = Mock()
+        client.node.call.side_effect = lambda command, **kwargs: replies[command]
+        client.select, client.direct_result = Mock(), Mock()
+        try:
+            # Identical localized text, different consequences. Only the ordinary action is a default.
+            ordinary = dialog("Test", actions=[("T Block", Mock())])
+            assert ordinary.get_default_widget() == ordinary.trailing
+            ordinary.cancelled()
+            client.confirm_block({"id": "chat"})
+            assert sheet.get_default_widget() is None
+            sheet.cancelled()
+            client.node.call.assert_not_called()
+            client.confirm_block({"id": "chat"})
+            block = sheet.body.get_last_child().get_first_child()
+            assert block.get_label() == "T Block" and block.has_css_class("destructive")
+            block.emit("clicked")
+            client.node.call.assert_called_once_with("decline_request", id="chat", block=True)
+
+            client.direct_review("chat", "offer")
+            children = sheet.body.get_last_child().observe_children()
+            toggles = [item for item in children if isinstance(item, gtk.CheckButton)]
+            assert len(toggles) == 7 and not any(t.get_active() for t in toggles)
+            assert not sheet.trailing.get_sensitive()
+            for toggle in toggles[:6]:
+                toggle.set_active(True)
+            assert not toggles[6].get_sensitive() and toggles[0].get_sensitive()
+            for toggle in toggles[:5]:
+                toggle.set_active(False)
+            assert toggles[6].get_sensitive() and sheet.trailing.get_sensitive()
+            sheet.trailing.emit("clicked")
+            client.node.call.assert_called_with("direct_share_confirm", id="chat", code="offer",
+                                                devices=[companions[5]["id"]])
+
+            # Later approvals show both signed lists and never submit a replacement selection.
+            preview.update(devices=[dict(name="Tablet", id="a" * 64)], ownDevices=[companions[5]])
+            for step in ("authorize", "finish"):
+                preview["step"] = step
+                client.direct_review("chat", step)
+                text = sheet.body.get_first_child().get_text()
+                assert "Tablet" in text and "aaaaaaaa" in text and "Laptop" in text and "66666666" in text
+                sheet.trailing.emit("clicked")
+                client.node.call.assert_called_with("direct_share_confirm", id="chat", code=step, devices=[])
+        finally:
+            client.window.destroy()
+            client.worker.shutdown()
+            client.media_worker.shutdown()
+    print("Translated destructive actions, companion eligibility, consent limits and approvals passed")
 
 
 def check_voice_input(app):
@@ -331,6 +535,10 @@ def main(path):
     check_chat_appearance(app)
     check_reaction_controls(app)
     check_navigation(app)
+    check_window_resize(app)
+    check_catalog(path.resolve())
+    check_call_reply(app)
+    check_device_consent(app)
     check_voice_input(app)
     for dpi in (96, 120):
         check_scale(app, dpi)
