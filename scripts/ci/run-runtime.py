@@ -50,18 +50,49 @@ def plan(metadata, packages):
     return [[("runtime", runtime), ("network", network)], [("media", media)], [("docs", ["--doc"])]]
 
 
+def build_plan(metadata, packages):
+    """Link four node suites once, retaining the normal Cargo plan on layout changes."""
+    batches = plan(metadata, packages)
+    if len(batches) != 3 or "mycel-node" not in packages:
+        return batches, []
+    node = next(p for p in metadata["packages"] if p["name"] == "mycel-node")
+    tests = Path(node["manifest_path"]).parent / "tests"
+    combined = "node_contacts_ci"
+    members = ("contact_codes", "group_invites", "keeper_preferences", "message_visibility")
+    if any(t["name"] == combined for p in metadata["packages"] if p["name"] != "mycel-node"
+           and p["name"] in packages for t in p["targets"] if t["kind"] == ["test"]):
+        return batches, []
+    targets = {t["name"]: t for t in node["targets"] if t["kind"] == ["test"]}
+    for name in (*members, combined):
+        target = targets.get(name)
+        if (not target or target["test"] != (name != combined)
+                or target.get("required-features") or Path(target["src_path"]) != tests / f"{name}.rs"):
+            return batches, []
+    # Reject drift between the bundled modules and the targets they replace.
+    if (tests / f"{combined}.rs").read_text().splitlines() != [f"mod {m};" for m in members]:
+        raise ValueError("update the combined node test modules and build plan together")
+    flags = batches[0][0][1]
+    for name in members:
+        i = flags.index(name)
+        del flags[i - 1:i + 1]
+    flags.extend(["--test", combined])
+    build = [flag for batch in batches[:2] for _, selectors in batch for flag in selectors]
+    return batches, build
+
+
 def run(packages, skip):
     metadata = json.loads(subprocess.check_output(
         ["cargo", "metadata", "--format-version=1", "--locked", "--no-deps"]
     ))
-    batches = plan(metadata, packages)
-    base = ["cargo", "test", "--locked", "--no-fail-fast"]
-    for package in packages:
-        base.extend(["-p", package])
-    # Compile all default targets (including examples) before parallel execution.
-    # The compiler report belongs to this one complete build. Compilation errors
-    # are fatal and never eligible for a flaky-test retry.
-    subprocess.run([*base, "--no-run", "--timings"], check=True)
+    batches, build = build_plan(metadata, packages)
+    package_args = [flag for package in packages for flag in ("-p", package)]
+    base = ["cargo", "test", "--locked", "--no-fail-fast", *package_args]
+    # Explicit test selectors omit the default example builds. Build them
+    # as normal binaries so Cargo still checks their main functions.
+    # Never retry a compilation error. Keep timings on the test build.
+    subprocess.run([*base, "--no-run", "--timings", *build], check=True)
+    if build:
+        subprocess.run(["cargo", "build", "--locked", "--examples", *package_args], check=True)
 
     started = Event()
 

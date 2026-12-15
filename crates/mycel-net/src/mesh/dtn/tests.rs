@@ -40,6 +40,21 @@ fn bundle(src: SignPk, dst: SignPk, n: u8, lifetime: u64) -> Bundle {
     bundle_with_commit(src, dst, n, lifetime, None)
 }
 
+#[test]
+fn local_page_index_is_scoped_to_the_recipient_and_expires_with_custody() {
+    let (me, peer) = (key(1), key(2));
+    let mut c = Carrier::new(me, DtnConfig::default());
+    let b = bundle(me, peer, 4, 1_000);
+    let content = Hash32([9; 32]);
+    c.originate(b.clone(), 0).unwrap();
+    c.remember_page(b.id, content);
+    assert_eq!(c.page(peer, content), Some(b.payload));
+    assert_eq!(c.page(key(3), content), None);
+    c.tick(1_001);
+    assert!(c.pages.is_empty());
+    assert_eq!(c.page(peer, content), None);
+}
+
 struct World {
     nodes: Vec<Carrier>,
     /// Who is in range of whom this step.

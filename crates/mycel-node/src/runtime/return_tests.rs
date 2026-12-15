@@ -53,6 +53,41 @@ async fn command(r: &Arc<Runtime>, name: &str, args: Value) -> Value {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn native_chat_gets_durable_delivered_through_the_returning_courier() {
+    courier_round_trip(1).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "release check with 1,000 durable sends and several profile restarts"]
+async fn disconnected_courier_delivers_a_thousand_texts_once() {
+    courier_round_trip(1_000).await;
+}
+
+async fn wait_for_custody(
+    courier: &Runtime,
+    author: &DeviceKeys,
+    reader: &DeviceKeys,
+    ids: &HashSet<Hash32>,
+    returning: bool,
+) {
+    let count = ids.len();
+    let start = Instant::now();
+    let mut last = 0;
+    loop {
+        let held = courier.node.mesh().unwrap().carried_test_ids(author, reader, returning);
+        let found = ids.intersection(&held).count();
+        if found != last {
+            eprintln!("returning={returning} {found}/{count} after {:?}", start.elapsed());
+            last = found;
+        }
+        if found == count {
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(90), "returning={returning}: {found}/{count} in custody");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+}
+
+async fn courier_round_trip(count: usize) {
     let tmp = tempfile::tempdir().unwrap();
     let (a, b, c) = (tmp.path().join("A"), tmp.path().join("B"), tmp.path().join("C"));
     let directory = MemDirectory::new();
@@ -66,19 +101,35 @@ async fn native_chat_gets_durable_delivered_through_the_returning_courier() {
     let author = alice.keys.clone();
     bob.shutdown().await.unwrap();
     drop(bob);
-    let courier = radio_profile(&c, "Courier", &here, &directory, true).await;
     let room = command(&alice, "create_conversation", json!({"title":null,"members":[bob_contact["id"]]})).await;
     let id = room["id"].as_str().unwrap().to_owned();
-    let sent = command(&alice, "send_message", json!({"id":id,"body":"Across both partitions"})).await;
-    let msg = sent["id"].as_str().unwrap().to_owned();
-    let delivery =
-        |rt: &Runtime| rt.messages(id.clone(), None, None).unwrap().into_iter().find(|m| m.id == msg).unwrap().delivery;
-    let envelope = parse_hash(&msg).unwrap();
-    until("courier holds this message", || {
-        courier.node.mesh().unwrap().carries_test_envelope(&author, &reader, envelope, false)
-    })
-    .await;
-    assert_eq!(delivery(&alice), Delivery::Local);
+    let mut expected = BTreeMap::new();
+    for i in 0..count {
+        let body = format!("Across both partitions {i}");
+        let sent = command(&alice, "send_message", json!({"id":id,"body":body})).await;
+        assert!(expected.insert(sent["id"].as_str().unwrap().to_owned(), body).is_none());
+    }
+    let ids: HashSet<_> = expected.keys().map(|id| parse_hash(id).unwrap()).collect();
+    let rows = |rt: &Runtime| rt.messages(id.clone(), Some(count as u32 + 1), None).unwrap();
+    let check = |rt: &Runtime, state: Option<Delivery>| {
+        let messages = rows(rt);
+        assert_eq!(messages.len(), count);
+        if let Some(state) = state {
+            assert!(messages.iter().all(|m| m.delivery == state));
+        }
+        assert_eq!(messages.into_iter().map(|m| (m.id, m.body)).collect::<BTreeMap<_, _>>(), expected);
+    };
+    // Reopen the sender with a complete backlog before the first encounter.
+    let alice = if count > 1 {
+        alice.shutdown().await.unwrap();
+        drop(alice);
+        radio_profile(&a, "Alice", &here, &directory, false).await
+    } else {
+        alice
+    };
+    let courier = radio_profile(&c, "Courier", &here, &directory, true).await;
+    wait_for_custody(&courier, &author, &reader, &ids, false).await;
+    check(&alice, Some(Delivery::Local));
     assert!(courier.conversations().is_empty());
     alice.shutdown().await.unwrap();
     drop(alice);
@@ -87,35 +138,40 @@ async fn native_chat_gets_durable_delivered_through_the_returning_courier() {
 
     let courier = radio_profile(&c, "Courier", &there, &directory, true).await;
     let bob = radio_profile(&b, "Bob", &there, &directory, false).await;
-    until("Bob commits the message", || {
-        bob.messages(id.clone(), None, None).is_ok_and(|v| v.iter().any(|m| m.id == msg))
+    wait_for_custody(&courier, &author, &reader, &ids, true).await;
+    until("Bob commits every message", || {
+        bob.messages(id.clone(), Some(count as u32 + 1), None).is_ok_and(|v| v.len() >= count)
     })
     .await;
-    until("courier accepts the sealed response", || {
-        courier.node.mesh().unwrap().carries_test_envelope(&author, &reader, envelope, true)
-    })
-    .await;
+    check(&bob, None);
     assert!(courier.conversations().is_empty());
     bob.shutdown().await.unwrap();
     drop(bob);
     courier.shutdown().await.unwrap();
     drop(courier);
 
-    let courier = radio_profile(&c, "Courier", &here, &directory, true).await;
+    let bob = radio_profile(&b, "Bob", &there, &directory, false).await;
+    check(&bob, None);
+    bob.shutdown().await.unwrap();
+    drop(bob);
+
     let alice = radio_profile(&a, "Alice", &here, &directory, false).await;
+    check(&alice, Some(Delivery::Local));
+    let courier = radio_profile(&c, "Courier", &here, &directory, true).await;
     until("returning courier supplies the original recipient's durable evidence", || {
-        delivery(&alice) == Delivery::Delivered
+        rows(&alice).iter().all(|m| m.delivery == Delivery::Delivered)
     })
     .await;
-    let rows = command(&alice, "list_messages", json!({"id":id})).await;
-    assert_eq!(rows.as_array().unwrap().len(), 1);
-    assert_eq!(rows[0]["delivery"], "delivered");
+    check(&alice, Some(Delivery::Delivered));
+    let listed = command(&alice, "list_messages", json!({"id":id,"limit":count+1})).await;
+    assert_eq!(listed.as_array().unwrap().len(), count);
+    assert!(listed.as_array().unwrap().iter().all(|m| m["delivery"] == "delivered"));
     courier.shutdown().await.unwrap();
     drop(courier);
     alice.shutdown().await.unwrap();
     drop(alice);
     let alone = radio_profile(&a, "Alice", &here, &directory, false).await;
-    assert_eq!(delivery(&alone), Delivery::Delivered);
+    check(&alone, Some(Delivery::Delivered));
     alone.shutdown().await.unwrap();
 }
 

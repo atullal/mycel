@@ -92,19 +92,14 @@ fn open(keys: &DeviceKeys, source: SignPk, bytes: &[u8]) -> Result<Inventory> {
     open_inner(keys, source, body, &sig)
 }
 
-#[cfg(feature = "courier-test")]
-pub(crate) fn covers_test_envelope(author: &DeviceKeys, reader: SignPk, payload: &[u8], id: Hash32) -> bool {
-    if payload.starts_with(crate::sealed_bundle::PREFIX3) || payload.starts_with(crate::sealed_bundle::PREFIX) {
-        crate::sealed_bundle::open(author, reader, payload).is_ok_and(|opened| match opened.inner {
-            crate::sealed_bundle::Inner::Return { body, sig } => {
-                open_inner(author, reader, &body, &sig).is_ok_and(|inventory| inventory.ids.contains(&id))
-            }
-            crate::sealed_bundle::Inner::Data { .. } => false,
-        })
-    } else if let Some(sealed) = payload.strip_prefix(PACKET) {
-        open(author, reader, sealed).is_ok_and(|inventory| inventory.ids.contains(&id))
-    } else {
-        false
+#[cfg(any(test, feature = "courier-test"))]
+pub(crate) fn test_return_ids(author: &DeviceKeys, reader: SignPk, payload: &[u8]) -> Option<Vec<Hash32>> {
+    if let Some(sealed) = payload.strip_prefix(PACKET) {
+        return Some(open(author, reader, sealed).ok()?.ids);
+    }
+    match crate::sealed_bundle::open(author, reader, payload).ok()?.inner {
+        crate::sealed_bundle::Inner::Return { body, sig } => Some(open_inner(author, reader, &body, &sig).ok()?.ids),
+        crate::sealed_bundle::Inner::Data { .. } => None,
     }
 }
 
@@ -316,15 +311,23 @@ impl Inner {
         legacy: bool,
     ) -> Result<()> {
         let (Some(queue), Some(mesh)) = (&self.returns, &self.mesh) else { return Ok(()) };
-        let eligible = self.with_space(&space, |r| {
+        let eligible = self.with_space(&space, |r| -> Result<_> {
             let reader = self.keys.sign_pk();
-            let ids: Vec<_> = delivered
-                .iter()
-                .copied()
-                .filter(|id| original_recipient(r, id, author, reader) && r.status(id) == mycel_sync::Status::Valid)
-                .collect();
-            r.members().into_iter().find(|(key, _)| key.sign_pk == author).map(|(key, _)| (key, ids))
-        })?;
+            let mut ids = Vec::new();
+            for &id in delivered {
+                if !original_recipient(r, &id, author, reader) {
+                    continue;
+                }
+                match r.status(&id) {
+                    mycel_sync::Status::Valid => ids.push(id),
+                    // A receipt is deduplicated by the entire request ID. A
+                    // partial proof would permanently omit late predecessors.
+                    mycel_sync::Status::Pending(_) => anyhow::bail!("waiting for earlier envelopes"),
+                    mycel_sync::Status::Invalid(_) => {}
+                }
+            }
+            Ok(r.members().into_iter().find(|(key, _)| key.sign_pk == author).map(|(key, _)| (key, ids)))
+        })??;
         if let Some((keys, ids)) = eligible
             && !ids.is_empty()
         {

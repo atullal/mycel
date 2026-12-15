@@ -95,11 +95,20 @@ marked `#[ignore]`.
 
 | Tests | Why they are ignored | Command |
 |---|---|---|
+| Disconnected delivery of 1,000 texts and their return receipts | durable writes and several profile restarts | `python3 scripts/eval-native.py --backlog --rounds 2` |
 | Heavier and real-time simulator scenarios | slow | `cargo test -p mycel-sim -- --ignored` |
 | `crates/mycel-net/tests/internet.rs` | uses n0's servers and the public DHT | `cargo test -p mycel-net --features dht --test internet -- --ignored --nocapture` |
 | `crates/mycel-link-awdl/tests/bonjour_loopback.rs` | needs a Mac with Bonjour | `cargo test -p mycel-link-awdl -- --ignored` |
 | Native Bonjour discovery (`crates/mycel-net/src/native_mdns.rs`) | needs a LAN and macOS Local Network permission | `cargo test -p mycel-net --lib native_bonjour -- --ignored` |
 | Bluetooth fault simulation over many more seeds | slow | `cargo test -p mycel-link-ble --release -- --ignored seed_sweep` |
+
+The backlog check uses three temporary profiles, two isolated simulated
+radios and no IP transport. After sending, the two endpoints never run
+together. The carrier restarts between encounters. The check matches
+message IDs and bodies, looks for duplicates after restart and requires
+the sender to stay at Local until the recipient's signed proofs return.
+A pass covers this topology only. Physical radio range, locked phones
+and background delivery need separate device runs.
 
 A few benchmarks and by-hand measurements are ignored too. The doc comment on
 each gives its command.
@@ -189,8 +198,14 @@ read -r -a packages <<< "$(python3 scripts/ci/retry-failed.py --packages)"
 python3 scripts/ci/run-runtime.py "${packages[@]}"
 ```
 
-Cargo first builds the full selection once with compiler timings enabled.
-The scheduler then runs network integration tests alongside unit and
+Cargo builds the selected tests with compiler timings enabled. To reduce
+linking work, CI compiles four node suites together in `node_contacts_ci`.
+The scheduler checks the module list against the standalone targets and
+still builds the examples as binaries before running tests. Each suite
+remains individually selectable, e.g. `cargo test -p mycel-node --test contact_codes`.
+A default local run skips the combined target to avoid running those tests twice.
+
+The scheduler runs network integration tests alongside unit and
 correctness tests. Audio and video integration tests run separately, followed
 by doctests. If the workspace adds an unfamiliar test target, the scheduler
 falls back to Cargo's default selection. Each invocation keeps its own log.
