@@ -95,6 +95,9 @@ const DEBOUNCE: Duration = Duration::from_millis(5);
 const BUNDLE_LIFETIME: Duration = Duration::from_secs(3 * 24 * 3600);
 /// A lost handoff must not suppress retries for the entire lifetime of the process.
 const BUNDLE_RETRY: Duration = Duration::from_secs(300);
+/// Limit the work a neighbour can trigger by taking pages in quick succession.
+/// Even four maximum-size pages use less than 1 MiB of the 4 MiB default per source.
+const BUNDLE_PAGES: usize = 4;
 /// Max membership ops accepted in a pushed invite.
 const MAX_INVITE_OPS: usize = 4096;
 
@@ -300,9 +303,13 @@ struct BundleCursor {
     id: Hash32,
     sealed: bytes::Bytes,
     offered: Instant,
-    /// Where this page of a larger history starts, and where the next one does.
-    start: Option<EnvelopeId>,
-    next: Option<EnvelopeId>,
+    wire_id: Hash32,
+    handed_off: bool,
+    /// Order each author's chain from oldest to newest across page boundaries.
+    start: (u64, EnvelopeId),
+    next: Option<(u64, EnvelopeId)>,
+    /// Number of pages offered in this retry window, including this one.
+    pages: usize,
 }
 
 struct Inner {
@@ -587,26 +594,61 @@ impl Inner {
     /// store-and-forward carriers (`sealed_bundle`). Carriers see the outer
     /// `src`, `dst`, timing, and padded size bucket.
     fn offer_bundle(&self, peer: SignPk, space: SpaceId) {
+        self.offer_page(peer, space, None);
+    }
+
+    /// Advance only the exact page that just changed hands. Never mark a
+    /// message delivered or record a holder from this unauthenticated hint.
+    fn handed_off(&self, peer: SignPk, wire_id: Hash32) {
+        let space = self.bundled.lock().iter_mut().find_map(|(&(to, space), c)| {
+            if to != peer || c.wire_id != wire_id || c.handed_off {
+                return None;
+            }
+            c.handed_off = true;
+            (c.next.is_some() && c.pages < BUNDLE_PAGES).then_some(space)
+        });
+        if let Some(space) = space {
+            self.offer_page(peer, space, Some(wire_id));
+        }
+    }
+
+    fn offer_page(&self, peer: SignPk, space: SpaceId, handed: Option<Hash32>) {
         let Some(mesh) = &self.mesh else { return };
         let key = (peer, space);
         let previous = self.bundled.lock().get(&key).cloned();
-        // Within its retry window the last page is built again from where it
-        // started, so an unchanged page is held back and only new or
-        // acknowledged envelopes change it; after that the next page goes.
-        let from = previous.as_ref().and_then(|c| if c.offered.elapsed() < BUNDLE_RETRY { c.start } else { c.next });
+        let (from, pages) = match previous.as_ref() {
+            Some(c) if handed == Some(c.wire_id) && c.next.is_some() && c.pages < BUNDLE_PAGES => (c.next, c.pages + 1),
+            _ if handed.is_some() => return,
+            Some(c) if c.offered.elapsed() < BUNDLE_RETRY => (Some(c.start), c.pages),
+            Some(c) => (c.next, 1),
+            None => (None, 1),
+        };
         let want_return = self.returns.is_some();
         let candidate = self.with_space(&space, |r| {
-            let recipient = r.members().into_iter().find(|(k, _)| k.sign_pk == peer).map(|(k, _)| k)?;
-            let mut ids = r.envelope_ids();
-            ids.retain(|id| !r.holders(id).contains(&peer));
-            ids.sort_unstable();
-            if let Some(from) = from {
-                let start = ids.partition_point(|id| *id < from);
-                if start < ids.len() {
-                    ids.rotate_left(start);
-                }
+            if handed.is_some() && r.my_role().is_none() {
+                return None;
             }
-            let start = ids.first().copied();
+            let recipient = r.members().into_iter().find(|(k, _)| k.sign_pk == peer).map(|(k, _)| k)?;
+            // Don't echo an author's own backlog in response to a delivery.
+            // Full live sync still reconciles the author's recovered profile.
+            let mut ids: Vec<_> = r
+                .envelope_ids()
+                .into_iter()
+                .filter(|id| !r.holders(id).contains(&peer))
+                .filter_map(|id| {
+                    let header = &r.envelope(&id)?.header;
+                    (header.author != peer).then_some((header.author_seq, id))
+                })
+                .collect();
+            ids.sort_unstable();
+            // Do not wrap a short last page around to the beginning: it
+            // would duplicate older messages in a fresh sealed bundle.
+            let offset = from.map_or(0, |from| ids.partition_point(|id| *id < from));
+            if handed.is_some() && offset == ids.len() {
+                return None;
+            }
+            let ids = if offset < ids.len() { &ids[offset..] } else { &ids[..] };
+            let start = *ids.first()?;
             let mut ops = r.all_ops();
             ops.sort_unstable_by_key(|o| o.id());
             // Reserve enum discriminant, receipt_secret, space ID, want_return and vector length prefixes.
@@ -616,11 +658,11 @@ impl Inner {
             let mut remaining = max;
             let mut envelopes = Vec::new();
             let mut next = None;
-            for id in ids {
+            for &(seq, id) in ids {
                 let env = r.envelope(&id)?;
                 let Ok(size) = wire::encoded_size(env, max) else { continue };
                 if size > remaining || envelopes.len() == receipts::MAX_IDS {
-                    next = Some(id);
+                    next = Some((seq, id));
                     break;
                 }
                 envelopes.push(env.clone());
@@ -635,22 +677,58 @@ impl Inner {
             Some((recipient, encoded, content_id, start, next))
         });
         let Ok(Some((recipient, encoded, content_id, start, next))) = candidate else { return };
-        if previous.as_ref().is_some_and(|c| c.id == content_id && c.offered.elapsed() < BUNDLE_RETRY) {
+        if let Some(c) = &previous
+            && c.id == content_id
+            && c.offered.elapsed() < BUNDLE_RETRY
+        {
+            // A new text may start another page without changing a byte of
+            // this full one. The preceding handoff may already have arrived.
+            let mut cursors = self.bundled.lock();
+            if let Some(current) = cursors.get_mut(&key)
+                && current.wire_id == c.wire_id
+            {
+                current.next = next;
+                if handed.is_none() && next.is_some() && current.handed_off && current.pages < BUNDLE_PAGES {
+                    drop(cursors);
+                    self.offer_page(peer, space, Some(c.wire_id));
+                }
+            }
             return;
         }
-        let payload = match previous {
-            Some(c) if c.id == content_id => c.sealed,
-            _ => {
+        let cached = previous
+            .as_ref()
+            .filter(|c| c.id == content_id)
+            .map(|c| c.sealed.clone())
+            .or_else(|| mesh.held_page(peer, content_id));
+        let payload = match cached {
+            Some(payload) => payload,
+            None => {
                 let Ok(sealed) = sealed_bundle::seal_encoded(self.keys.sign_pk(), &recipient, &encoded) else {
                     return;
                 };
                 bytes::Bytes::from(sealed)
             }
         };
-        if mesh.send_bundle(peer, payload.clone(), BUNDLE_LIFETIME).is_some() {
-            self.bundled
-                .lock()
-                .insert(key, BundleCursor { id: content_id, sealed: payload, offered: Instant::now(), start, next });
+        // A sync failure and a handoff can race while this page is being
+        // encoded. Don't overwrite a newer cursor or publish a second seal.
+        let mut cursors = self.bundled.lock();
+        if cursors.get(&key).map(|c| c.wire_id) != previous.as_ref().map(|c| c.wire_id) {
+            return;
+        }
+        if let Some(wire_id) = mesh.send_page(peer, content_id, payload.clone(), BUNDLE_LIFETIME) {
+            cursors.insert(
+                key,
+                BundleCursor {
+                    id: content_id,
+                    wire_id,
+                    handed_off: false,
+                    sealed: payload,
+                    offered: Instant::now(),
+                    start,
+                    next,
+                    pages,
+                },
+            );
         }
     }
 
@@ -688,7 +766,7 @@ impl Inner {
     /// A carried bundle for us arrived: whether we are done with it (and how
     /// the carrier should acknowledge it). Applied or refused for good, every
     /// copy clears without delay; only a failure that may pass ([`Retry`]: our
-    /// own storage) leaves it with carriers to offer again.
+    /// own storage or missing earlier pages) leaves it with carriers to offer again.
     #[cfg(test)]
     fn deliver_bundle(&self, src: SignPk, payload: &[u8]) -> bool {
         !matches!(self.deliver_bundle_ack(src, payload), mesh::BundleAck::Reject)
@@ -1638,6 +1716,14 @@ impl Node {
                     }
                 }));
             }
+            let mut handoffs = m.watch_handoffs();
+            let node = weak.clone();
+            tasks.push(tokio::spawn(async move {
+                while let Some((dst, id)) = handoffs.recv().await {
+                    let Some(node) = node.upgrade() else { return };
+                    node.handed_off(dst, id);
+                }
+            }));
             m.set_bundle_receiver(Arc::new(move |source, bytes| {
                 weak.upgrade().map_or(mesh::BundleAck::Reject, |node| node.deliver_bundle_ack(source, &bytes))
             }));
@@ -2542,7 +2628,30 @@ mod security_exchange_tests {
             .unwrap()
             .unwrap()
             .1;
+        // The second item on the page already has its immediate predecessor.
+        // It must not cause a partial receipt to be cached for the whole page.
+        let suffix = alice
+            .with_space(&space, |r| r.append(mycel_sync::StreamId::new_feed(), b"suffix".to_vec()))
+            .unwrap()
+            .unwrap()
+            .1;
         let ops = alice.with_space(&space, |r| r.all_ops()).unwrap();
+
+        let sealed_new = sealed_bundle::seal(
+            alice_keys.sign_pk(),
+            &bob_keys.public(),
+            &sealed_bundle::Inner::Data {
+                space,
+                ops: ops.clone(),
+                envelopes: vec![env_new.clone(), suffix.clone()],
+                want_return: true,
+            },
+        )
+        .unwrap();
+        // Later pages can arrive first. Clearing custody now would leave no
+        // way to return a signed receipt after the previous page arrives.
+        assert!(matches!(bob.inner.deliver_bundle_ack(alice_keys.sign_pk(), &sealed_new), mesh::BundleAck::Reject));
+        assert!(bob.inner.returns.as_ref().unwrap().queued_packets().is_empty());
 
         let mut legacy = wire::encode_bounded(
             &DtnPayload { space, data: Data { ops: ops.clone(), envelopes: vec![env_legacy.clone()] } },
@@ -2560,29 +2669,116 @@ mod security_exchange_tests {
             vec![env_legacy.id()]
         );
 
-        let sealed_new = sealed_bundle::seal(
-            alice_keys.sign_pk(),
-            &bob_keys.public(),
-            &sealed_bundle::Inner::Data { space, ops, envelopes: vec![env_new.clone()], want_return: true },
-        )
-        .unwrap();
+        assert!(matches!(
+            bob.inner.deliver_bundle_ack(alice_keys.sign_pk(), &sealed_new),
+            mesh::BundleAck::Preimage(_)
+        ));
         bob.inner.on_bundle(alice_keys.sign_pk(), &sealed_new).unwrap();
+        bob.inner.offer_bundle(alice_keys.sign_pk(), space);
+        assert!(!bob.inner.bundled.lock().contains_key(&(alice_keys.sign_pk(), space)), "no data echo");
 
         let packets = bob.inner.returns.as_ref().unwrap().queued_packets();
         assert_eq!(packets.len(), 2);
         let new_ret = packets.iter().find(|p| p.starts_with(sealed_bundle::PREFIX3)).expect("new receipt");
-        match sealed_bundle::open(&alice_keys, bob_keys.sign_pk(), new_ret).unwrap().inner {
-            sealed_bundle::Inner::Return { .. } => {}
-            sealed_bundle::Inner::Data { .. } => panic!("expected Return"),
-        }
+        assert_eq!(
+            receipts::test_return_ids(&alice_keys, bob_keys.sign_pk(), new_ret).unwrap(),
+            vec![env_new.id(), suffix.id()]
+        );
 
         alice.shutdown().await.unwrap();
         bob.shutdown().await.unwrap();
     }
 
-    /// A page of a history too large for one bundle is held back like any
-    /// other repeat while its retry window runs, however often a failing
-    /// sync asks (twice per attempt); only then does the next page go.
+    #[tokio::test]
+    async fn appends_past_a_full_page_work_on_either_side_of_a_handoff() {
+        let bob = DeviceKeys::generate();
+        let peer = bob.sign_pk();
+        let mut opts = NodeOptions::new(NetMode::Local, "alice");
+        opts.mesh = Some(MeshOptions::default());
+        let alice = Node::spawn(Arc::new(DeviceKeys::generate()), opts).await.unwrap();
+        let (space, _) = alice.create_space().unwrap();
+        alice.with_space(&space, |r| r.add_member(bob.public(), Role::Writer)).unwrap().unwrap();
+        let append = || {
+            alice
+                .with_space(&space, |r| r.append(mycel_sync::StreamId::new_feed(), vec![1; 110 * 1024]))
+                .unwrap()
+                .unwrap();
+            alice.inner.offer_bundle(peer, space);
+        };
+        let cursor = || alice.inner.bundled.lock()[&(peer, space)].clone();
+        append();
+        let first = cursor().wire_id;
+        alice.inner.handed_off(peer, first);
+        append();
+        let second = cursor().wire_id;
+        assert_ne!(second, first);
+        append();
+        assert_eq!(cursor().wire_id, second);
+        alice.inner.handed_off(peer, second);
+        assert_eq!(cursor().pages, 3);
+        let last = cursor().wire_id;
+        assert_ne!(last, second);
+        // Reread the same backlog without a recipient proof. Retained
+        // ciphertexts must not take more room on each pass.
+        for _ in 0..2 {
+            alice.inner.bundled.lock().get_mut(&(peer, space)).unwrap().offered = Instant::now() - BUNDLE_RETRY;
+            alice.inner.offer_bundle(peer, space);
+            assert_eq!(cursor().wire_id, first);
+            alice.inner.handed_off(peer, first);
+            alice.inner.handed_off(peer, second);
+            assert_eq!(cursor().wire_id, last);
+            assert_eq!(alice.mesh().unwrap().dtn_stats().originated, 3);
+        }
+        alice.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn only_a_matching_handoff_advances_the_bounded_backlog() {
+        let bob = DeviceKeys::generate();
+        let mut opts = NodeOptions::new(NetMode::Local, "alice");
+        opts.mesh = Some(MeshOptions::default());
+        let alice = Node::spawn(Arc::new(DeviceKeys::generate()), opts).await.unwrap();
+        let (space, _) = alice.create_space().unwrap();
+        alice
+            .with_space(&space, |r| {
+                r.add_member(bob.public(), Role::Writer).unwrap();
+                // One envelope per page by size, independently of the receipt limit.
+                for i in 0..=BUNDLE_PAGES {
+                    r.append(mycel_sync::StreamId::new_feed(), vec![i as u8; 110 * 1024]).unwrap();
+                }
+            })
+            .unwrap();
+        let peer = bob.sign_pk();
+        let cursor = || alice.inner.bundled.lock()[&(peer, space)].clone();
+        let count = || alice.mesh().unwrap().dtn_stats().originated;
+        alice.inner.offer_bundle(peer, space);
+        let first = cursor();
+        alice.inner.handed_off(alice.inner.keys.sign_pk(), first.wire_id);
+        alice.inner.handed_off(peer, Hash32([0; 32]));
+        assert_eq!(count(), 1);
+        for page in 1..BUNDLE_PAGES {
+            let current = cursor();
+            alice.inner.handed_off(peer, current.wire_id);
+            alice.inner.handed_off(peer, current.wire_id);
+            alice.inner.offer_bundle(peer, space);
+            assert_eq!(count(), (page + 1) as u64);
+            assert_eq!(Some(cursor().start), current.next);
+        }
+        let last = cursor();
+        assert!(last.next.is_some());
+        alice.inner.handed_off(peer, last.wire_id);
+        assert_eq!(count(), BUNDLE_PAGES as u64);
+        alice.inner.bundled.lock().get_mut(&(peer, space)).unwrap().offered = Instant::now() - BUNDLE_RETRY;
+        alice.inner.offer_bundle(peer, space);
+        assert_eq!(Some(cursor().start), last.next);
+        assert_eq!(cursor().next, None);
+        alice.inner.handed_off(peer, cursor().wire_id);
+        assert_eq!(count(), (BUNDLE_PAGES + 1) as u64);
+        alice.shutdown().await.unwrap();
+    }
+
+    /// Without a handoff, a failing sync cannot rush through pages
+    /// however often it asks (twice per attempt).
     #[tokio::test]
     async fn offer_bundle_rate_limits_pages_of_a_large_history() {
         let bob_keys = DeviceKeys::generate();
@@ -2613,7 +2809,7 @@ mod security_exchange_tests {
             alice.inner.offer_bundle(bob_keys.sign_pk(), space);
         }
         assert_eq!(originated(), 2, "then the next page, once");
-        assert_eq!(cursor().start, first.next);
+        assert_eq!(Some(cursor().start), first.next);
         assert_ne!(cursor().id, first.id);
 
         alice.shutdown().await.unwrap();

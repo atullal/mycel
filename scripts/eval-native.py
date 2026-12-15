@@ -44,12 +44,17 @@ def evaluate(case, iteration):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--backlog", action="store_true", help="also carry 1,000 texts across two disconnected radios")
     parser.add_argument("--rounds", type=int, choices=range(1, 21), default=2)
     parser.add_argument("--json", type=Path, help="write a summary without peer data or logs")
     args = parser.parse_args()
+    cases = list(CASES)
+    if args.backlog:
+        cases.append(("1,000 delayed texts and signed receipts", "mycel-node", "--lib",
+                      ["--ignored", "--exact", "runtime::return_tests::disconnected_courier_delivers_a_thousand_texts_once"], 1))
     results = []
     for iteration in range(1, args.rounds + 1):
-        for case in CASES:
+        for case in cases:
             results.append(evaluate(case, iteration))
     if args.json:
         args.json.write_text(json.dumps(results, indent=2) + "\n", encoding="utf8")

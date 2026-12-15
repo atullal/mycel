@@ -710,6 +710,20 @@ public destination signature behind), and every carrier verifying the matching
 commitment drops its copy; the end-to-end delivery receipt returned to the
 sender (`Inner::Return`) travels sealed and padded the same way.
 
+The sender orders each author's envelopes by sequence and packs at most
+256 per page, subject to the sealed size limit. After a neighbour takes
+one page, the sender can offer the next immediately, up to four pages
+per recipient and conversation in a retry window. Without a handoff the
+next page waits for the five-minute retry window. An unchanged page
+still held locally reuses its ciphertext. A handoff alone never changes
+the sender's delivery status.
+
+Pages can arrive out of order. If a requested proof depends on an earlier
+envelope, the recipient keeps the data and lets the carrier retry. Once
+the dependencies arrive, the recipient can return the complete signed
+proof. A partial proof could otherwise prevent a later confirmation for
+the same page.
+
 Carriers bound what they hold: 64 MiB of other devices' bundles, 4 MiB per
 source, 256 KiB per bundle, and 7 days at most (a sync bundle asks for 3).
 Bundles carry messages only, not files.

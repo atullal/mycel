@@ -439,6 +439,8 @@ pub struct CarrierStatus {
 
 struct Held {
     b: Bundle,
+    /// Local fingerprint for a page we originated. Never sent or persisted.
+    page: Option<Hash32>,
     copies: u8,
     /// Expiry on our clock.
     until: Time,
@@ -545,6 +547,9 @@ pub struct Carrier {
     wall_offset: i64,
     held: BTreeMap<Hash32, Held>,
     held_by_commit: Map<Hash32, Vec<Hash32>>,
+    /// Reuse sealed pages on later passes over the same history. Entries
+    /// live exactly as long as the corresponding local bundles.
+    pages: Map<(SignPk, Hash32), Hash32>,
     custody: Option<super::custody::Custody>,
     /// What we hold by expiry, soonest first.
     expiry: BTreeSet<(Time, Hash32)>,
@@ -601,6 +606,7 @@ impl Carrier {
             wall_offset: 0,
             held: BTreeMap::new(),
             held_by_commit: Map::default(),
+            pages: Map::default(),
             custody: None,
             expiry: BTreeSet::new(),
             used: 0,
@@ -646,6 +652,19 @@ impl Carrier {
 
     pub fn holds(&self, id: &Hash32) -> bool {
         self.held.contains_key(id)
+    }
+
+    pub(super) fn remember_page(&mut self, wire_id: Hash32, content: Hash32) {
+        if let Some(h) = self.held.get_mut(&wire_id) {
+            debug_assert_eq!(h.b.src, self.me);
+            h.page = Some(content);
+            self.pages.insert((h.b.dst, content), wire_id);
+        }
+    }
+
+    pub(super) fn page(&self, dst: SignPk, content: Hash32) -> Option<Bytes> {
+        let id = self.pages.get(&(dst, content))?;
+        Some(self.held.get(id)?.b.payload.clone())
     }
 
     pub fn has_any(&self) -> bool {
@@ -1060,7 +1079,7 @@ impl Carrier {
                 ids.push(b.id);
             }
         }
-        self.held.insert(b.id, Held { b, copies, until, from, rev: self.rev, given: Vec::new() });
+        self.held.insert(b.id, Held { b, page: None, copies, until, from, rev: self.rev, given: Vec::new() });
     }
 
     fn drop_held(&mut self, id: &Hash32) {
@@ -1076,6 +1095,9 @@ impl Carrier {
 
     fn forget_held(&mut self, id: &Hash32) {
         let Some(h) = self.held.remove(id) else { return };
+        if let Some(content) = h.page {
+            self.pages.remove(&(h.b.dst, content));
+        }
         self.rev += 1;
         self.expiry.remove(&(h.until, *id));
         if let Some(c) = h.b.receipt

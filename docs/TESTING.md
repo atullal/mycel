@@ -95,11 +95,20 @@ marked `#[ignore]`.
 
 | Tests | Why they are ignored | Command |
 |---|---|---|
+| Disconnected delivery of 1,000 texts and their return receipts | durable writes and several profile restarts | `python3 scripts/eval-native.py --backlog --rounds 2` |
 | Heavier and real-time simulator scenarios | slow | `cargo test -p mycel-sim -- --ignored` |
 | `crates/mycel-net/tests/internet.rs` | uses n0's servers and the public DHT | `cargo test -p mycel-net --features dht --test internet -- --ignored --nocapture` |
 | `crates/mycel-link-awdl/tests/bonjour_loopback.rs` | needs a Mac with Bonjour | `cargo test -p mycel-link-awdl -- --ignored` |
 | Native Bonjour discovery (`crates/mycel-net/src/native_mdns.rs`) | needs a LAN and macOS Local Network permission | `cargo test -p mycel-net --lib native_bonjour -- --ignored` |
 | Bluetooth fault simulation over many more seeds | slow | `cargo test -p mycel-link-ble --release -- --ignored seed_sweep` |
+
+The backlog check uses three temporary profiles, two isolated simulated
+radios and no IP transport. After sending, the two endpoints never run
+together. The carrier restarts between encounters. The check matches
+message IDs and bodies, looks for duplicates after restart and requires
+the sender to stay at Local until the recipient's signed proofs return.
+A pass covers this topology only. Physical radio range, locked phones
+and background delivery need separate device runs.
 
 A few benchmarks and by-hand measurements are ignored too. The doc comment on
 each gives its command.

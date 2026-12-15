@@ -544,6 +544,8 @@ struct Driver {
     /// Where bundles for us go (the node ingests them).
     bundle_sink: Mutex<Option<BundleReceiver>>,
     receipt_observer: Mutex<Option<ReceiptObserver>>,
+    /// Local scheduling hints only. A handoff says nothing about who read a message.
+    handoffs: std::sync::OnceLock<mpsc::Sender<(SignPk, Hash32)>>,
     /// Bundles being handed to each neighbour now ([`SENDS_PER_NEIGHBOUR`]).
     sending: Mutex<HashMap<SignPk, HashSet<Hash32>>>,
     /// One of them ended: plan the next without waiting for the tick.
@@ -1378,7 +1380,15 @@ impl Driver {
                 if let Some(c) = &me.carrier {
                     let mut c = c.lock();
                     match sent {
-                        Sent::Took => c.transferred(t.to, t.id, t.copies, true, me.now()),
+                        Sent::Took => {
+                            c.transferred(t.to, t.id, t.copies, true, me.now());
+                            if b.src == me.me
+                                && let Some(tx) = me.handoffs.get()
+                            {
+                                // Never stall the link. A missed hint falls back to normal retry.
+                                let _ = tx.try_send((b.dst, t.id));
+                            }
+                        }
                         Sent::Failed => c.transferred(t.to, t.id, t.copies, false, me.now()),
                         Sent::Refused(full) => c.refused(t.to, t.id, full, me.now()),
                     }
@@ -1538,6 +1548,7 @@ impl Mesh {
             carrier,
             bundle_sink: Mutex::default(),
             receipt_observer: Mutex::default(),
+            handoffs: std::sync::OnceLock::new(),
             sending: Mutex::default(),
             dtn_due: AtomicBool::new(false),
             frames: crate::resources::Frames::neighbours(),
@@ -1602,6 +1613,16 @@ impl Mesh {
         self.d.send_bundle(dst, payload, lifetime)
     }
 
+    pub(super) fn held_page(&self, dst: SignPk, content: Hash32) -> Option<Bytes> {
+        self.d.carrier.as_ref()?.lock().page(dst, content)
+    }
+
+    pub(super) fn send_page(&self, dst: SignPk, content: Hash32, payload: Bytes, lifetime: Duration) -> Option<Hash32> {
+        let id = self.send_bundle(dst, payload, lifetime)?;
+        self.d.carrier.as_ref()?.lock().remember_page(id, content);
+        Some(id)
+    }
+
     /// Where bundles for us go: `(source, payload)`.
     ///
     /// Returns `BundleAck::NoReceipt` for `MYCEL/DTN/3\0` payloads so carriers
@@ -1615,6 +1636,12 @@ impl Mesh {
             }
             if is_v3 { BundleAck::NoReceipt } else { BundleAck::LegacySign }
         }));
+    }
+
+    pub(super) fn watch_handoffs(&self) -> mpsc::Receiver<(SignPk, Hash32)> {
+        let (tx, rx) = mpsc::channel(64);
+        self.d.handoffs.set(tx).expect("one handoff watcher per node");
+        rx
     }
 
     pub(super) fn set_receipt_observer(&self, observer: ReceiptObserver) {
@@ -1657,30 +1684,40 @@ impl Mesh {
     #[doc(hidden)]
     #[cfg(feature = "courier-test")]
     pub fn carries_test_envelope(&self, author: &DeviceKeys, reader: &DeviceKeys, id: Hash32, returning: bool) -> bool {
-        self.d.carrier.as_ref().is_some_and(|carrier| {
+        self.carried_test_ids(author, reader, returning).contains(&id)
+    }
+
+    /// Use test endpoints' keys to count distinct messages or signed proofs in custody.
+    #[doc(hidden)]
+    #[cfg(feature = "courier-test")]
+    pub fn carried_test_ids(&self, author: &DeviceKeys, reader: &DeviceKeys, returning: bool) -> HashSet<Hash32> {
+        let Some(carrier) = &self.d.carrier else { return HashSet::new() };
+        let (src, dst) = if returning { (reader, author) } else { (author, reader) };
+        // Snapshot cheap Bytes handles. Never block transfers while decrypting a backlog.
+        let payloads: Vec<_> = {
             let c = carrier.lock();
-            c.held().into_iter().filter_map(|key| c.bundle(&key)).any(|b| {
-                if returning {
-                    b.dst == author.sign_pk()
-                        && b.src == reader.sign_pk()
-                        && crate::receipts::covers_test_envelope(author, reader.sign_pk(), &b.payload, id)
-                } else {
-                    b.src == author.sign_pk()
-                        && b.dst == reader.sign_pk()
-                        && (b.payload.starts_with(crate::sealed_bundle::PREFIX3)
-                            || b.payload.starts_with(crate::sealed_bundle::PREFIX))
-                        && !b.payload.windows(32).any(|w| w == id.0)
-                        && crate::sealed_bundle::open(reader, author.sign_pk(), &b.payload).is_ok_and(|opened| {
-                            match opened.inner {
-                                crate::sealed_bundle::Inner::Data { envelopes, .. } => {
-                                    envelopes.iter().any(|e| e.id() == id)
-                                }
-                                crate::sealed_bundle::Inner::Return { .. } => false,
-                            }
-                        })
+            c.held()
+                .into_iter()
+                .filter_map(|key| c.bundle(&key))
+                .filter(|b| b.src == src.sign_pk() && b.dst == dst.sign_pk())
+                .map(|b| b.payload.clone())
+                .collect()
+        };
+        let mut ids = HashSet::new();
+        for payload in payloads {
+            if returning {
+                if let Some(proof) = crate::receipts::test_return_ids(author, reader.sign_pk(), &payload) {
+                    ids.extend(proof);
                 }
-            })
-        })
+            } else if let Ok(opened) = crate::sealed_bundle::open(reader, author.sign_pk(), &payload)
+                && let crate::sealed_bundle::Inner::Data { envelopes, .. } = opened.inner
+            {
+                let page: HashSet<_> = envelopes.iter().map(|e| e.id()).collect();
+                assert!(!payload.windows(32).any(|w| page.contains(&Hash32(w.try_into().unwrap()))));
+                ids.extend(page);
+            }
+        }
+        ids
     }
 
     /// Where records are published and looked up (the node sets the pkarr
