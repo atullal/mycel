@@ -734,8 +734,48 @@ struct Shape {
     /// One-way delay added to every packet.
     latency: Duration,
     /// When the radio finishes sending what is already queued.
-    busy_until: Option<Instant>,
+    busy_until: Option<tokio::time::Instant>,
+    deliveries: Option<mpsc::Sender<Delivery>>,
     stats: RadioStats,
+}
+
+struct Delivery {
+    at: tokio::time::Instant,
+    to: mpsc::Sender<Packet>,
+    packet: Packet,
+}
+
+impl Shape {
+    // One FIFO per radio. Sleeping for a relative delay in a task per
+    // packet adds executor wait time to the simulated propagation delay
+    // and can deliver a whole burst out of order on the same timer tick.
+    async fn deliver(mut queue: mpsc::Receiver<Delivery>) {
+        while let Some(next) = queue.recv().await {
+            if next.at > tokio::time::Instant::now() {
+                tokio::time::sleep_until(next.at).await;
+            }
+            if queue.is_closed() {
+                break; // This radio was cut while the packet was in flight.
+            }
+            let _ = next.to.try_send(next.packet);
+        }
+    }
+
+    fn schedule(&mut self, len: usize, now: tokio::time::Instant) -> Option<tokio::time::Instant> {
+        let Some(rate) = self.rate else { return Some(now + self.latency) };
+        let start = self.busy_until.unwrap_or(now).max(now);
+        let wait = start - now;
+        if wait > MEM_MAX_QUEUE {
+            self.stats.dropped += 1;
+            return None;
+        }
+        self.stats.sent += 1;
+        self.stats.max_wait = self.stats.max_wait.max(wait);
+        self.stats.total_wait += wait;
+        let done = start + Duration::from_secs_f64(len as f64 / rate as f64);
+        self.busy_until = Some(done);
+        Some(done + self.latency)
+    }
 }
 
 /// What a rate-limited [`MemNet`] did with the packets handed to it.
@@ -805,29 +845,44 @@ impl MemNet {
         self.shape.lock().latency = latency;
     }
 
-    /// When a packet of `len` bytes sent now arrives: `Some(delay)`, or
-    /// `None` if the send queue is full and it is dropped.
-    fn schedule(&self, len: usize) -> Option<Duration> {
-        let mut s = self.shape.lock();
-        let Some(rate) = s.rate else { return Some(s.latency) };
-        let now = Instant::now();
-        let start = s.busy_until.filter(|b| *b > now).unwrap_or(now);
-        if start - now > MEM_MAX_QUEUE {
-            s.stats.dropped += 1;
-            return None;
+    fn send_packet(&self, tx: &mpsc::Sender<Packet>, packet: Packet) {
+        let mut shape = self.shape.lock();
+        if self.down.load(Ordering::SeqCst) {
+            return;
         }
-        let wait = start - now;
-        s.stats.sent += 1;
-        s.stats.max_wait = s.stats.max_wait.max(wait);
-        s.stats.total_wait += wait;
-        let done = start + Duration::from_secs_f64(len as f64 / rate as f64);
-        s.busy_until = Some(done);
-        Some(done - now + s.latency)
+        if shape.rate.is_none() && shape.latency.is_zero() {
+            let _ = tx.try_send(packet);
+            return;
+        }
+        if shape.deliveries.as_ref().is_none_or(mpsc::Sender::is_closed) {
+            let Ok(rt) = tokio::runtime::Handle::try_current() else {
+                let _ = tx.try_send(packet);
+                return;
+            };
+            let (sender, queue) = mpsc::channel(4096);
+            rt.spawn(Shape::deliver(queue));
+            shape.deliveries = Some(sender);
+        }
+        // Reserve before charging the radio, so a full delivery queue
+        // cannot consume bandwidth or count a packet as both sent and lost.
+        let sender = shape.deliveries.as_ref().expect("delivery queue initialized").clone();
+        let Ok(slot) = sender.try_reserve() else {
+            shape.stats.dropped += 1;
+            return;
+        };
+        if let Some(at) = shape.schedule(packet.data.len(), tokio::time::Instant::now()) {
+            slot.send(Delivery { at, to: tx.clone(), packet });
+        }
     }
 
     /// Drop every packet from now on (radio out of range).
     pub fn cut(&self) {
         self.down.store(true, Ordering::SeqCst);
+        {
+            let mut shape = self.shape.lock();
+            shape.deliveries = None;
+            shape.busy_until = None;
+        }
         let inner = self.inner.lock();
         for (pk, _) in &inner.started {
             for (_, tx) in &inner.started {
@@ -1042,27 +1097,7 @@ impl CustomSender for MemSender {
         let seg = transmit.segment_size.unwrap_or(transmit.contents.len()).max(1);
         for chunk in transmit.contents.chunks(seg) {
             let packet = Packet { data: Bytes::copy_from_slice(chunk), from: self.from.clone() };
-            // a full queue drops the packet, like a congested radio
-            match self.net.schedule(chunk.len()) {
-                None => {}
-                Some(d) if d.is_zero() => {
-                    let _ = tx.try_send(packet);
-                }
-                Some(d) => match tokio::runtime::Handle::try_current() {
-                    Ok(rt) => {
-                        let (tx, down) = (tx.clone(), self.net.down.clone());
-                        rt.spawn(async move {
-                            tokio::time::sleep(d).await;
-                            if !down.load(Ordering::SeqCst) {
-                                let _ = tx.try_send(packet);
-                            }
-                        });
-                    }
-                    Err(_) => {
-                        let _ = tx.try_send(packet);
-                    }
-                },
-            }
+            self.net.send_packet(&tx, packet);
         }
         Poll::Ready(Ok(()))
     }
@@ -1081,6 +1116,56 @@ mod tests {
         if let Some(lo6) = names.get(&IpAddr::from(std::net::Ipv6Addr::LOCALHOST)) {
             assert_eq!(lo6, lo, "::1 is on the same interface");
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn shaped_packets_keep_their_arrival_times_when_the_runtime_is_busy() {
+        let net = MemNet::new(3, PathKind::PeerWifi);
+        net.set_rate_limit(Some(10_000));
+        net.set_latency(Duration::from_millis(5));
+        let (tx, mut rx) = mpsc::channel(64);
+        let from = net.addr_of(&SignPk([7; 32]));
+        // Each byte takes 100 us on this link. Hold the executor until the
+        // whole burst is due, including the one-way propagation delay.
+        for n in 0u8..50 {
+            net.send_packet(&tx, Packet { data: Bytes::from(vec![n]), from: from.clone() });
+        }
+        tokio::time::advance(Duration::from_millis(11)).await;
+        for n in 0u8..50 {
+            let packet = tokio::time::timeout(Duration::from_millis(2), rx.recv())
+                .await
+                .expect("delivery should already be due")
+                .unwrap();
+            assert_eq!(&packet.data[..], &[n]);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn shaped_link_respects_capacity_latency_and_cuts() {
+        let net = MemNet::new(3, PathKind::PeerWifi);
+        net.set_rate_limit(Some(10));
+        net.set_latency(Duration::from_millis(20));
+        let (tx, mut rx) = mpsc::channel(8);
+        let send = |n| net.send_packet(&tx, Packet { data: Bytes::from(vec![n]), from: net.addr_of(&SignPk([7; 32])) });
+        // The fourth packet would wait for 300 ms, over the 250 ms limit.
+        for n in 0u8..4 {
+            send(n);
+        }
+        assert_eq!(net.radio_stats().sent, 3);
+        assert_eq!(net.radio_stats().dropped, 1);
+        assert_eq!(net.radio_stats().max_wait, Duration::from_millis(200));
+        let start = tokio::time::Instant::now();
+        async fn receive(rx: &mut mpsc::Receiver<Packet>) -> Packet {
+            tokio::time::timeout(Duration::from_millis(130), rx.recv()).await.unwrap().unwrap()
+        }
+        assert_eq!(&receive(&mut rx).await.data[..], &[0]);
+        assert!(start.elapsed() >= Duration::from_millis(120));
+        net.cut();
+        net.restore();
+        send(4);
+        assert_eq!(&receive(&mut rx).await.data[..], &[4]);
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert!(rx.try_recv().is_err());
     }
 
     #[test]
