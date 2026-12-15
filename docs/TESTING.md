@@ -197,7 +197,8 @@ Runs the runtime crates' tests on Linux, macOS and Windows. Windows uses
 optimization level 1 to reduce compiler work across integration executables.
 Linux and macOS use level 2. For the test matrix and its retries,
 [`runtime.toml`](../scripts/ci/runtime.toml) sets level 0 for `mycel-node`
-and `mycel-net` to reduce the cost of compiling their integration tests.
+to reduce the cost of compiling its integration tests. The multipath
+throughput tests in `mycel-net` retain the platform optimization level.
 Crypto and media retain the per-package settings in Cargo.toml. The same
 tests measure sync ingest and multipath throughput with the original
 thresholds. Local Cargo defaults and release profiles are unchanged.
