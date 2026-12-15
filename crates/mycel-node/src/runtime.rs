@@ -209,8 +209,11 @@ pub struct Runtime {
     direct_chat_creation: Mutex<()>,
     self_chat_id: Mutex<Option<SpaceId>>,
     device_link_lock: Mutex<()>,
+    /// A hint only. The durable outbox is authoritative after a missed wake or restart.
+    linked_outgoing: broadcast::Sender<(SignPk, Hash32)>,
     linked_cache: Mutex<linked_view::Cache>,
     group_invites: Mutex<group_invites::Pending>,
+    reserved_rooms: Mutex<Option<BTreeSet<SpaceId>>>,
     continuation_people_cache: Mutex<device_link::PeopleCache>,
     call_wake_receipts: Mutex<()>,
     /// Names people announced (Profile ops), across all conversations.
@@ -891,8 +894,10 @@ impl Runtime {
             direct_chat_creation: Mutex::new(()),
             self_chat_id: Mutex::new(self_chat_id),
             device_link_lock: Mutex::new(()),
+            linked_outgoing: broadcast::channel(64).0,
             linked_cache: Mutex::default(),
             group_invites: Mutex::default(),
+            reserved_rooms: Mutex::new(None),
             continuation_people_cache: Mutex::default(),
             call_wake_receipts: Mutex::new(()),
             announced: Mutex::default(),
@@ -1606,7 +1611,8 @@ impl Runtime {
                 && !direct
                 && !private_room
                 && inviter.is_none()
-                && my_role == Some(Role::Admin),
+                && my_role == Some(Role::Admin)
+                && !self.reserved_private_room(*space)?,
             self_chat,
             members,
             last_message: last,
@@ -2667,6 +2673,16 @@ impl Runtime {
     // - leave: leaves every alias, all or nothing;
     // - add a keeper: to every alias you administer (keepers aren't people).
 
+    // Call with the replica locked, immediately before adding a reader.
+    // Local approval can precede the founder's signed roster on the wire.
+    fn require_ordinary_group(&self, r: &Replica) -> Result<()> {
+        anyhow::ensure!(
+            !Self::has_private_roster(r) && !self.reserved_private_room(r.space_id())?,
+            "Both people must approve devices for this private chat"
+        );
+        Ok(())
+    }
+
     /// Add people to a group. In a direct chat this starts a new group with
     /// both of you and them instead (announced by `conversationAdded`).
     pub fn add_members(&self, id: ConversationId, members: Vec<PeerId>) -> Result<()> {
@@ -2689,6 +2705,7 @@ impl Runtime {
         }
         self.require_admin(&space)?;
         self.node.with_space(&space, |r| -> Result<()> {
+            self.require_ordinary_group(r)?;
             for k in keys {
                 if !r.is_member(&k.sign_pk) {
                     r.add_member(k, Role::Writer)?;

@@ -369,7 +369,7 @@ struct ConversationDetails: View {
                 Button { sheet = .inviteGroup } label: { LinkRow(icon: "qrcode", title: "Invite by code") }
                     .buttonStyle(.plain)
             }
-            if canManage && !candidates.isEmpty {
+            if canManage && chat.canInviteByCode == true && !candidates.isEmpty {
                 Button { sheet = .addPeople } label: { LinkRow(icon: "plus", title: "Add people") }.buttonStyle(.plain)
             }
             ForEach(shown) { member in
@@ -487,7 +487,7 @@ struct ConversationDetails: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.l) {
                 Card(footer: canManage ? nil : "Only admins can add or remove people.") {
-                    if canManage && !candidates.isEmpty {
+                    if canManage && chat.canInviteByCode == true && !candidates.isEmpty {
                         Button { sheet = .addPeople } label: { LinkRow(icon: "plus", title: "Add people") }.buttonStyle(.plain)
                     }
                     ForEach(people) { member in memberRow(member, last: member.id == people.last?.id) }

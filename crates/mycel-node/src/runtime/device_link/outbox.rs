@@ -127,6 +127,7 @@ impl Runtime {
         queue.push(Queued { pending: pending.clone(), grant, contact: row.peer });
         self.store.kv_batch_durable(vec![self.seal_history(key(peer, generation), &queue)?])?;
         self.emit(crate::api::Event::ContactsChanged);
+        let _ = self.linked_outgoing.send((peer, generation));
         Ok(pending)
     }
 
@@ -300,7 +301,9 @@ mod tests {
         let space = parse_space(&notes).unwrap();
         sync(&a, &b, generation);
         let text = "Keep this note on both devices";
+        let mut wake = b.linked_outgoing.subscribe();
         let pending = b.queue_linked_text(owner, generation, space, text.into()).unwrap();
+        assert_eq!(wake.try_recv().unwrap(), (owner, generation));
         let bytes = b.store.kv_get(&key(owner, generation)).unwrap().unwrap();
         assert!(!bytes.windows(text.len()).any(|slice| slice == text.as_bytes()));
         assert!(b.outbox_batch(owner, Hash32(random())).unwrap().is_empty());

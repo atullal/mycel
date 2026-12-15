@@ -3264,7 +3264,7 @@ public final class ChatsActivity extends Activity {
             if (admin && !item.optBoolean("selfChat") && !item.optBoolean("request") && item.optBoolean("canInviteByCode"))
                 rows.add(MycelUi.listRow(this, R.drawable.ic_qr, getString(R.string.group_codes),
                         null, null, () -> new GroupInvitations(this).open(id)));
-            if (admin) rows.add(MycelUi.listRow(this, R.drawable.ic_user_plus, "Add people", null, null, () -> chooseMembers(item)));
+            if (admin && item.optBoolean("canInviteByCode")) rows.add(MycelUi.listRow(this, R.drawable.ic_user_plus, "Add people", null, null, () -> chooseMembers(item)));
             for (int i = 0; i < people.size() && i < 5; i++) rows.add(memberRow(item, people.get(i), admin));
             if (people.size() > 5)
                 rows.add(MycelUi.listRow(this, R.drawable.ic_users, "See all people", null, null, () -> members(item)));

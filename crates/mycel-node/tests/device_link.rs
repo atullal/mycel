@@ -111,7 +111,12 @@ async fn both_people_consent_to_separate_forward_only_private_continuation_and_r
     pair(b, d);
     let source = a.create_conversation(None, vec![b.profile().id]).unwrap().id;
     let old = a.send_message(source.clone(), "Original private message".into(), None, vec![]).await.unwrap();
-    eventually(|| b.messages(source.clone(), None, None).is_ok_and(|v| v.iter().any(|m| m.id == old.id))).await;
+    // The timeline can arrive before invitation processing exposes the chat.
+    eventually(|| {
+        b.conversation(source.clone()).is_ok_and(|chat| chat.active && chat.direct)
+            && b.messages(source.clone(), None, None).is_ok_and(|v| v.iter().any(|m| m.id == old.id))
+    })
+    .await;
     if b.conversation(source.clone()).unwrap().request {
         b.allow_request(source.clone(), false).unwrap();
     }
@@ -131,7 +136,17 @@ async fn both_people_consent_to_separate_forward_only_private_continuation_and_r
     assert_ne!(room, source);
     // Never expose a new private continuation as an ordinary group, including
     // before the second owner's roster has arrived.
-    assert!(!a.conversation(room.clone()).unwrap().can_invite_by_code);
+    let outsider = Runtime::open(home.path().join("Other"), NetworkMode::Local, None).await.unwrap();
+    let forbid_extra_readers = |admin: &Runtime| {
+        assert!(!admin.conversation(room.clone()).unwrap().can_invite_by_code);
+        for history in [false, true] {
+            assert!(admin.device_link_command("link_offer", json!({"groups":[room],"fullHistory":history})).is_err());
+        }
+        admin.add_contact(outsider.profile().contact_code_full).unwrap();
+        assert!(admin.add_members(room.clone(), vec![outsider.profile().id]).is_err());
+        assert!(!admin.conversation(room.clone()).unwrap().members.iter().any(|m| m.id == outsider.profile().id));
+    };
+    forbid_extra_readers(a);
     assert!(mycel_node::dispatch::dispatch(a, "group_invite_create", json!({"id":room})).await.is_err());
     assert_eq!(command(a, "direct_share_confirm", json!({"id":source,"code":reply}))["conversation"], room);
     eventually(|| b.conversation(room.clone()).is_ok_and(|v| v.my_role == Some(mycel_node::api::MemberRole::Admin)))
@@ -140,6 +155,11 @@ async fn both_people_consent_to_separate_forward_only_private_continuation_and_r
     assert_eq!(consent["conversation"], room);
     assert!(!b.conversation(room.clone()).unwrap().request);
     assert_eq!(consent["title"], approved["title"]);
+    for admin in [a, b] {
+        eventually(|| admin.conversation(room.clone()).is_ok_and(|v| v.members.len() == 4)).await;
+        forbid_extra_readers(admin);
+    }
+    outsider.shutdown().await.unwrap();
     let post = a.send_message(room.clone(), "From here on".into(), None, vec![]).await.unwrap();
     for companion in [c, d] {
         eventually(|| companion.messages(room.clone(), None, None).is_ok_and(|v| v.iter().any(|m| m.id == post.id)))
@@ -201,7 +221,12 @@ async fn another_persons_one_linked_recipient_satisfies_delivery_and_read_across
     pair(&b, &d);
     let source = a.create_conversation(None, vec![b.profile().id]).unwrap().id;
     let old = a.send_message(source.clone(), "Only the original pair".into(), None, vec![]).await.unwrap();
-    eventually(|| b.messages(source.clone(), None, None).is_ok_and(|v| v.iter().any(|m| m.id == old.id))).await;
+    // The timeline can arrive before invitation processing exposes the chat.
+    eventually(|| {
+        b.conversation(source.clone()).is_ok_and(|chat| chat.active && chat.direct && !chat.request)
+            && b.messages(source.clone(), None, None).is_ok_and(|v| v.iter().any(|m| m.id == old.id))
+    })
+    .await;
     let offer = code(&command(&a, "direct_share_offer", json!({"id":source,"devices":[c.profile().id]})));
     let response =
         code(&command(&b, "direct_share_confirm", json!({"id":source,"code":offer,"devices":[d.profile().id]})));

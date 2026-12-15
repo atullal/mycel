@@ -215,9 +215,16 @@ on their side. Each pair shares its own history. To share another device's
 original conversations, link it directly. Unlinking stops future transfers
 through the link. It cannot erase copies on another device.
 
+**When the original device needs to stay offline.** Open the one-to-one
+chat, then choose **Chat info → Share with my other devices**. Both people
+review and approve the devices for a new shared chat. Those devices can
+exchange future messages directly, even with both original devices offline.
+The old conversation stays separate. The ordinary group controls cannot
+add members to this chat. A device you authorize to read your history
+can still read your copy of the conversation.
+
 **Older versions and group-only links.** The 0.1.1 downloads support
-selected groups and keep private chats and notes separate. Both people
-can approve a new shared chat for future one-to-one messages. Updating
+selected groups and keep private chats and notes separate. Updating
 preserves existing link permissions. To change them, review any separate
 group memberships before unlinking and pairing again. If 0.1.0 on Mac
 hides a code field, keep your data in place and see

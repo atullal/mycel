@@ -5007,10 +5007,9 @@ class Messenger(Gtk.Application):
 
         if not chat["direct"]:
             people = section(f"{len(people_in)} people")
-            if admin:
+            if admin and chat.get("canInviteByCode"):
                 people.group.append(list_row("Add people", "user-plus", action=lambda: self.choose_members(chat)))
-                if chat.get("canInviteByCode"):
-                    people.group.append(list_row(_("Group invitation"), "qr-code", chevron=True, action=lambda: self.group_actions(chat)))
+                people.group.append(list_row(_("Group invitation"), "qr-code", chevron=True, action=lambda: self.group_actions(chat)))
 
             def member_row(member):
                 lead = avatar(member["id"], member["name"], 28, ground="raised")
@@ -6651,7 +6650,7 @@ class Messenger(Gtk.Application):
         fields = stack(6)
         boxes = []
         for chat in self.chats:
-            if chat["active"] and not chat["request"] and not chat["direct"] and not chat.get("selfChat") and chat["myRole"] == "admin":
+            if chat.get("canInviteByCode"):
                 toggle = Gtk.CheckButton(label=chat["title"])
                 fields.append(toggle)
                 boxes.append((chat["id"], toggle))

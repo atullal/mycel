@@ -374,6 +374,16 @@ impl Runtime {
         }
     }
 
+    fn device_group(&self, id: &str) -> Result<crate::api::ConversationSummary> {
+        let space = parse_space(id)?;
+        let chat = self.conversation(id.to_owned())?;
+        ensure!(
+            chat.can_invite_by_code && self.admitted(&space) && !self.reserved_private_room(space)?,
+            "Only ordinary groups you administer can be shared"
+        );
+        Ok(chat)
+    }
+
     fn create_device_offer(&self, state: &mut Registry, args: Value) -> Result<Value> {
         ensure!(state.accepted.is_none() && state.offered.is_none(), "Complete or cancel the pending pairing first");
         let ids: Vec<String> = serde_json::from_value(args["groups"].clone()).context("Choose groups to share")?;
@@ -381,11 +391,7 @@ impl Runtime {
         let mut distinct = BTreeSet::new();
         let mut groups = Vec::new();
         for id in ids {
-            let chat = self.conversation(id.clone())?;
-            ensure!(
-                !chat.direct && chat.active && !chat.request && chat.my_role == Some(crate::api::MemberRole::Admin),
-                "Only groups you administer can be shared"
-            );
+            let chat = self.device_group(&id)?;
             ensure!(distinct.insert(chat.id.clone()), "A group was selected twice");
             groups.push(Group { id: chat.id, title: chat.title.chars().take(80).collect() });
         }
@@ -467,11 +473,7 @@ impl Runtime {
             "Too many linked devices"
         );
         for group in &offer.body.groups {
-            let chat = self.conversation(group.id.clone())?;
-            ensure!(
-                !chat.direct && chat.active && chat.my_role == Some(crate::api::MemberRole::Admin),
-                "You no longer administer this group"
-            );
+            let chat = self.device_group(&group.id)?;
             ensure!(!chat.members.iter().any(|m| m.id == id), "This device already belongs to a selected group");
         }
         let approval = Signed::issue(
@@ -561,6 +563,8 @@ impl Runtime {
             let space = parse_space(id_group)?;
             let apply = self.node.with_space(&space, |r| -> Result<()> {
                 if grant && !r.is_member(&peer) {
+                    // A retry can resume an intent saved by an older client.
+                    self.require_ordinary_group(r)?;
                     r.add_member(record.pair.response.body.card.keys.clone(), Role::Writer)?;
                 } else if !grant && r.is_member(&peer) {
                     if record.owner {

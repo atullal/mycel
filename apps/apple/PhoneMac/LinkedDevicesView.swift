@@ -21,7 +21,7 @@ struct LinkedDevicesView: View {
     @State private var status: String?
     @State private var copied = false
 
-    private var available: [Chat] { model.chats.filter { !$0.direct && !$0.isSelfChat && $0.active && !$0.request && $0.myRole == "admin" } }
+    private var available: [Chat] { model.chats.filter { $0.canInviteByCode == true } }
     private let labels: [String: LocalizedStringKey] = ["accept": "Accept invitation", "authorize": "Authorize device", "finish": "Finish linking"]
 
     private let historyNotice: LocalizedStringKey = "Only link devices you own and trust. Both can read past and future chat text, including private messages and notes. Either can send text as you through the original device when it reconnects. Files stay on the original device."

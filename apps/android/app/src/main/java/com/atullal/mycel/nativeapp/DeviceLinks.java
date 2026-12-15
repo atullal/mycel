@@ -123,11 +123,7 @@ final class DeviceLinks {
     private void offer(JSONArray conversations, boolean fullHistory) {
         List<JSONObject> eligible = new ArrayList<>();
         for (JSONObject c : ChatsActivity.objects(conversations))
-            if (!c.optBoolean("direct")
-                    && !c.optBoolean("selfChat")
-                    && c.optBoolean("active")
-                    && !c.optBoolean("request")
-                    && "admin".equals(c.optString("myRole"))) eligible.add(c);
+            if (c.optBoolean("canInviteByCode")) eligible.add(c);
         String[] names = new String[eligible.size()];
         boolean[] selected = new boolean[names.length];
         for (int i = 0; i < names.length; i++) names[i] = eligible.get(i).optString("title");

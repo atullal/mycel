@@ -11,9 +11,9 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
-use tokio::sync::mpsc;
+use tokio::sync::{broadcast, mpsc};
 use tokio::task::JoinHandle;
-use tokio::time::{Instant, MissedTickBehavior, sleep, timeout};
+use tokio::time::{Instant, MissedTickBehavior, timeout};
 
 pub(in crate::runtime) const ALPN_HISTORY: &[u8] = b"mycel/linked-history/2";
 const PROOF: &str = "mycel/v2/linked-history/session";
@@ -88,7 +88,7 @@ impl Link {
         self.authorized(|_| Ok(()))
     }
 
-    async fn session(&self, incoming: Option<Connection>) -> Result<()> {
+    async fn connect_authenticated(&self, incoming: Option<Connection>) -> Result<Connection> {
         let inbound = incoming.is_some();
         let conn = match incoming {
             Some(conn) => conn,
@@ -96,16 +96,16 @@ impl Link {
         };
         timeout(HANDSHAKE, self.authenticate(&conn, inbound)).await??;
         self.runtime()?.node.note_connection(self.peer, &conn);
-        // Both directions work even if only one endpoint could open a
-        // connection. One large backfill cannot block the reverse catch-up.
-        tokio::try_join!(self.pull(&conn), self.reply(&conn))?;
-        Ok(())
+        Ok(conn)
     }
 
     async fn pull(&self, conn: &Connection) -> Result<()> {
         let (mut tx, mut rx) = timeout(HANDSHAKE, conn.open_bi()).await??;
         // Avoid opening a whole encrypted page on every unchanged poll.
         // A new cursor, link or connection always reloads the active hint.
+        // Subscribe before reading the queue so a send while a history page is
+        // in flight also wakes this session. Do not keep the runtime alive.
+        let mut outgoing = self.runtime()?.linked_outgoing.subscribe();
         let mut cached = None;
         loop {
             // This is the only pull stream from this device to this peer.
@@ -150,7 +150,7 @@ impl Link {
             })
             .await??;
             if !more {
-                sleep(POLL).await;
+                let _ = timeout(POLL, wait_for_send(&mut outgoing, (self.peer, self.generation))).await;
             }
         }
     }
@@ -227,9 +227,19 @@ async fn read<T: DeserializeOwned>(rx: &mut RecvStream, limit: usize) -> Result<
     decode(&bytes)
 }
 
+// A lagged receiver must check its own queue. Other links never postpone
+// the periodic pull because the timeout wraps this entire loop.
+async fn wait_for_send(rx: &mut broadcast::Receiver<(SignPk, Hash32)>, link: (SignPk, Hash32)) {
+    while let Ok(wake) = rx.recv().await {
+        if wake == link {
+            break;
+        }
+    }
+}
+
 struct Peer {
     link: Link,
-    active: Option<JoinHandle<()>>,
+    active: Option<JoinHandle<bool>>,
     incoming: bool,
     retry_at: Instant,
     backoff: Duration,
@@ -253,13 +263,20 @@ impl Peer {
         self.active = Some(tokio::spawn(async move {
             // Dropping a failed connection is intentional. Retry from the
             // last durable cursor without logging identifiers or contents.
-            let _ = link.session(conn).await;
+            let Ok(conn) = link.connect_authenticated(conn).await else { return false };
+            // A large backfill cannot block reverse traffic. Only a mutually
+            // authenticated session resets the dial backoff on disconnect.
+            let _ = tokio::try_join!(link.pull(&conn), link.reply(&conn));
+            true
         }));
     }
 
-    fn tick(&mut self) {
+    async fn tick(&mut self) {
         if self.active.as_ref().is_some_and(JoinHandle::is_finished) {
-            self.active = None;
+            let finished = self.active.take().expect("checked the active session");
+            if finished.await.unwrap_or(false) {
+                self.backoff = Duration::from_secs(1);
+            }
             self.retry_at = Instant::now() + self.backoff;
             self.backoff = (self.backoff * 2).min(Duration::from_secs(30));
         }
@@ -295,7 +312,7 @@ impl Runtime {
                                 incoming: false,
                                 retry_at: Instant::now() + Duration::from_secs(u64::from(peer < me)),
                                 backoff: Duration::from_secs(1),
-                            }).tick();
+                            }).tick().await;
                         }
                     }
                     connection = incoming.recv() => {
@@ -332,6 +349,39 @@ mod tests {
         assert!(verify(from, from, live, &ours, &theirs, sig).is_err());
         assert!(verify(from, to, live, &ours, &[5; 32], sig).is_err());
         assert!(verify(from, to, live, &theirs, &ours, sig).is_err());
+    }
+
+    #[tokio::test]
+    async fn only_the_intended_live_pair_wakes_before_the_next_poll() {
+        let (tx, mut rx) = broadcast::channel(4);
+        let link = (SignPk([1; 32]), Hash32([2; 32]));
+        tx.send((link.0, Hash32([3; 32]))).unwrap();
+        tx.send((SignPk([4; 32]), link.1)).unwrap();
+        tx.send(link).unwrap();
+        drop(tx);
+        wait_for_send(&mut rx, link).await;
+        assert!(rx.is_empty());
+    }
+
+    #[tokio::test]
+    async fn retry_delay_resets_after_authentication_only() {
+        let mut state = Peer {
+            link: Link { runtime: Weak::new(), peer: SignPk([1; 32]), generation: Hash32([2; 32]) },
+            active: None,
+            incoming: false,
+            retry_at: Instant::now(),
+            backoff: Duration::from_secs(30),
+        };
+        for (connected, next) in [(false, 30), (true, 2), (false, 4)] {
+            let task = tokio::spawn(async move { connected });
+            while !task.is_finished() {
+                tokio::task::yield_now().await;
+            }
+            state.active = Some(task);
+            state.tick().await;
+            assert_eq!(state.backoff, Duration::from_secs(next));
+            assert!(state.active.is_none());
+        }
     }
 
     #[test]
