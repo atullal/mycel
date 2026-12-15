@@ -30,7 +30,12 @@ and confirmation getting back from the recipient.
 > independent audit. Use it for non-sensitive conversations.
 
 <p align="center">
-  <img src="site/assets/screens/mac-chat-light.png" width="840" alt="Mycel on a Mac: the Chats list and nearby contacts alongside a chat with a file, a voice note, replies and reactions.">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/mac-chat-info-dark.png">
+    <img src="docs/screenshots/mac-chat-info-light.png" width="840" alt="Mycel on Mac with the chat list, a conversation with Sol and the Chat info panel open.">
+  </picture>
+  <br>
+  <sub>Mycel 0.1.1 on Mac · Preview</sub>
 </p>
 
 ## What it does
