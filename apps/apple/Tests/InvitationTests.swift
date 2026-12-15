@@ -66,6 +66,16 @@ final class InvitationTests: XCTestCase {
         XCTAssertTrue(app.buttons["Add Contact"].firstMatch.waitForExistence(timeout: 10), app.debugDescription)
         app.buttons["Add Contact"].firstMatch.pressControl()
         XCTAssertTrue(app.staticTexts["Hello from Mycel"].waitForExistence(timeout: 10))
+        #if os(iOS)
+        // The chat preview can contain the same text in a split view.
+        let bubble = try XCTUnwrap(app.staticTexts.matching(NSPredicate(format: "label == %@", "Hello from Mycel"))
+            .allElementsBoundByIndex.max { $0.frame.midX < $1.frame.midX })
+        let header = app.descendants(matching: .any)["chatActions"].firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 5))
+        XCTAssertTrue(bubble.isHittable)
+        XCTAssertGreaterThan(bubble.frame.minY, header.frame.maxY)
+        XCTAssertLessThan(bubble.frame.maxY, composer.frame.minY)
+        #endif
         let conversation = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
         conversation.name = "Conversation"
         conversation.lifetime = .keepAlways

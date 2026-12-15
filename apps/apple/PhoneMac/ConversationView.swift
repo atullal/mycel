@@ -623,8 +623,16 @@ struct ConversationView: View {
             if !loadedOnce && DebugHooks.replying { reply = messages.last { !$0.isMine && !$0.deleted && $0.linkedCopy != true } }
             if !loadedOnce && DebugHooks.toast { undoDelete = "debug" }
             #endif
+            // On iPhone the bottom anchor handles the first page. An explicit
+            // scroll while the keyboard and navigation insets are changing
+            // can push a short thread below the composer on relaunch.
+            #if os(iOS)
+            let followLatest = loadedOnce || sizeClass == .regular
+            #else
+            let followLatest = true
+            #endif
             loadedOnce = true
-            if oldLast != messages.last?.id {
+            if followLatest && oldLast != messages.last?.id {
                 await Task.yield()
                 scroller.scrollTo(Self.bottomID, anchor: .bottom)
             }
