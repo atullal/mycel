@@ -181,8 +181,7 @@ struct MessageRow: View {
     #if os(macOS)
     private var actionArea: MessageActionArea {
         let count = compactActions || !canAct ? 1 : (abilities.canEdit(message) ? 4 : 3)
-        return MessageActionArea(mine: mine, count: message.deleted ? 0 : count,
-                                 revealed: hovering || picking || showingActions)
+        return MessageActionArea(mine: mine, count: message.deleted ? 0 : count)
     }
     private var toolsWidth: CGFloat { actionArea.reservedWidth }
     #else
@@ -196,17 +195,14 @@ struct MessageRow: View {
             interactiveBubble
             if !mine { actionSlot }
         }
-        // One tracker spans the bubble and its controls. A previously measured
-        // frame can be a full button strip out of date when Chat info opens.
-        .contentShape(actionArea)
-        .onContinuousHover { phase in
+        .background {
             #if DEBUG
-            if DebugHooks.snapshotting { return }
-            #endif
-            switch phase {
-            case .active: hovering = !message.deleted
-            case .ended: hovering = false
+            if !DebugHooks.snapshotting {
+                MessageActionTracker(area: actionArea, hovering: $hovering)
             }
+            #else
+            MessageActionTracker(area: actionArea, hovering: $hovering)
+            #endif
         }
         #else
         interactiveBubble
@@ -219,7 +215,7 @@ struct MessageRow: View {
             Color.clear
                 .frame(width: toolsWidth, height: MessageActionArea.height)
                 .overlay {
-                    if actionArea.revealed {
+                    if hovering || picking || showingActions {
                         hoverTools
                             .fixedSize()
                             .padding(mine ? .trailing : .leading, MessageActionArea.bridge)
