@@ -36,7 +36,7 @@ install-files: $(CATALOGS)
 	install -Dm644 com.atullal.mycel.nativeapp.desktop $(DESTDIR)$(PREFIX)/share/applications/com.atullal.mycel.nativeapp.desktop
 	install -Dm644 com.atullal.mycel.nativeapp.metainfo.xml $(DESTDIR)$(PREFIX)/share/metainfo/com.atullal.mycel.nativeapp.metainfo.xml
 	for size in 16 32 64 128 256 512 1024; do \
-		install -Dm644 ../apple/Assets.xcassets/AppIcon.appiconset/mac-$$size.png \
+		install -Dm644 ../apple/MacIcons.xcassets/AppIcon.appiconset/mac-$$size.png \
 			"$(HICOLOR)/$${size}x$${size}/apps/$(APP_ID).png" || exit 1; \
 	done
 	install -Dm644 $(APP_ID)-symbolic.svg $(HICOLOR)/symbolic/apps/$(APP_ID)-symbolic.svg

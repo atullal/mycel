@@ -8,7 +8,8 @@ final class ConversationAppearanceTests: XCTestCase {
     @MainActor private func launch(_ profile: String = UUID().uuidString, group: Bool = false, history: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["MYCEL_TEST_PROFILE"] = profile
-        app.launchEnvironment["MYCEL_NET"] = "local"
+        app.launchEnvironment["MYCEL_NET"] = "lan"
+        app.launchEnvironment["MYCEL_IP"] = "0"
         app.launchEnvironment["MYCEL_LINKS"] = "none"
         app.launchEnvironment["MYCEL_DEBUG_NAMED"] = "1"
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]

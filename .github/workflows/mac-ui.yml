@@ -1,0 +1,57 @@
+name: Mac interactions
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/mac-ui.yml'
+      - 'apps/apple/PhoneMac/**'
+      - 'apps/apple/Shared/**'
+      - 'apps/apple/Tests/**'
+      - 'apps/apple/Mycel.xcodeproj/**'
+      - 'apps/apple/project.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-interactions-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  interactions:
+    name: Mac toolbar and message actions
+    # These tests move the pointer. Only use the disposable hosted desktop.
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false}
+      - name: Exercise the real window with disposable profiles
+        run: |
+          xcodebuild -quiet -project apps/apple/Mycel.xcodeproj -scheme MycelMac \
+            -configuration Debug -destination 'platform=macOS,arch=arm64' \
+            -resultBundlePath "$RUNNER_TEMP/interaction.xcresult" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
+            -parallel-testing-enabled NO \
+            -only-testing:MycelMacTests/MacMessagePointerTests \
+            -only-testing:MycelMacTests/MacToolbarTests test
+          # A mistyped selector or disabled test can leave a successful empty run.
+          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/interaction.xcresult" |
+            jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed") | .nodeIdentifier]
+              | contains(["MacMessagePointerTests/testMessageActionsStayBesideTheBubble()",
+                          "MacToolbarTests/testThreeColumnHeader()"])'
+      - name: Export interaction captures
+        if: ${{ !cancelled() }}
+        run: |
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/interaction.xcresult" |
+            jq '{result, passedTests, failedTests, skippedTests, testFailures: [.testFailures[]? | {testName, failureText: .failureText[:320]}]}'
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/interaction.xcresult" \
+            --output-path "$RUNNER_TEMP/captures"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: ${{ !cancelled() }}
+        with:
+          name: mac-interactions
+          path: ${{ runner.temp }}/captures/*.png
+          if-no-files-found: error
+          retention-days: 3

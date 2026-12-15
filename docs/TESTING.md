@@ -141,6 +141,7 @@ even when a PR changes hundreds of files.
 | README, documentation Markdown or documentation screenshots only | No Cargo jobs, platform builds or site deployment |
 | Site, templates or designated web sources only | No Rust workspace matrix or native packages |
 | Android, Apple or Linux app files | Each affected platform, including both Mac and iOS for Apple |
+| Mac app icon catalog | Apple and Linux, which packages the same PNGs |
 | Wake service | Linux, including the wake tests |
 | Rust, shared assets, CI, dependencies or unknown inputs | Full Rust matrix, Rustdoc, rules tests and every native build |
 
@@ -148,6 +149,13 @@ Mixed changes combine the selections. Updating a workflow that controls the
 builds exercises the full matrix. For main pushes and merge queue checks,
 only a verified documentation-only diff can skip builds. Manual CI and
 release builds always run. Pull requests use hosted runners.
+
+Only protected main pushes can write Cargo caches in CI and the native
+workflow. Android includes the NDK version in its dependency cache key.
+The native workflow rebuilds the workspace and validates the resulting
+packages on cache hits. The separate release workflow builds from scratch.
+See [Mac interaction tests](store/screenshots.md#message-actions) for the
+isolated desktop checks and screenshots.
 
 Aim for a five-minute feedback cycle on small changes. Measure from the push
 to the final required check, including queue time and retries. Cold compiles,
@@ -187,9 +195,13 @@ simulator and the benchmarks are Unix development tools.
 
 Runs the runtime crates' tests on Linux, macOS and Windows. Windows uses
 optimization level 1 to reduce compiler work across integration executables.
-Linux and macOS use level 2. The higher per-package levels in Cargo.toml
-remain in force on every platform. The same tests measure sync ingest and
-multipath throughput with the original thresholds.
+Linux and macOS use level 2. For the test matrix and its retries,
+[`runtime.toml`](../scripts/ci/runtime.toml) sets level 0 for `mycel-node`
+to reduce the cost of compiling its integration tests. The multipath
+throughput tests in `mycel-net` retain the platform optimization level.
+Crypto and media retain the per-package settings in Cargo.toml. The same
+tests measure sync ingest and multipath throughput with the original
+thresholds. Local Cargo defaults and release profiles are unchanged.
 
 ```bash
 export CARGO_PROFILE_DEV_OPT_LEVEL=2  # Use 1 on Windows.

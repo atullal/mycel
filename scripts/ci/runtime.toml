@@ -1,0 +1,4 @@
+# Compile the node integration tests faster. Keep the network crate at the
+# platform's normal optimization level for the multipath throughput tests.
+[profile.dev.package.mycel-node]
+opt-level = 0

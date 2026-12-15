@@ -86,13 +86,14 @@ def run(packages, skip):
     ))
     batches, build = build_plan(metadata, packages)
     package_args = [flag for package in packages for flag in ("-p", package)]
-    base = ["cargo", "test", "--locked", "--no-fail-fast", *package_args]
+    config = ["--config", "scripts/ci/runtime.toml"]
+    base = ["cargo", "test", *config, "--locked", "--no-fail-fast", *package_args]
     # Explicit test selectors omit the default example builds. Build them
     # as normal binaries so Cargo still checks their main functions.
     # Never retry a compilation error. Keep timings on the test build.
     subprocess.run([*base, "--no-run", "--timings", *build], check=True)
     if build:
-        subprocess.run(["cargo", "build", "--locked", "--examples", *package_args], check=True)
+        subprocess.run(["cargo", "build", *config, "--locked", "--examples", *package_args], check=True)
 
     started = Event()
 

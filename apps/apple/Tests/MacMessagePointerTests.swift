@@ -5,10 +5,12 @@ import XCTest
 final class MacMessagePointerTests: XCTestCase {
     @MainActor
     func testMessageActionsStayBesideTheBubble() throws {
+        continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-ApplePersistenceIgnoreState", "YES", "-AppleLanguages", "(en)"]
         app.launchEnvironment["MYCEL_TEST_PROFILE"] = UUID().uuidString
-        app.launchEnvironment["MYCEL_NET"] = "local"
+        app.launchEnvironment["MYCEL_NET"] = "lan"
+        app.launchEnvironment["MYCEL_IP"] = "0"
         app.launchEnvironment["MYCEL_LINKS"] = "none"
         app.launchEnvironment["MYCEL_DEBUG_NAMED"] = "1"
         app.launchEnvironment["MYCEL_DEBUG_GROUP"] = "Books|none"
@@ -34,9 +36,17 @@ final class MacMessagePointerTests: XCTestCase {
         let more = window.buttons["More actions"].firstMatch
         for (text, compact) in [(short, false), (long, false), (short, true)] {
             if compact {
-                window.buttons["chatActions"].firstMatch.click()
+                let info = window.buttons["chatActions"].firstMatch
+                let originalWidth = composer.frame.width
+                XCTAssertTrue(info.waitForExistence(timeout: 5), "Missing Chat info button")
+                let center = info.frame
+                point(center.midX, center.midY).hover()
+                point(center.midX, center.midY).click()
                 let title = window.descendants(matching: .any)["chatInfoTitle"].firstMatch
-                XCTAssertTrue(title.waitForExistence(timeout: 5))
+                let opened = title.waitForExistence(timeout: 5)
+                record("Chat info after click")
+                XCTAssertTrue(opened, "Clicking Chat info must open the inspector")
+                XCTAssertLessThan(composer.frame.width, originalWidth, "Inspector must narrow the conversation")
             }
             let label = window.staticTexts[text].firstMatch
             guard label.waitForExistence(timeout: 4) else {
@@ -58,13 +68,13 @@ final class MacMessagePointerTests: XCTestCase {
             record("Bridge")
             point(target.midX, target.midY).hover()
             record("Over more")
-            XCTAssertTrue(more.exists)
+            XCTAssertTrue(more.exists, "More vanished while the pointer crossed to the button")
             point(target.midX, target.midY).click()
             let close = app.buttons["Close"].firstMatch
             guard close.waitForExistence(timeout: 3) else { return XCTFail(app.debugDescription) }
             record("Actions")
             close.click()
-            XCTAssertTrue(close.waitForNonExistence(timeout: 3))
+            XCTAssertTrue(close.waitForNonExistence(timeout: 3), "Message actions stayed open")
             if !compact && text == short {
                 point(frame.midX, frame.midY).hover()
                 let react = window.buttons["React"].firstMatch
@@ -73,10 +83,10 @@ final class MacMessagePointerTests: XCTestCase {
                 let choice = app.buttons["React with 👍"].firstMatch
                 guard choice.waitForExistence(timeout: 3) else { return XCTFail("Missing reaction picker") }
                 point(choice.frame.midX, choice.frame.midY).hover()
-                XCTAssertTrue(choice.exists)
+                XCTAssertTrue(choice.exists, "Picker vanished on hover")
                 record("Reaction picker")
                 choice.click()
-                XCTAssertTrue(choice.waitForNonExistence(timeout: 3))
+                XCTAssertTrue(choice.waitForNonExistence(timeout: 3), "Picker stayed open after choosing a reaction")
             }
         }
     }

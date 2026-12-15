@@ -11,13 +11,23 @@ private struct Response<Value: Decodable>: Decodable {
 // A slow transfer or a microphone prompt must not block event or call controls.
 // Detached reads retain the owner until the thread-safe Rust call returns.
 private final class NodeHandle: @unchecked Sendable {
+    // A weak reference to this handle clears as deinit starts. The token
+    // stays alive until mycel_native_close has finished shutting down.
+    final class Lifetime: Sendable {}
+    let lifetime = Lifetime()
     let pointer: OpaquePointer
     init(_ pointer: OpaquePointer) { self.pointer = pointer }
-    deinit { mycel_native_close(pointer) }
+    func call(_ command: String, _ input: String) -> UnsafeMutablePointer<CChar>? {
+        // Detached calls must keep the owner alive throughout the native call,
+        // even when a concurrent restart drops the actor's reference.
+        withExtendedLifetime(self) { mycel_native_call(pointer, command, input) }
+    }
+    deinit { withExtendedLifetime(lifetime) { mycel_native_close(pointer) } }
 }
 actor Engine {
     private var node: NodeHandle?
     private var restarting = false
+    private weak var closing: NodeHandle.Lifetime?
     private var hasOpened = false
     private let wakeQueue = DispatchQueue(label: "mycel.wake-enrollment")
     private var activeDirectory: URL?
@@ -50,7 +60,14 @@ actor Engine {
     /// Older profiles may have no saved network mode at all.
     nonisolated let needsInitialChoice: Bool = {
         #if DEBUG
-        if ProcessInfo.processInfo.environment["MYCEL_NET"] == "local" { return false }
+        let env = ProcessInfo.processInfo.environment
+        if env["MYCEL_NET"] == "local" { return false }
+        // UI fixtures need the mesh transport to open without any IP sockets.
+        // Leave first-run and network-choice tests on the normal path.
+        if let id = env["MYCEL_TEST_PROFILE"], UUID(uuidString: id) != nil,
+           env["MYCEL_NET"] == "lan", env["MYCEL_IP"] == "0", env["MYCEL_LINKS"] == "none" {
+            return false
+        }
         #endif
         guard let directory = try? Engine.profileDirectory() else { return true }
         return !["network-mode", "mycel.redb", "active-recovered-profile"].contains {
@@ -67,7 +84,7 @@ actor Engine {
         guard !needsInitialChoice || mode != nil || hasOpened else {
             throw MycelError(String(localized: "Open Mycel and choose a network first."))
         }
-        if restarting { throw MycelError("Mycel is restarting.") }
+        if restarting || closing != nil { throw MycelError("Mycel is restarting.") }
         #if os(macOS)
         if Bundle.main.object(forInfoDictionaryKey: "MycelMacKeychain") as? String == "YES" {
             guard let task = SecTaskCreateFromSelf(nil),
@@ -106,14 +123,17 @@ actor Engine {
     /// down (calls in flight keep it alive until they return) before opening a new one.
     func restart() async throws {
         guard !restarting else { return }
+        try Task.checkCancellation()
         restarting = true
         defer { restarting = false }
-        weak var old = node
+        if let node { closing = node.lifetime }
         node = nil
-        for _ in 0..<150 where old != nil {
-            try? await Task.sleep(nanoseconds: 100_000_000)
+        for _ in 0..<150 {
+            if closing == nil { break }
+            try await Task.sleep(nanoseconds: 100_000_000)
         }
-        guard old == nil else { throw MycelError("Mycel couldn’t restart. Close it and open it again.") }
+        try Task.checkCancellation()
+        guard closing == nil else { throw MycelError("Mycel couldn’t restart. Close it and open it again.") }
         restarting = false
         _ = try open()
     }
@@ -129,7 +149,7 @@ actor Engine {
             // Something the person started: let it finish if they leave the app.
             let work = await BackgroundWork.begin("Mycel " + command)
             let result = await Task.detached(priority: .userInitiated) {
-                Result { try Self.decode(mycel_native_call(handle.pointer, command, input), as: T.self) }
+                Result { try Self.decode(handle.call(command, input), as: T.self) }
             }.value
             await work.end()
             let value = try result.get()
@@ -139,10 +159,10 @@ actor Engine {
             return value
         case "start_call", "accept_call", "preview_invite", "set_camera", "set_photo", "export_backup", "restore_backup", "import_legacy_profile", "link_confirm", "link_revoke", "link_retry", "set_default_keeper":
             return try await Task.detached(priority: .userInitiated) {
-                try Self.decode(mycel_native_call(handle.pointer, command, input), as: T.self)
+                try Self.decode(handle.call(command, input), as: T.self)
             }.value
         default:
-            return try Self.decode(mycel_native_call(handle.pointer, command, input), as: T.self)
+            return try Self.decode(handle.call(command, input), as: T.self)
         }
     }
 
@@ -187,7 +207,7 @@ actor Engine {
         }
     }
     nonisolated private static func executeAction(_ handle: NodeHandle, _ command: String, _ input: String) throws {
-        guard let pointer = mycel_native_call(handle.pointer, command, input) else {
+        guard let pointer = handle.call(command, input) else {
             throw MycelError("Mycel couldn't complete that action.")
         }
         defer { mycel_native_free(pointer) }
