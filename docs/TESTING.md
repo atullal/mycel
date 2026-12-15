@@ -217,10 +217,13 @@ still builds the examples as binaries before running tests. Each suite
 remains individually selectable, e.g. `cargo test -p mycel-node --test contact_codes`.
 A default local run skips the combined target to avoid running those tests twice.
 
-The scheduler runs network integration tests alongside unit and
-correctness tests. Audio and video integration tests run separately, followed
-by doctests. If the workspace adds an unfamiliar test target, the scheduler
-falls back to Cargo's default selection. Each invocation keeps its own log.
+The scheduler runs most network integration tests alongside unit and
+correctness tests. Once both groups finish, Cargo runs the multipath
+throughput comparison (`aggregate`) and the audio and video integration
+suites one executable at a time. This keeps a competing test process from
+distorting the ratio between single-link and two-link transfers. Doctests
+run last. Unfamiliar target layouts fall back to Cargo's default selection.
+Each invocation keeps its own log.
 
 Even in an optimised build, a different timing test can miss its deadline in
 each run on the small CI machines. When the test command fails,
@@ -929,11 +932,18 @@ between two devices.
 
 `crates/mycel-net/tests/aggregate.rs` joins two endpoints with no IP by
 rate-limited in-memory links with 5 ms latency, and sends one QUIC stream.
-Debug build.
+The aggregation test uses 4 MB/s per link on Windows and in builds with
+debug assertions, and 10 MB/s otherwise. The two links must carry over
+1.6 times the single-link throughput, with over 5 MB on each path. The
+transfer must also finish when a link disappears at 25% progress.
 
 ```sh
 cargo test -p mycel-net --test aggregate -- --nocapture --test-threads=1
 ```
+
+The table records earlier 10 MB/s measurements. To reproduce that rate on
+Unix, add `--release` to the command above. The separate slow-link test
+always uses a 10 MB/s fast path.
 
 | Links | Throughput | Bytes per path |
 |---|---|---|

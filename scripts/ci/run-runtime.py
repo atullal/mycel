@@ -1,4 +1,4 @@
-"""Run Cargo test targets in two groups, with separate media and doctest runs.
+"""Run two parallel groups, then timing-sensitive tests and doctests.
 
 Cargo owns every invocation, including cwd, feature resolution and loader paths.
 Keep one full package selection, one build directory, and one log per process.
@@ -19,7 +19,7 @@ def plan(metadata, packages):
     selected = {p["name"]: p for p in metadata["packages"] if p["name"] in packages}
     if set(selected) != set(packages):
         raise ValueError("the selected packages are missing from the workspace")
-    runtime, network, media = ["--lib"], [], []
+    runtime, network, timing = ["--lib"], [], []
     names = set()
     for package, crate in selected.items():
         for target in crate["targets"]:
@@ -36,18 +36,18 @@ def plan(metadata, packages):
                     or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]*", name) or name in names):
                 return [[("default", [])]]
             names.add(name)
-            # Keep bandwidth and radio measurements serial. Pair them with
-            # unit and correctness tests. Audio latency and video need the
-            # machine to themselves, including on the smaller hosted runners.
+            # A second Cargo process competing for CPU can change the
+            # single-link baseline halfway through the comparison. Run
+            # aggregate and the audio/video suites one executable at a time.
             lane = runtime
-            if package == "mycel-net" and name not in {"blob_security", "blobs", "chunks", "phase0", "relay"}:
+            if package in {"mycel-call", "mycel-video"} or (package, name) == ("mycel-net", "aggregate"):
+                lane = timing
+            elif package == "mycel-net" and name not in {"blob_security", "blobs", "chunks", "phase0", "relay"}:
                 lane = network
-            elif package in {"mycel-call", "mycel-video"}:
-                lane = media
             lane.extend(["--test", name])
-    if not network or not media:
+    if not network or not timing:
         return [[("default", [])]]
-    return [[("runtime", runtime), ("network", network)], [("media", media)], [("docs", ["--doc"])]]
+    return [[("runtime", runtime), ("network", network)], [("timing", timing)], [("docs", ["--doc"])]]
 
 
 def build_plan(metadata, packages):

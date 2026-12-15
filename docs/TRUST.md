@@ -1005,10 +1005,10 @@ A relay learns metadata:
   devices on the path.
 - When, how often and how much. Packet sizes and timing reveal activity
   patterns: a call is a steady 50 packets/s, a file is a burst.
-- Who is around. An announcement from a current-build device carries only
-  its origin's device key (no display name; the wire name field is empty, while
-  direct peers learn each other's display names from direct link discovery).
-  Earlier builds' announcements still carry a signed display name, which relays
+- Who is around. Current mesh announcements identify the origin by device
+  key and leave the signed name field empty. Direct discovery advertises
+  a profile name only when the user enables nearby name sharing.
+  Older announcements can carry a signed display name, which relays
   forward unchanged so the signature remains valid. An announcement travels 2
   hops in most periods and up to 10 hops in every 8th, and every device in
   that range receives it. Its sequence number is coarsened to 60 s buckets with
@@ -1489,7 +1489,7 @@ raised, and what the code does about each. Every row has a regression test.
 | Area | Attack or failure | What the code does |
 |---|---|---|
 | Attachment names | A peer-chosen file name that escapes the download folder | Names are cut to a safe basename inside `files/`, the only folder the app opens files from. macOS downloads carry the quarantine flag. |
-| Strangers | A conversation pushed by anyone on the LAN, under an impersonated name | An invite from a non-contact is a message request: nothing is trusted, posted or stored until the user accepts. Decline and Block exist, and blocked keys are refused at the network layer. |
+| Strangers | A conversation pushed by anyone on the LAN, under an impersonated name | Mycel saves a pending request before storing membership so a restart preserves the consent check. It withholds profile updates in that chat until acceptance. Users can decline or block, and the network layer refuses blocked keys. |
 | Keeper invites | A personal device invited as a keeper, to use its disk | Personal devices refuse invites to the `Relay` role. |
 | Attachment consent | Files pushed by a stranger whose request is still pending, on the strength of the membership it granted | Consent is stored before the invite is admitted and survives restarts. Pending and hidden requests cannot push files or be downloaded from. |
 | Pre-authentication work | Junk ops and envelopes from unknown keys, costing CPU and memory | Ops and envelopes from never-added keys are dropped before storage. Parents, `auth_heads`, invites and lockboxes are capped, and state caches are bounded. |
@@ -1591,26 +1591,35 @@ carriers see bundle outer endpoints, timing and padded bucket size, and nearby
 devices can query a named key's delivery predictability via summary `wants`
 ([§8c]). When no relay server is connected, client mode ([`mesh/relay.rs`])
 publishes chosen relay keys (picked from contacts, chat members and keepers) in
-the device's public reachability record. Opting into the wake service shares the
-device's push token, public key and approved sender allowlist with that
-operator ([services/wake/README.md](../services/wake/README.md)). Transport
-encryption does not hide IP addresses or local discovery names, and there is no
+the device's public reachability record. Transport encryption leaves IP
+addresses and advertised discovery names visible. Mycel provides no
 anonymity. See [PRIVACY_ROUTING.md](PRIVACY_ROUTING.md) for the planned
 follow-on designs.
 
+The optional [native wake client](../crates/mycel-native/src/wake.rs) uses
+`/v1/request`. Even in send-only mode, the operator sees the sender's
+device key, the intended recipients' device keys and the request time.
+This includes recipients who have never enrolled. Enrolling to receive
+wakes also shares the push token and approved sender list. An approved
+sender can trigger a sync hint. Message wakes contain no chat text.
+Call invitations are sealed for each recipient. The broker's v2 capability
+tokens are still unused by the native client. See
+[wake protocol and retention](../services/wake/README.md).
+
 `NeedInvite` as opposed to `Denied` reveals whether a node holds a space whose
 256-bit ID the asker already knows. Nearby discovery still reveals device
-identifiers and network information. In the current native sources, showing a
-profile name to people nearby is opt-in. Cards sent to strangers omit the
-nickname by default. Codes deliberately shared with someone can include a
-name. The 0.1.0 beta could disclose a name automatically. Nearby name
-sharing starts off in the public 0.1.1 beta.
+identifiers and network information. Nearby name sharing starts off in the
+public 0.1.1 beta and current native builds. With sharing off, a stranger
+who requests a contact card gets a signed empty name. Contacts and devices
+whose codes you added can still obtain your name. A contact code you share
+also includes your name. The 0.1.0 beta could disclose a name automatically.
 
 ### Linking, revocation and recovery
 
 Each installation has its own keys. The public 0.1.1 downloads support
 group-only links. Selecting a group admits the second device as a member.
-Both people must still approve a new shared private conversation.
+Existing private chats and personal notes stay on their original devices.
+Both people must approve a new shared private conversation.
 
 Current native builds support two ways to grant access to chat history.
 Both require explicit approval on both devices.
@@ -1630,10 +1639,15 @@ A ten-minute deadline limits the code exchange. It does not expire a
 completed grant. Cancelling a pending code cannot revoke access that the
 other device has already approved. Unlink to stop future transfers.
 
-With this grant, a device can read past and future admitted chat text, names,
-timestamps, notes and attachment labels. It can send plain text through
-the original device as the original author. Treat a lost device as a
-compromise of these capabilities. Never send pairing codes to others.
+The grant works in both directions. Each device can read past and future
+text in the other's admitted chats, including personal notes, names,
+timestamps and attachment labels. The group selection only controls group
+membership. It does not restrict which chats the history grant covers.
+Each device shows the combined notes and merges direct chats with the
+same contact key. In a writable copy, the paired device can queue plain
+text. Sending it as the original author requires a connection to the
+original device. Treat a lost device as a compromise of these capabilities.
+Never send pairing codes to others.
 
 Each session verifies the transport peer and fresh proofs bound to the
 pair and receipt. Copies are encrypted locally and published only after
@@ -1670,15 +1684,10 @@ previously approved members in place.
   files. Possessing the backup and its separate recovery key permits acting as
   that device. Close the old installation before using a restored copy. Link
   another device to give it separately revocable keys.
-- Opting into the wake service shares the device’s push token, public device
-  ID, approved senders and wake timing with the operator. A contact can trigger
-  a sync hint. Incoming-call data is sealed for the intended device. See the
-  [wake protocol and retention](../services/wake/README.md).
-- Personal devices carry bounded, expiring ciphertext by default. Users can turn this off in Settings. A readable delivery
-  receipt binds the receiving device to the original message. A keeper or
-  courier cannot produce a recipient’s signed receipt. Revoking a linked
-  device changes future access when membership and key updates converge.
-  Previously decrypted content remains available to its holder.
+- Where carrier storage is available, personal devices carry bounded,
+  expiring ciphertext by default. Users can turn this off in Settings.
+  A readable delivery receipt binds the receiving device to the original
+  message. A keeper or courier cannot produce a recipient’s signed receipt.
 - Downloaded attachments are plaintext in the app's files folder.
 - Reader keys and opened epoch keys are in the database, sealed under a key
   derived from the device key ([§6]). The rest of the database is not encrypted:

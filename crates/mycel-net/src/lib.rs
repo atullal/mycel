@@ -302,7 +302,7 @@ impl std::fmt::Display for Retry {
 struct BundleCursor {
     id: Hash32,
     sealed: bytes::Bytes,
-    offered: Instant,
+    retry_at: Instant,
     wire_id: Hash32,
     handed_off: bool,
     /// Order each author's chain from oldest to newest across page boundaries.
@@ -432,10 +432,10 @@ impl Inner {
 
     /// Recent successful exchanges age out without another network event.
     /// Clear the expired timestamp and publish the transition for UI watchers.
-    fn expire_reachability(&self) {
+    fn expire_reachability(&self, now: Instant) {
         let mut changed = false;
         for peer in self.peers.lock().values_mut() {
-            if peer.last_ok.is_some_and(|t| t.elapsed() >= ONLINE_WINDOW) {
+            if peer.last_ok.is_some_and(|t| now.duration_since(t) >= ONLINE_WINDOW) {
                 peer.last_ok = None;
                 changed |= !peer.nearby && peer.links.is_empty();
             }
@@ -619,7 +619,7 @@ impl Inner {
         let (from, pages) = match previous.as_ref() {
             Some(c) if handed == Some(c.wire_id) && c.next.is_some() && c.pages < BUNDLE_PAGES => (c.next, c.pages + 1),
             _ if handed.is_some() => return,
-            Some(c) if c.offered.elapsed() < BUNDLE_RETRY => (Some(c.start), c.pages),
+            Some(c) if Instant::now() < c.retry_at => (Some(c.start), c.pages),
             Some(c) => (c.next, 1),
             None => (None, 1),
         };
@@ -679,7 +679,7 @@ impl Inner {
         let Ok(Some((recipient, encoded, content_id, start, next))) = candidate else { return };
         if let Some(c) = &previous
             && c.id == content_id
-            && c.offered.elapsed() < BUNDLE_RETRY
+            && Instant::now() < c.retry_at
         {
             // A new text may start another page without changing a byte of
             // this full one. The preceding handoff may already have arrived.
@@ -723,7 +723,7 @@ impl Inner {
                     wire_id,
                     handed_off: false,
                     sealed: payload,
-                    offered: Instant::now(),
+                    retry_at: Instant::now() + BUNDLE_RETRY,
                     start,
                     next,
                     pages,
@@ -1675,7 +1675,7 @@ impl Node {
             loop {
                 tokio::time::sleep(Duration::from_secs(5)).await;
                 reaper.pool.reap(POOL_IDLE);
-                reaper.expire_reachability();
+                reaper.expire_reachability(Instant::now());
             }
         }));
         #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -2185,19 +2185,22 @@ mod discovery_tests {
             .unwrap();
         let gone = DeviceKeys::generate().sign_pk();
         let live = DeviceKeys::generate().sign_pk();
-        let old = Instant::now() - ONLINE_WINDOW - Duration::from_secs(1);
+        let last_seen = Instant::now();
         node.inner
             .peers
             .lock()
-            .insert(gone, PeerState { last_ok: Some(old), via: Some(PathKind::Relay), ..Default::default() });
-        node.inner.peers.lock().insert(live, PeerState { last_ok: Some(old), nearby: true, ..Default::default() });
+            .insert(gone, PeerState { last_ok: Some(last_seen), via: Some(PathKind::Relay), ..Default::default() });
+        node.inner
+            .peers
+            .lock()
+            .insert(live, PeerState { last_ok: Some(last_seen), nearby: true, ..Default::default() });
         let mut events = node.subscribe();
-        node.inner.expire_reachability();
+        node.inner.expire_reachability(last_seen + ONLINE_WINDOW);
         assert!(matches!(events.try_recv(), Ok(NetEvent::PeersChanged)));
         assert!(!node.peers()[&gone].online());
         assert_eq!(node.peers()[&gone].via, Some(PathKind::Relay));
         assert!(node.peers()[&live].online());
-        node.inner.expire_reachability();
+        node.inner.expire_reachability(last_seen + ONLINE_WINDOW);
         assert!(events.try_recv().is_err());
         node.shutdown().await.unwrap();
     }
@@ -2574,10 +2577,9 @@ mod security_exchange_tests {
         assert_eq!(alice.mesh().unwrap().dtn_stats().originated, 1);
         let first_sealed = alice.inner.bundled.lock().get(&(bob_keys.sign_pk(), space)).unwrap().sealed.clone();
 
-        // Backdate past BUNDLE_RETRY and re-offer identical content: must reuse cached ciphertext
-        // and originate no duplicate bundle.
-        alice.inner.bundled.lock().get_mut(&(bob_keys.sign_pk(), space)).unwrap().offered =
-            Instant::now() - BUNDLE_RETRY - Duration::from_secs(1);
+        // Expire the retry deadline without backdating past system startup.
+        // Identical content must reuse cached ciphertext and create no duplicate.
+        alice.inner.bundled.lock().get_mut(&(bob_keys.sign_pk(), space)).unwrap().retry_at = Instant::now();
         alice.inner.offer_bundle(bob_keys.sign_pk(), space);
         assert_eq!(alice.mesh().unwrap().dtn_stats().originated, 1);
         assert_eq!(alice.inner.bundled.lock().get(&(bob_keys.sign_pk(), space)).unwrap().sealed, first_sealed);
@@ -2736,7 +2738,7 @@ mod security_exchange_tests {
         // Reread the same backlog without a recipient proof. Retained
         // ciphertexts must not take more room on each pass.
         for _ in 0..2 {
-            alice.inner.bundled.lock().get_mut(&(peer, space)).unwrap().offered = Instant::now() - BUNDLE_RETRY;
+            alice.inner.bundled.lock().get_mut(&(peer, space)).unwrap().retry_at = Instant::now();
             alice.inner.offer_bundle(peer, space);
             assert_eq!(cursor().wire_id, first);
             alice.inner.handed_off(peer, first);
@@ -2783,7 +2785,7 @@ mod security_exchange_tests {
         assert!(last.next.is_some());
         alice.inner.handed_off(peer, last.wire_id);
         assert_eq!(count(), BUNDLE_PAGES as u64);
-        alice.inner.bundled.lock().get_mut(&(peer, space)).unwrap().offered = Instant::now() - BUNDLE_RETRY;
+        alice.inner.bundled.lock().get_mut(&(peer, space)).unwrap().retry_at = Instant::now();
         alice.inner.offer_bundle(peer, space);
         assert_eq!(Some(cursor().start), last.next);
         assert_eq!(cursor().next, None);
@@ -2819,7 +2821,7 @@ mod security_exchange_tests {
         let first = cursor();
         assert!(first.next.is_some(), "the history needs more than one page");
 
-        alice.inner.bundled.lock().get_mut(&key).unwrap().offered = Instant::now() - BUNDLE_RETRY;
+        alice.inner.bundled.lock().get_mut(&key).unwrap().retry_at = Instant::now();
         for _ in 0..4 {
             alice.inner.offer_bundle(bob_keys.sign_pk(), space);
         }
