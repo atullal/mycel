@@ -155,9 +155,8 @@ impl Reorder {
                 out.push(f);
                 self.next = Some(n.wrapping_add(1));
             }
-            if self.held.is_empty() {
-                break;
-            }
+            // A reset can arrive before any later frame. Check the known
+            // loss even with an empty queue so we can request recovery now.
             let next = self.next.unwrap_or(0);
             match self.held.iter().find(|(_, f)| f.keyframe).map(|(s, _)| *s) {
                 // a newer keyframe is already here: no need to wait for the gap
@@ -242,6 +241,20 @@ mod tests {
         assert_eq!(seqs(&r.push(f(5, true), t)), [5]);
         assert!(!r.needs_keyframe());
         assert!(!r.tick(t).1, "nothing to ask for");
+    }
+
+    #[test]
+    fn reset_before_next_frame_requests_recovery_immediately() {
+        let mut r = Reorder::default();
+        let t = Instant::now();
+        assert_eq!(seqs(&r.push(f(0, true), t)), [0]);
+        assert!(r.lost(1, t).is_empty());
+        assert!(r.tick(t).1, "no later delta or timer needed");
+        assert!(r.lost(1, t).is_empty());
+        assert!(!r.tick(t).1, "a duplicate reset must not repeat the request");
+        assert!(r.push(f(2, false), t).is_empty());
+        assert_eq!(seqs(&r.push(f(3, true), t)), [3]);
+        assert_eq!(seqs(&r.push(f(4, false), t)), [4]);
     }
 
     #[test]
