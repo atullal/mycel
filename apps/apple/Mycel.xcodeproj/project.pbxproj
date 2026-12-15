@@ -120,6 +120,7 @@
 		78C843492991F2DA9FF0E62F /* CallAudioRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB623694ECAB4FDB3B578B3E /* CallAudioRoute.swift */; };
 		79A74FEEE1430D06D286B862 /* Loader.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 05C68EEA336577FEA759BC45 /* Loader.xcassets */; };
 		7DD928DB9870084A81D1A711 /* portrait2.png in Resources */ = {isa = PBXBuildFile; fileRef = 4DCDD5847E290CAB8D2A93D9 /* portrait2.png */; };
+		7FA3C10A72CABC3E8D165BC9 /* MacMessagePointerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BACE69A146110C57A815DF2 /* MacMessagePointerTests.swift */; };
 		7FE4D8871740291B2CF5BAAC /* AlertCategories.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04BB2019D374DF9C9E033C1A /* AlertCategories.swift */; };
 		813BC108BFBD85E1974DBD31 /* PhoneCompanion.swift in Sources */ = {isa = PBXBuildFile; fileRef = C70D37941A1DFE553BEF641B /* PhoneCompanion.swift */; };
 		8157E51E978EF7C90A72FB91 /* InterDisplay-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 085917ADDB2BC8B26335C3FC /* InterDisplay-SemiBold.ttf */; };
@@ -184,6 +185,7 @@
 		CB9F39F2B67CFED85BC997BA /* GroupCodeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85BDA4DAB49FC9553980BFF7 /* GroupCodeView.swift */; };
 		CDA150E9D51AD070BE8FBE1E /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8015AD6539CAD8B5F302596 /* SettingsView.swift */; };
 		CDA5D68A7780B2E12E428AE2 /* Inter-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = CFD6FCB0B48426A1697AD626 /* Inter-Regular.ttf */; };
+		D11C261CA7C5D69E054E9D45 /* MacMessagePointerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BACE69A146110C57A815DF2 /* MacMessagePointerTests.swift */; };
 		D253C2F0E75CFA670FE5F80C /* SharedMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C94C1E997DABAE6DF56D01D /* SharedMedia.swift */; };
 		D453FF5174829B22E4AE6B63 /* iPadConversation.swift in Sources */ = {isa = PBXBuildFile; fileRef = B44E0130BD53CA79C7021620 /* iPadConversation.swift */; };
 		D4A879046F2070A343C37E44 /* Loader.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 05C68EEA336577FEA759BC45 /* Loader.xcassets */; };
@@ -321,6 +323,7 @@
 		184891B2610CEE2751EB9792 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		19463A5AA27081731A90DFC0 /* LocalNetworkAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalNetworkAccess.swift; sourceTree = "<group>"; };
 		1AFA4691DF0F831F28E48A46 /* CallControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallControls.swift; sourceTree = "<group>"; };
+		1BACE69A146110C57A815DF2 /* MacMessagePointerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacMessagePointerTests.swift; sourceTree = "<group>"; };
 		218A5435AB5A4A5BD9407389 /* MycelMobile.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = MycelMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		2AC840213285FD2A7DABC4E9 /* CallPictureInPicture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallPictureInPicture.swift; sourceTree = "<group>"; };
 		2C1179E26C4065068D10A5B8 /* portrait6.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = portrait6.png; sourceTree = "<group>"; };
@@ -471,6 +474,7 @@
 				396948A93F86AB3E1CC105C4 /* ConversationAppearanceTests.swift */,
 				9C950D4024D5DD924C366489 /* InvitationTests.swift */,
 				E520C08D77076286D83E814E /* invite.txt */,
+				1BACE69A146110C57A815DF2 /* MacMessagePointerTests.swift */,
 				B4AFB65062C39EA889FB2F26 /* MacToolbarTests.swift */,
 			);
 			path = Tests;
@@ -1002,6 +1006,7 @@
 			files = (
 				B220608C0A9E369C037CA6B1 /* ConversationAppearanceTests.swift in Sources */,
 				E352A873AF7BF59571D72DCC /* InvitationTests.swift in Sources */,
+				7FA3C10A72CABC3E8D165BC9 /* MacMessagePointerTests.swift in Sources */,
 				1C00900893D5DAA755477C94 /* MacToolbarTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1024,6 +1029,7 @@
 			files = (
 				250FDFD4E2C10F77A562F585 /* ConversationAppearanceTests.swift in Sources */,
 				AB36367DCCD9F55062E8467A /* InvitationTests.swift in Sources */,
+				D11C261CA7C5D69E054E9D45 /* MacMessagePointerTests.swift in Sources */,
 				1DCC3F693F76F22322B93345 /* MacToolbarTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
