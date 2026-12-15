@@ -74,13 +74,18 @@ final class MacToolbarTests: XCTestCase {
         record("After back")
         app.typeKey("i", modifierFlags: [.option, .command])
         XCTAssertTrue(title.waitForNonExistence(timeout: 5))
-        app.typeKey("s", modifierFlags: [.control, .command])
+        clickCenter(hide)
         let show = window.buttons["showSidebar"].firstMatch
-        XCTAssertTrue(show.waitForExistence(timeout: 5))
+        XCTAssertTrue(show.waitForExistence(timeout: 5), "Clicking Hide sidebar must collapse the sidebar")
         XCTAssertTrue(compose.isEnabled)
         XCTAssertLessThanOrEqual(show.frame.maxX, compose.frame.minX + 1)
+        record("Collapsed sidebar")
+        clickCenter(show)
+        XCTAssertTrue(hide.waitForExistence(timeout: 5), "Clicking Show sidebar must restore the sidebar")
         app.typeKey("s", modifierFlags: [.control, .command])
-        XCTAssertTrue(hide.waitForExistence(timeout: 5))
+        XCTAssertTrue(show.waitForExistence(timeout: 5), "Sidebar shortcut must collapse the sidebar")
+        app.typeKey("s", modifierFlags: [.control, .command])
+        XCTAssertTrue(hide.waitForExistence(timeout: 5), "Sidebar shortcut must restore the sidebar")
     }
 }
 #endif

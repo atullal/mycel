@@ -98,9 +98,9 @@ struct ChatsView: View {
         #endif
     }
 
-    /// Mac uses a fixed-width sidebar and a native resizable inspector. The unified
-    /// title bar keeps the system window controls and window title. Each column
-    /// draws its own controls in the same 52-point row, including in full screen.
+    /// Each column draws its controls in the same 52-point row. An empty
+    /// window toolbar would intercept clicks on the buttons beneath it,
+    /// even with a transparent toolbar background.
     private var split: some View {
         #if os(macOS)
         HStack(spacing: 0) {
@@ -116,14 +116,6 @@ struct ChatsView: View {
             }
             detail.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .toolbar {
-            if #available(macOS 26.0, *) {
-                ToolbarSpacer(.flexible, placement: .principal)
-            } else {
-                ToolbarItem(placement: .principal) { Spacer() }
-            }
-        }
-        .toolbarBackground(.hidden, for: .windowToolbar)
         .overlay(alignment: .topLeading) {
             if shell.sidebarHidden {
                 sidebarTools.padding(.leading, 92).frame(height: Theme.chatHeaderHeight)

@@ -127,7 +127,7 @@ struct MycelApp: App {
             chats.frame(minWidth: 760, minHeight: 520)
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         }
-        .windowToolbarStyle(.unified(showsTitle: false))
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1100, height: 720)
         .commands { ShellCommands(model: model, shell: shell) }
 
