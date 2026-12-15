@@ -5,10 +5,10 @@ name: Site
 
 on:
   pull_request:
-    paths: ["site/**", "docs/screenshots/**", ".github/workflows/site.yml"]
+    paths: ["site/**", "design/tokens.css", ".github/workflows/site.yml"]
   push:
     branches: [main]
-    paths: ["site/**", "docs/screenshots/**", ".github/workflows/site.yml"]
+    paths: ["site/**", "design/tokens.css", ".github/workflows/site.yml"]
   release:
     types: [published, edited, deleted]
   workflow_dispatch:
@@ -22,7 +22,8 @@ on:
 permissions: {}
 
 concurrency:
-  group: site-${{ github.event.pull_request.number || 'pages' }}
+  # An ignored Apps completion must not cancel a live Pages deployment.
+  group: site-${{ github.event.pull_request.number || (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == github.event.repository.default_branch && 'ignored-main') || 'pages' }}
   cancel-in-progress: true
 
 jobs:
@@ -33,6 +34,7 @@ jobs:
       github.event_name != 'workflow_run' ||
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch != github.event.repository.default_branch &&
        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 10

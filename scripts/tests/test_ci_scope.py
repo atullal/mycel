@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import tempfile
 import textwrap
 import unittest
 from unittest.mock import patch
@@ -13,16 +14,43 @@ ALL = SCOPE["ALL"]
 
 
 class SelectionTests(unittest.TestCase):
-    def select(self, paths, *, event="pull_request", base="base", parents=b"base\nhead\n"):
+    def classify(self, paths, *, event="pull_request", base="base", parents=b"base head"):
         def git(*args):
-            if args[0] == "rev-parse":
-                return parents
+            if args[0] == "rev-list":
+                return b"commit " + parents
             self.assertIn("--no-renames", args)
             self.assertIn("-z", args)
             self.assertEqual(args[-3:], ("HEAD^1", "HEAD", "--"))
             return b"".join(os.fsencode(p) + b"\0" for p in paths)
 
-        return SCOPE["choose"](event, base, git)
+        return SCOPE["selection"](event, base, git)
+
+    def select(self, paths, **opts):
+        return self.classify(paths, **opts)[0]
+
+    def test_readme_and_its_screenshots(self):
+        paths = ["README.md", "docs/screenshots/mac-chat-info-dark.png", "docs/store/screenshots.md"]
+        for event in ("pull_request", "merge_group", "push"):
+            self.assertEqual(self.classify(paths, event=event), (set(), True))
+        self.assertEqual(self.classify(paths, parents=b"base", event="push"), (set(), True))
+        for extra in ("apps/android/app/build.gradle", "docs/example.rs", "site/index.html",
+                      "scripts/ci/scope.py", "rules/Cargo.lock", "README.md.old", "docs/report.py"):
+            self.assertFalse(self.classify(paths + [extra])[1], extra)
+
+    def test_readme_dark_source_must_exist(self):
+        check = runpy.run_path(str(ROOT / "scripts/ci/check_readme.py"))["check"]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            (root / "README.md").write_text(
+                '<picture><source srcset="dark.png"><img src="light.png"></picture> [A](a%20b.md)'
+            )
+            (root / "a b.md").touch()
+            (root / "light.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+            with self.assertRaisesRegex(ValueError, "dark.png"):
+                check(root)
+            (root / "dark.png").write_bytes((root / "light.png").read_bytes())
+            check(root)
+
 
     def test_no_native_or_core_changes(self):
         self.assertEqual(self.select(["README.md", "docs/TESTING.md", "site/invite/index.html",
@@ -50,7 +78,7 @@ class SelectionTests(unittest.TestCase):
     def test_unexpected_checkout_or_event(self):
         for opts in ({"event": "merge_group"}, {"event": "push"}, {"event": "workflow_dispatch"},
                      {"base": ""}, {"parents": b"base\n"}, {"parents": b"other\nhead\n"}):
-            self.assertEqual(self.select(["README.md"], **opts), ALL)
+            self.assertEqual(self.select(["apps/apple/Watch/MycelWatch.swift"], **opts), ALL)
         self.assertEqual(self.select([]), ALL)
 
 
@@ -65,7 +93,7 @@ class GateTests(unittest.TestCase):
     def test_required_jobs_fail_closed(self):
         jobs = {name: {"result": "skipped"} for name in ("test", "clippy", "docs", "rules", "native")}
         jobs.update({name: {"result": "success"} for name in ("security", "dependency-review", "dco")})
-        jobs["runners"] = {"result": "success", "outputs": {"rust": "false", "native": "none"}}
+        jobs["runners"] = {"result": "success", "outputs": {"rust": "false", "native": "none", "docs_only": "false"}}
         self.gate("ci.yml", jobs)
         with self.assertRaises(SystemExit):
             self.gate("ci.yml", jobs, event="push")
@@ -81,6 +109,22 @@ class GateTests(unittest.TestCase):
             jobs["runners"]["outputs"] = bad
             with self.assertRaises(SystemExit):
                 self.gate("ci.yml", jobs)
+
+    def test_docs_push_and_pr(self):
+        skipped = ("test", "clippy", "docs", "rules", "native", "fmt", "security", "design",
+                   "deny", "web", "workflows", "gradle-wrapper")
+        jobs = {name: {"result": "skipped"} for name in skipped}
+        jobs["runners"] = {"result": "success", "outputs": {
+            "rust": "false", "native": "none", "docs_only": "true"}}
+        jobs["typos"] = {"result": "success"}
+        for event in ("push", "pull_request", "merge_group"):
+            for name in ("dependency-review", "dco"):
+                jobs[name] = {"result": "success" if event == "pull_request" else "skipped"}
+            self.gate("ci.yml", jobs, event=event)
+            with self.assertRaises(SystemExit):
+                self.gate("ci.yml", {**jobs, "typos": {"result": "skipped"}}, event=event)
+        with self.assertRaises(SystemExit):
+            self.gate("ci.yml", jobs, event="workflow_dispatch")
 
     def test_native_gate(self):
         jobs = {name: {"result": "success"} for name in ("apple", "linux", "android")}

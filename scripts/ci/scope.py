@@ -1,6 +1,6 @@
-"""Select native and Rust jobs from a PR's entire test-merge diff.
+"""Choose jobs from the entire tested diff, including both sides of renames.
 
-Every other event and any unrecognized input take the full path. Output
+Manual runs, releases and unrecognized inputs take the full path. Output
 contains only fixed identifiers, never text supplied by a contributor.
 """
 import os
@@ -45,31 +45,51 @@ def affected(paths):
     return frozenset(jobs) if seen else ALL
 
 
-def choose(event, base, git):
-    if event != "pull_request" or not base:
-        return ALL
-    # Refuse an unexpected checkout. In particular, a fork's head or a
-    # single-parent checkout is not the integration result being tested.
-    parents = git("rev-parse", "HEAD^1", "HEAD^2").splitlines()
-    if len(parents) != 2 or parents[0] != base.encode("ascii"):
-        return ALL
+def docs_only(paths):
+    return bool(paths) and all(
+        path in ("README.md", "CHANGELOG.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md",
+                 "SECURITY.md", ".github/PULL_REQUEST_TEMPLATE.md")
+        or (path.startswith("docs/") and path.endswith(".md"))
+        or (path.startswith("docs/screenshots/") and path.endswith(".png"))
+        for path in paths
+    )
+
+
+def selection(event, base, git):
+    if event not in ("pull_request", "push", "merge_group") or not base:
+        return ALL, False
+    # A PR checkout must be the test merge. For pushes we can compare only
+    # when the previous tip is the direct parent (including squash merges).
+    parents = git("rev-list", "--parents", "-1", "HEAD").split()[1:]
+    if not parents or parents[0] != base.encode("ascii"):
+        return ALL, False
+    if event == "pull_request" and len(parents) != 2:
+        return ALL, False
     raw = git("diff", "--no-renames", "--name-only", "-z", "HEAD^1", "HEAD", "--")
     if not raw.endswith(b"\0"):
-        return ALL
-    return affected(os.fsdecode(name) for name in raw[:-1].split(b"\0"))
+        return ALL, False
+    paths = [os.fsdecode(name) for name in raw[:-1].split(b"\0")]
+    if docs_only(paths):
+        return frozenset(), True
+    if event != "pull_request":
+        return ALL, False
+    return affected(paths), False
 
 
 def main():
     def git(*args):
         return subprocess.check_output(["git", *args])
 
-    jobs = choose(os.environ["GITHUB_EVENT_NAME"], os.environ.get("BASE"), git)
+    jobs, docs = selection(os.environ["GITHUB_EVENT_NAME"], os.environ.get("BASE"), git)
     platforms = ",".join(p for p in PLATFORMS if p in jobs)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+        print("docs_only=" + str(docs).lower(), file=out)
         print("rust=" + str("rust" in jobs).lower(), file=out)
         print("native=" + (platforms or "none"), file=out)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
         print("### Build selection", file=out)
+        if docs:
+            print("Documentation only. Check README assets, spelling and PR policy.", file=out)
         print("Rust workspace tests and lint:", "selected" if "rust" in jobs else "unchanged", file=out)
         print("\nNative builds:", platforms or "unchanged", file=out)
 

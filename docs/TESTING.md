@@ -118,8 +118,9 @@ cargo run --release -p mycel-sim -- all
 `.github/workflows/ci.yml` runs on every pull request, merge-queue entry and
 push to `main`. A new push to a pull request cancels the previous run.
 The required **CI result** fails on failures, cancellations and unexpected
-skips. Every PR runs security regressions without retries, dependency checks,
-formatting, design, web and workflow checks, spelling and sign-off.
+skips. Every PR checks local README links and images, spelling, dependencies
+and commit sign-off. Changes outside the documentation list also run security
+regressions without retries, formatting, design, web and workflow checks.
 The three CodeQL analyses and the findings check remain separate requirements.
 
 [Job selection](../scripts/ci/scope.py) compares the test merge with its first
@@ -128,14 +129,16 @@ even when a PR changes hundreds of files.
 
 | Pull request changes | Additional builds and tests |
 | --- | --- |
-| Site, documentation, templates or designated web sources only | No Rust workspace matrix or native packages |
+| README, documentation Markdown or documentation screenshots only | No Cargo jobs, platform builds or site deployment |
+| Site, templates or designated web sources only | No Rust workspace matrix or native packages |
 | Android, Apple or Linux app files | Each affected platform, including both Mac and iOS for Apple |
 | Wake service | Linux, including the wake tests |
 | Rust, shared assets, CI, dependencies or unknown inputs | Full Rust matrix, Rustdoc, rules tests and every native build |
 
 Mixed changes combine the selections. Updating a workflow that controls the
-builds exercises the full matrix. Pushes to main, manual CI runs and merge
-queue checks always run the full matrix. Pull requests use hosted runners.
+builds exercises the full matrix. For main pushes and merge queue checks,
+only a verified documentation-only diff can skip builds. Manual CI and
+release builds always run. Pull requests use hosted runners.
 
 Aim for a five-minute feedback cycle on small changes. Measure from the push
 to the final required check, including queue time and retries. Cold compiles,

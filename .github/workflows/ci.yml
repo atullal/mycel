@@ -36,6 +36,7 @@ jobs:
     permissions:
       contents: read
     outputs:
+      docs_only: ${{ steps.scope.outputs.docs_only }}
       rust: ${{ steps.scope.outputs.rust }}
       native: ${{ steps.scope.outputs.native }}
       macos: ${{ steps.pick.outputs.macos }}
@@ -48,8 +49,10 @@ jobs:
           fetch-depth: 2
       - id: scope
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: python3 scripts/ci/scope.py
+      - name: Check README links and screenshots
+        run: python3 scripts/ci/check_readme.py
       - id: pick
         env:
           OWN: >-
@@ -77,6 +80,8 @@ jobs:
 
   fmt:
     name: Rustfmt
+    needs: runners
+    if: needs.runners.outputs.docs_only == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -220,6 +225,8 @@ jobs:
 
   security:
     name: Security regressions
+    needs: runners
+    if: needs.runners.outputs.docs_only == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -269,6 +276,8 @@ jobs:
 
   design:
     name: Design tokens
+    needs: runners
+    if: needs.runners.outputs.docs_only == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -316,6 +325,8 @@ jobs:
 
   deny:
     name: Dependencies (cargo-deny)
+    needs: runners
+    if: needs.runners.outputs.docs_only == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -338,6 +349,8 @@ jobs:
 
   web:
     name: Web (types, tests, build)
+    needs: runners
+    if: needs.runners.outputs.docs_only == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -415,6 +428,8 @@ jobs:
 
   workflows:
     name: Workflows (actionlint, zizmor)
+    needs: runners
+    if: needs.runners.outputs.docs_only == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -445,6 +460,8 @@ jobs:
 
   gradle-wrapper:
     name: Gradle wrapper
+    needs: runners
+    if: needs.runners.outputs.docs_only == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -473,15 +490,23 @@ jobs:
           import json, os, sys
           jobs = json.loads(os.environ['JOBS'])
           scope = jobs['runners']['outputs'].get('native', '')
+          docs_only = jobs['runners']['outputs'].get('docs_only')
           rust = jobs['runners']['outputs'].get('rust')
           pr = os.environ['EVENT'] == 'pull_request'
           platforms = {'android', 'apple', 'linux'}
           selected = set() if scope == 'none' else set(scope.split(','))
           if rust not in ('true', 'false') or not selected <= platforms:
               sys.exit('Missing or invalid build selection')
-          if (not pr and rust != 'true') or (rust == 'true' and selected != platforms):
+          if docs_only not in ('true', 'false'):
+              sys.exit('Missing documentation decision')
+          docs = docs_only == 'true'
+          if docs and (selected or rust == 'true' or os.environ['EVENT'] not in ('push', 'pull_request', 'merge_group')):
+              sys.exit('Inconsistent documentation selection')
+          if (not pr and not docs and rust != 'true') or (rust == 'true' and selected != platforms):
               sys.exit('Incomplete integration build selection')
           skipped = set() if pr else {'dependency-review', 'dco'}
+          if docs:
+              skipped.update({'fmt', 'security', 'design', 'deny', 'web', 'workflows', 'gradle-wrapper'})
           if not selected:
               skipped.add('native')
           if rust == 'false':
