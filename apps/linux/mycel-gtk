@@ -3869,6 +3869,8 @@ class Messenger(Gtk.Application):
         for reaction in message["reactions"]:
             chip = Gtk.Button()
             chip.add_css_class("reaction")
+            # Match the action menu in requests and read-only conversations.
+            chip.set_sensitive(self.entry is not None)
             if me in reaction["by"]:
                 chip.add_css_class("yours")
             inner = row(4)

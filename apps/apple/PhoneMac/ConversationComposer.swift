@@ -30,6 +30,7 @@ struct ComposerBar: View {
     @FocusState private var focused: Bool
     @State private var adding = false
     @State private var mentionError: String?
+    @State private var mentionTask: Task<Void, Never>?
 
     private var empty: Bool { draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -61,8 +62,16 @@ struct ComposerBar: View {
         .frame(maxWidth: Theme.threadWidth)
         .frame(maxWidth: .infinity)
         #endif
-        .onChange(of: editing?.id) { _, id in if id != nil { focused = true } }
-        .onChange(of: reply?.id) { _, id in if id != nil { focused = true } }
+        .onChange(of: draft) { cancelMention() }
+        .onChange(of: editing?.id) { _, id in
+            cancelMention()
+            if id != nil { focused = true }
+        }
+        .onChange(of: reply?.id) { _, id in
+            cancelMention()
+            if id != nil { focused = true }
+        }
+        .onDisappear { cancelMention() }
         #if os(macOS)
         // Type straight away on the Mac; on iPhone the keyboard waits for a tap.
         .onAppear { focused = true }
@@ -184,7 +193,9 @@ struct ComposerBar: View {
                 }
                 #endif
                 PanelRow(icon: "mic", title: "Voice message", detail: inCall ? "After the call" : nil,
-                         showsDivider: !chat.direct) { if !inCall { choose(.voice) } }
+                         showsDivider: !chat.direct) { choose(.voice) }
+                    .disabled(inCall)
+                    .opacity(inCall ? 0.5 : 1)
                 if !chat.direct {
                     PanelRow(icon: "at", title: "Mention someone", showsDivider: false) {
                         adding = false
@@ -243,16 +254,27 @@ struct ComposerBar: View {
         }
     }
 
+    private func cancelMention() {
+        mentionTask?.cancel()
+        mentionTask = nil
+        mentionError = nil
+    }
+
     private func insertMention(_ member: Chat.Member) {
-        guard let at = draft.lastIndex(of: "@") else { return }
-        let prefix = String(draft[..<at])
-        Task {
+        let original = draft
+        guard let at = original.lastIndex(of: "@") else { return }
+        cancelMention()
+        // A delayed lookup must not replace newer typing or a later selection.
+        mentionTask = Task { @MainActor in
             do {
                 let token: String = try await model.engine.call("mention_text", ["id": chat.id, "member": member.id])
-                draft = prefix + token + " "
-                mentionError = nil
+                guard !Task.isCancelled, draft == original else { return }
+                draft = String(original[..<at]) + token + " "
                 focused = true
-            } catch { mentionError = error.localizedDescription }
+            } catch {
+                guard !Task.isCancelled, draft == original else { return }
+                mentionError = error.localizedDescription
+            }
         }
     }
 

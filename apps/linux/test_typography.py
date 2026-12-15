@@ -175,10 +175,21 @@ def check_chat_appearance(app):
     print("Chat appearance survives restart, respects thread isolation and preserves other options")
 
 
+def check_reaction_controls(app):
+    from types import SimpleNamespace
+
+    message = {"isMine": False, "reactions": [{"emoji": "👍", "by": ["peer"]}]}
+    for entry in (None, object()):
+        client = SimpleNamespace(entry=entry, profile={"id": "me"})
+        chips = app["Messenger"].reaction_chips(client, message)
+        assert chips.get_first_child().get_sensitive() == (entry is not None)
+
+
 def main(path):
     app = runpy.run_path(str(path.resolve()), run_name="mycel_qa")
     app["Gtk"].init()
     check_chat_appearance(app)
+    check_reaction_controls(app)
     for dpi in (96, 120):
         check_scale(app, dpi)
 

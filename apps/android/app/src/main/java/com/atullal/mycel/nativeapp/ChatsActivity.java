@@ -2076,7 +2076,7 @@ public final class ChatsActivity extends Activity {
                     boolean quoted = !item.isNull("replyTo");
                     int padX = quoted ? 4 : 14;
                     bubble.setPadding(dp(padX), dp(quoted ? 4 : 10), dp(padX), dp(showMeta ? 8 : 10));
-                    if (quoted) bubble.addView(bubbleQuote(item, mine, widest));
+                    if (quoted) addBubbleControl(bubble, bubbleQuote(item, mine, widest), openActions);
                     for (JSONObject v : voices) {
                         LinearLayout voice = mine
                                 ? VoiceNotes.outgoing(this, v, appearance, () -> messageActions(item))
@@ -2084,20 +2084,19 @@ public final class ChatsActivity extends Activity {
                         voice.setPadding(quoted ? dp(0) : -dp(10), 0, 0, 0);
                         bubble.addView(voice, new LinearLayout.LayoutParams(dp(250) - dp(18), -2));
                     }
-                    for (JSONObject f : files) bubble.addView(fileBlock(f, mine, () -> fileActions(f)));
+                    for (JSONObject f : files) addBubbleControl(bubble, fileBlock(f, mine, () -> fileActions(f)), openActions);
                     for (JSONObject f : pending) {
                         String blob = f.optString("blob");
-                        bubble.addView(
+                        addBubbleControl(bubble,
                                 fileBlockLabel(f, mine, AttachmentTransfers.label(blob, f.optString("name"), prefs),
-                                        () -> AttachmentTransfers.toggle(blob, prefs)));
+                                        () -> AttachmentTransfers.toggle(blob, prefs)), openActions);
                     }
                     if (!body.isEmpty()) {
                         TextView words = tone(body, MycelUi.Type.BODY, textColor);
                         words.setMaxWidth(widest - dp(28));
                         if (quoted) words.setPadding(dp(10), dp(6), dp(10), 0);
-                        words.setOnLongClickListener(openActions);
                         words.setOnClickListener(toggleMeta);
-                        bubble.addView(words);
+                        addBubbleControl(bubble, words, openActions);
                     }
                     if (showMeta) {
                         View m = meta(item, mine, metaColor);
@@ -2128,7 +2127,7 @@ public final class ChatsActivity extends Activity {
             }
             List<JSONObject> reactionList = objects(item.optJSONArray("reactions"));
             if (!reactionList.isEmpty()) row.addView(reactions(item, reactionList, mine));
-            row.setOnLongClickListener(openActions);
+            // The row includes empty space beside the bubble. Leave it available for scrolling.
             View holder = row;
             if (group && !mine) {
                 LinearLayout withFace = MycelUi.row(this);
@@ -2168,6 +2167,12 @@ public final class ChatsActivity extends Activity {
                     else if (follow && !later) viewport.fullScroll(View.FOCUS_DOWN);
                     else viewport.scrollTo(0, previousY);
                 });
+    }
+
+    /** Clickable children own the touch sequence, so they need the bubble's hold action too. */
+    private static void addBubbleControl(LinearLayout bubble, View control, View.OnLongClickListener openActions) {
+        control.setOnLongClickListener(openActions);
+        bubble.addView(control);
     }
 
     /**
