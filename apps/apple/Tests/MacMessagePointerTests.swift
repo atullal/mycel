@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import XCTest
 
 /// Exercise real pointer travel on an isolated profile. Snapshot mode disables hover.
@@ -34,32 +35,51 @@ final class MacMessagePointerTests: XCTestCase {
             window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x - window.frame.minX, dy: y - window.frame.minY))
         }
         let more = window.buttons["More actions"].firstMatch
-        for (text, compact) in [(short, false), (long, false), (short, true)] {
-            if compact {
-                let info = window.buttons["chatActions"].firstMatch
-                let originalWidth = composer.frame.width
+        let info = window.buttons["chatActions"].firstMatch
+        let title = window.descendants(matching: .any)["chatInfoTitle"].firstMatch
+        let originalWidth = composer.frame.width
+        // Exercise both transitions, including a second trip to compact mode.
+        for (index, entry) in [(short, false), (long, false), (short, true), (long, true),
+                               (short, false), (short, true)].enumerated() {
+            let (text, compact) = entry
+            if compact != title.exists {
                 XCTAssertTrue(info.waitForExistence(timeout: 5), "Missing Chat info button")
                 let center = info.frame
                 point(center.midX, center.midY).hover()
                 point(center.midX, center.midY).click()
-                let title = window.descendants(matching: .any)["chatInfoTitle"].firstMatch
-                let opened = title.waitForExistence(timeout: 5)
+                if compact {
+                    XCTAssertTrue(title.waitForExistence(timeout: 5), "Chat info did not open")
+                    XCTAssertLessThan(composer.frame.width, originalWidth, "Inspector must narrow the conversation")
+                } else {
+                    XCTAssertTrue(title.waitForNonExistence(timeout: 5), "Chat info did not close")
+                    XCTAssertEqual(composer.frame.width, originalWidth, accuracy: 1)
+                }
                 record("Chat info after click")
-                XCTAssertTrue(opened, "Clicking Chat info must open the inspector")
-                XCTAssertLessThan(composer.frame.width, originalWidth, "Inspector must narrow the conversation")
             }
             let label = window.staticTexts[text].firstMatch
             guard label.waitForExistence(timeout: 4) else {
                 record("Missing message")
                 return XCTFail(window.debugDescription)
             }
-            let frame = label.frame
-            point(composer.frame.minX + 8, frame.midY).hover()
+            // In a narrow thread the reserved slot can overlap the left edge
+            // of the composer. Start in the margin, beyond that slot.
+            point(composer.frame.minX - 20, label.frame.midY).hover()
+            XCTAssertTrue(more.waitForNonExistence(timeout: 2), "Empty space must not reveal controls")
+            // The empty strip itself must not start a hover. It is part of the
+            // path to More only after the pointer first enters the bubble.
+            point(label.frame.minX - 24, label.frame.midY).hover()
             record("Empty space")
-            XCTAssertFalse(more.exists, "Empty space must not reveal controls")
+            XCTAssertFalse(more.exists, "Hidden action strip responded before entering the bubble")
+            let frame = label.frame
             point(frame.midX, frame.midY).hover()
+            guard more.waitForExistence(timeout: 3) else {
+                record("Missing actions")
+                let cursor = NSEvent.mouseLocation
+                let screenY = (NSScreen.screens.first?.frame.maxY ?? 0) - cursor.y
+                return XCTFail("No More at step \(index). Target \(frame), now \(label.frame), pointer \(cursor.x), \(screenY), sheets \(app.sheets.count), alerts \(app.alerts.count)")
+            }
             record("Hover")
-            guard more.waitForExistence(timeout: 3) else { return XCTFail(window.debugDescription) }
+            XCTAssertEqual(window.buttons["React"].exists, !compact)
             XCTAssertLessThanOrEqual(more.frame.maxX, frame.minX - 12)
             XCTAssertGreaterThan(more.frame.minX, window.frame.minX)
             XCTAssertEqual(frame, label.frame)
@@ -75,7 +95,15 @@ final class MacMessagePointerTests: XCTestCase {
             record("Actions")
             close.click()
             XCTAssertTrue(close.waitForNonExistence(timeout: 3), "Message actions stayed open")
-            if !compact && text == short {
+            if text == long && compact {
+                XCTAssertGreaterThan(frame.height, 38, "The fixture must exercise a tall bubble")
+                point(frame.midX, frame.midY).hover()
+                XCTAssertTrue(more.waitForExistence(timeout: 3))
+                point(frame.minX - 24, frame.minY + 1).hover()
+                XCTAssertTrue(more.waitForNonExistence(timeout: 2), "Blank area beside a tall message kept controls open")
+                record("Outside bridge")
+            }
+            if index == 0 {
                 point(frame.midX, frame.midY).hover()
                 let react = window.buttons["React"].firstMatch
                 guard react.waitForExistence(timeout: 3) else { return XCTFail("Missing reaction control") }
