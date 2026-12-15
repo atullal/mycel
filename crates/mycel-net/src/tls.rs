@@ -57,6 +57,7 @@ mod tests {
         let mut builder = endpoint_builder()
             .secret_key(SecretKey::from_bytes(&keys.seed()))
             .relay_mode(RelayMode::Disabled)
+            .clear_ip_transports()
             .bind_addr("127.0.0.1:0")?
             .alpns(vec![TEST_ALPN.to_vec()]);
         if let Some(provider) = override_provider {
@@ -141,6 +142,53 @@ mod tests {
         Ok(())
     }
 
+    async fn expect_no_common_group(server: &Endpoint, client: &Endpoint) -> Result<()> {
+        use iroh::endpoint::{ConnectingError, ConnectionError, TransportErrorCode};
+
+        // A timeout also occurs when nobody accepts. Check the actual
+        // rejection on both peers, including the alert sent on the wire.
+        let addr = EndpointAddr::from_parts(server.id(), server.addr().addrs.iter().cloned());
+        let (accepted, connected) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            let connect = client.connect_with_opts(addr, TEST_ALPN, Default::default()).await?;
+            let accept = async {
+                // The hybrid ClientHello spans multiple packets. QUIC may
+                // suppress the close on an unvalidated path, so request
+                // address validation before processing that ClientHello.
+                loop {
+                    let incoming = server.accept().await.expect("incoming connection");
+                    if incoming.remote_addr_validated() {
+                        break incoming.await;
+                    }
+                    incoming.retry().expect("QUIC address validation");
+                }
+            };
+            anyhow::Ok(tokio::join!(accept, connect))
+        })
+        .await??;
+
+        let alert = TransportErrorCode::crypto(rustls::AlertDescription::HandshakeFailure.into());
+        let server_error = accepted.expect_err("server accepted an incompatible key exchange");
+        let ConnectingError::ConnectionError { source: ConnectionError::TransportError(error), .. } = server_error
+        else {
+            anyhow::bail!("unexpected server error: {server_error:?}");
+        };
+        assert_eq!(error.code, alert);
+        assert!(
+            matches!(
+                error.crypto.as_deref().and_then(|e| e.downcast_ref::<rustls::Error>()),
+                Some(rustls::Error::PeerIncompatible(rustls::PeerIncompatible::NoKxGroupsInCommon))
+            ),
+            "unexpected TLS error: {error:?}"
+        );
+        let client_error = connected.expect_err("client connected with an incompatible key exchange");
+        let ConnectingError::ConnectionError { source: ConnectionError::ConnectionClosed(close), .. } = client_error
+        else {
+            anyhow::bail!("unexpected client error: {client_error:?}");
+        };
+        assert_eq!(close.error_code, alert);
+        Ok(())
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn pq_only_and_classical_only_peers_fail_to_connect() -> Result<()> {
         let mut pq = aws_lc_rs::default_provider();
@@ -153,15 +201,13 @@ mod tests {
 
         let pq_server = bind_loopback(Some(pq.clone())).await?;
         let classical_client = bind_loopback(Some(classical.clone())).await?;
-        let addr = EndpointAddr::from_parts(pq_server.id(), pq_server.addr().addrs.iter().cloned());
-        assert!(classical_client.connect(addr, TEST_ALPN).await.is_err());
+        expect_no_common_group(&pq_server, &classical_client).await?;
         classical_client.close().await;
         pq_server.close().await;
 
         let classical_server = bind_loopback(Some(classical)).await?;
         let pq_client = bind_loopback(Some(pq)).await?;
-        let addr = EndpointAddr::from_parts(classical_server.id(), classical_server.addr().addrs.iter().cloned());
-        assert!(pq_client.connect(addr, TEST_ALPN).await.is_err());
+        expect_no_common_group(&classical_server, &pq_client).await?;
         pq_client.close().await;
         classical_server.close().await;
         Ok(())
