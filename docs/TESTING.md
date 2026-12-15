@@ -146,9 +146,20 @@ even when a PR changes hundreds of files.
 | Rust, shared assets, CI, dependencies or unknown inputs | Full Rust matrix, Rustdoc, rules tests and every native build |
 
 Mixed changes combine the selections. Updating a workflow that controls the
-builds exercises the full matrix. For main pushes and merge queue checks,
-only a verified documentation-only diff can skip builds. Manual CI and
-release builds always run. Pull requests use hosted runners.
+builds exercises the full matrix. Pull requests use hosted runners. Manual
+CI and release builds always run. The merge queue takes the full path
+except for verified documentation-only changes.
+
+Protected `main` pushes can also reuse the Apple PR selection when the
+previous tip is the first parent and the entire diff edits existing regular
+Swift files directly under `apps/apple/PhoneMac` or `apps/apple/Tests`, or
+the English and Spanish PhoneMac localization tables. Both Apple archives,
+design checks, security regressions and the other policy checks still run.
+This skips the Rust workspace matrix, Rustdoc, rules, Android, Linux and
+legacy Tauri packages. Adding, deleting or moving a file, changing generated
+chat colors, touching shared inputs, or mixing any other path into the
+Apple change triggers the full build. Separate main pushes keep their own
+builds so a smaller change cannot cancel a larger one.
 
 Only protected main pushes can write Cargo caches in CI and the native
 workflow. Android includes the NDK version in its dependency cache key.
