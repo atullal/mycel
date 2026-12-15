@@ -2,12 +2,14 @@
 
 ## Release status · 14 December 2026
 
-- The [public native beta](https://mycel-chat.com/#download) is **0.1.0**
+- The [public native beta](https://mycel-chat.com/#download) is **0.1.1**
   for macOS, Android and Ubuntu. The [invite page](https://mycel-chat.com/invite/),
   [support](https://mycel-chat.com/support/), [app privacy](https://mycel-chat.com/app-privacy/)
   and [terms](https://mycel-chat.com/terms/) are live.
-- **0.1.1 is a private candidate.** The Mac disk image was signed, notarised
-  and stapled. The iOS distribution package was exported and signed locally.
+- The [release](https://github.com/mycel-org/mycel/releases/tag/native-beta-2026-12-14.1)
+  includes a signed, notarised and stapled Mac disk image, a signed Android
+  APK and an unsigned Ubuntu package with published SHA-256 checksums.
+  The iOS distribution package was exported and signed privately.
   There is no public iPhone, iPad or Watch installation link. Signing alone
   does not establish store approval or hardware readiness.
 - Three loopback runs with two current peers and a 0.1.0 peer retained
@@ -16,7 +18,7 @@
   0.1.0 preserved the profile name and identity.
 - **Message yourself** keeps notes with a profile. Linking shares selected
   groups and leaves previous private conversations separate. See the
-  [user guide](USER_GUIDE.md#link-devices-or-move-a-profile) for the Mac beta
+  [user guide](USER_GUIDE.md#link-devices-or-move-a-profile) for the 0.1.0 Mac
   linking limitation, consent for future messages and backup recovery.
 - Physical-device upgrades, locked-phone delivery, paired Watch replies,
   radio and router handoffs, accessibility, resource use and independent

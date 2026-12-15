@@ -89,5 +89,8 @@ from the build. The Web Analytics site token is public and enables the
 cookieless beacon on public pages. The invitation page loads its own
 stylesheet and script and has no analytics beacon.
 The Site workflow also maintains the legacy GitHub Pages
-address. Public pages point search engines to their canonical URLs on the
+address. Native beta tags cannot deploy to this environment. After verifying
+all three public downloads against the release checksums and updating
+`MYCEL_NATIVE_BETA_TAG`, run `gh workflow run site.yml --ref main` to refresh
+the mirror from the protected branch. Public pages point search engines to their canonical URLs on the
 custom domain.

@@ -1,7 +1,7 @@
 # Mycel documentation
 
-The [public native beta](https://mycel-chat.com/#download) is 0.1.0.
-Version 0.1.1 is a private candidate. Behaviour and controls can differ
+The [public native beta](https://mycel-chat.com/#download) is 0.1.1 for Mac, Ubuntu and Android.
+Behaviour and controls can differ
 between releases and the original Tauri client. Use non-sensitive test
 conversations until the cryptography and trust layer have had an independent audit.
 

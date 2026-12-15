@@ -1,6 +1,6 @@
 # The website (site/): a landing page with the downloads of the newest
 # release. Built on every pull request that touches it, and published to
-# GitHub Pages from main and whenever a release changes.
+# GitHub Pages from main or a permitted desktop release tag.
 name: Site
 
 on:
@@ -75,7 +75,13 @@ jobs:
 
   publish:
     name: Publish to GitHub Pages
-    if: github.event_name != 'pull_request'
+    # Native betas are promoted separately after all assets are verified.
+    # Their tags cannot deploy to Pages. Refresh from main after pinning.
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/tags/dev-') ||
+       startsWith(github.ref, 'refs/tags/v'))
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -35,7 +35,7 @@ and confirmation getting back from the recipient.
     <img src="docs/screenshots/mac-chat-info-light.png" width="840" alt="Mycel on Mac with the chat list, a conversation with Sol and the Chat info panel open.">
   </picture>
   <br>
-  <sub>Mycel 0.1.1 on Mac · Preview</sub>
+  <sub>Mycel 0.1.1 beta on Mac</sub>
 </p>
 
 ## What it does
@@ -130,9 +130,9 @@ Start with the [documentation index](docs/README.md) or one of these guides.
 
 ## Status
 
-Check the version on the [download page](https://mycel-chat.com/#download)
-before comparing features. The Mac disk image is notarised. The iOS
-package remains private.
+[Mycel 0.1.1 beta](https://github.com/mycel-org/mycel/releases/tag/native-beta-2026-12-14.1)
+is available for Mac, Ubuntu and Android. The Mac disk image is notarised.
+The iOS package remains private.
 
 - In 0.1.1, **Message yourself** saves notes and files in one profile.
   Nearby name sharing starts off. **Help deliver messages for others**
