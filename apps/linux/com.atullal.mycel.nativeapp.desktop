@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Mycel
-Comment=Chat over a local network or the internet
+Comment=Chat with or without the internet
 Keywords=chat;messaging;calls;files;local network;
 Exec=mycel-gtk %u
 Icon=com.atullal.mycel.nativeapp

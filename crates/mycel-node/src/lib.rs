@@ -4,7 +4,7 @@
 //! - [`crypto`] — device keys, signatures, lockboxes, content encryption
 //! - [`trust`]  — Spaces, membership graph, roles, epochs
 //! - [`sync`]   — signed encrypted envelopes, Docs and Feeds
-//! - [`net`]    — Iroh transport, live sync, LAN discovery, blobs
+//! - [`net`]    — Iroh transport and links, the mesh, live sync, discovery, blobs
 //! - [`chat`]   — the chat kit
 //! - [`call`]   — live voice calls
 //! - [`Runtime`] — the app-facing API (docs/RUNTIME_API.md)

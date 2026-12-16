@@ -19,11 +19,13 @@
   <a href="#licence"><img src="https://img.shields.io/badge/licence-MIT%20or%20Apache--2.0-2d5e4b" alt="Licence: MIT or Apache-2.0"></a>
 </p>
 
-Mycel is an end-to-end encrypted messenger. Two people on the same Wi-Fi
-can chat even when the internet is down. If they cannot connect directly,
-other Mycel devices can pass a message along over several hops or hold an
-encrypted copy until a later encounter. Delivery depends on a route opening
-and confirmation getting back from the recipient.
+Mycel is an end-to-end encrypted messenger that is not tied to one kind of
+network. Two devices talk over whatever connects them, whether that is
+Wi-Fi, a cable, Bluetooth or the internet, and a conversation moves between
+those links as they come and go. When there is no direct link, other Mycel
+devices can pass a message along over several hops or hold an encrypted
+copy until a later encounter. Delivery depends on a route opening and
+confirmation getting back from the recipient.
 
 > [!WARNING]
 > Mycel is in beta. Its cryptography and trust layer have not had an
@@ -42,6 +44,10 @@ and confirmation getting back from the recipient.
 
 - Start a chat with a QR code or invitation. Review requests from new
   people. Send text, voice messages and files, or make a call.
+- Use every link a device has: the local network, peer-to-peer Wi-Fi on
+  Apple devices, Bluetooth, other network interfaces and the internet.
+  [How devices reach each other](docs/USER_GUIDE.md#how-devices-reach-each-other)
+  lists them and says which have run on real hardware.
 - [Link devices you own](docs/USER_GUIDE.md#link-devices-or-move-a-profile).
   The 0.1.1 downloads support selected groups. In current source builds,
   both devices can also approve sharing chat text and personal notes.

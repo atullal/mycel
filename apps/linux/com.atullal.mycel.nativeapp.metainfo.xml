@@ -4,14 +4,15 @@
   <metadata_license>MIT</metadata_license>
   <project_license>MIT OR Apache-2.0</project_license>
   <name>Mycel</name>
-  <summary>Chat over a local network or the internet</summary>
+  <summary>Chat with or without the internet</summary>
   <developer id="com.mycel-chat">
     <name>Mycel contributors</name>
   </developer>
   <description>
     <p>Start a conversation with a contact code. Mycel lets you send messages
     between devices without a phone number or a central account. Choose Local
-    only to keep a conversation on your network when the internet is down.</p>
+    only to stay off the internet and use the local network, or Bluetooth
+    where it is available.</p>
     <ul>
       <li>Chat one to one or in a group</li>
       <li>Share photos, voice messages and files</li>

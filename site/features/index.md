@@ -2,7 +2,7 @@
 title: Features
 headline: What you can do with Mycel
 description: See how to start a chat, share files, call a group and send messages when the internet is down. Check which features your version supports.
-lede: Swap codes with someone you know and start a chat. You can send messages over the internet, on a shared Wi-Fi network or through other Mycel devices.
+lede: Swap codes with someone you know and start a chat. You can send messages over the internet, a local network or Bluetooth, or through other Mycel devices.
 note: **Trying the beta?** Check the [download version](../#download) for Mac, Linux and Android. Some features, including private notes, require 0.1.1. Use the same release as your contacts and stick to non-sensitive conversations.
 ---
 
@@ -96,7 +96,7 @@ Files use fresh encryption keys by default. Where a **Public** option is availab
 
 ## Nearby {#nearby-without-the-internet}
 
-If your internet goes down but the local network still works, people on that network can keep chatting.
+If your internet goes down, people nearby can keep chatting over the local network or Bluetooth.
 
 ::art nearby
 

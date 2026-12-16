@@ -231,9 +231,10 @@ pub struct MessageWindow {
 pub enum NetworkMode {
     /// Loopback only (tests).
     Local,
-    /// Local network via mDNS, no internet needed.
+    /// Local paths only (same network, peer-to-peer Wi-Fi, Bluetooth, other
+    /// interfaces, the mesh); never the internet.
     Lan,
-    /// LAN + internet relays and DNS discovery.
+    /// Every path: the local ones plus internet relays and DNS discovery.
     Internet,
 }
 
