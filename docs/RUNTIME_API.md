@@ -574,7 +574,8 @@ A `typing` event should be shown for about 4 seconds. A device's own typing is
 never echoed back to it.
 
 Everything works with no network at all. Peers on the same local network find
-each other through mDNS, with no internet.
+each other through mDNS, and peers in radio range through a link such as
+Bluetooth, with no internet.
 
 ### Direct conversations
 

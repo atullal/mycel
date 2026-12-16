@@ -252,7 +252,7 @@ function NoSelection({
       ) : hasContacts ? (
         <>
           <h2>No conversations yet</h2>
-          <p>Start a chat with one person, or a group with several. It works on your local network even without internet.</p>
+          <p>Start a chat with one person, or a group with several. It works without the internet too, when your devices can reach each other directly.</p>
           <button className="mx-btn mx-btn-primary" onClick={onCompose}>
             Start a conversation
           </button>

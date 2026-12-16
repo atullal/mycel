@@ -1,5 +1,6 @@
 //! Mycel network layer (docs/TRUST.md §8): Spaces over Iroh, with live sync,
-//! LAN discovery, invites, contact cards, ephemeral messages and blobs.
+//! discovery on the local network and over links, the mesh, invites, contact
+//! cards, ephemeral messages and blobs.
 //!
 //! The device's Ed25519 key *is* its Iroh endpoint id, so every QUIC
 //! connection is authenticated to a device. On top of that, a device only
@@ -114,9 +115,11 @@ pub(crate) fn to_endpoint_id(pk: &SignPk) -> Result<EndpointId> {
 pub enum NetMode {
     /// Loopback only, addresses added manually (tests).
     Local,
-    /// Local network: direct addresses + mDNS discovery, no internet needed.
+    /// Local paths only: direct addresses and mDNS discovery on the local
+    /// network, the links (peer-to-peer Wi-Fi, Bluetooth, other interfaces)
+    /// and the mesh. Never the internet.
     Lan,
-    /// LAN plus n0 relays, DNS discovery and hole punching.
+    /// Every path: the local ones plus n0 relays, DNS discovery and hole punching.
     Internet,
 }
 

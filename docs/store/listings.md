@@ -12,7 +12,7 @@ Chat nearby and online
 
 ### Promotional text
 
-Planning a trip together? Start a group chat at home, then keep sharing messages and files on the same local network when internet access drops.
+Planning a trip together? Start a group chat at home, then keep sharing messages and files with people nearby when internet access drops.
 
 ### Keywords
 
@@ -20,7 +20,7 @@ messenger,group,local,network,encrypted,voice,files,photos,contacts,backup,offli
 
 ### Description
 
-Exchange a contact code and start a conversation. Mycel connects your devices over the internet or a local network. You can chat without giving anyone your phone number.
+Exchange a contact code and start a conversation. Mycel connects your devices over the internet, a local network or Bluetooth. You can chat without giving anyone your phone number.
 
 Make plans together
 
@@ -28,7 +28,7 @@ Start a private chat or invite people to a group with a QR code. Review each rep
 
 Stay in touch nearby
 
-On the same local network, you can keep talking even when that network has no internet connection. Choose Local only to keep Mycel off internet routes. Messages can travel through other Mycel devices, even when you and your contact are never online at the same time. Delivery depends on a route becoming available.
+Nearby devices can keep talking with no internet connection, over a local network or Bluetooth. Choose Local only to keep Mycel off internet routes. Messages can travel through other Mycel devices, even when you and your contact are never online at the same time. Delivery depends on a route becoming available.
 
 Choose who can reach you
 
@@ -62,11 +62,11 @@ Use **Mycel** for the title. Suggested category is Communication. Use the actual
 
 ### Short description
 
-Send encrypted messages and files over the internet or a shared local network
+Send encrypted messages and files over the internet, local networks or Bluetooth
 
 ### Full description
 
-Start a group chat for a weekend trip. Share the route, send a voice message and pass around photos. If the cabin Wi-Fi loses internet access, devices that can still reach each other on that network can keep chatting.
+Start a group chat for a weekend trip. Share the route, send a voice message and pass around photos. If the cabin loses internet access, devices that can still reach each other over its Wi-Fi or Bluetooth can keep chatting.
 
 Get started with a code
 
@@ -127,7 +127,7 @@ Before submission, rehearse this path with the actual review build. Supply a sec
 
 **Direct Linux beta and package summaries**
 
-Mycel is an open-source messenger for local networks and the internet. Exchange a contact code, start a group chat and share files or voice messages. Your chats stay on your devices. Make an encrypted backup before switching computers. This beta is for non-sensitive conversations.
+Mycel is an open-source messenger that works with or without the internet. Exchange a contact code, start a group chat and share files or voice messages. Your chats stay on your devices. Make an encrypted backup before switching computers. This beta is for non-sensitive conversations.
 
 **Alternative Android catalogs** can reuse the Play text after confirming compatibility, signing and distribution terms for each catalog. Keep the standard build free of proprietary notification dependencies. Check the source build and bundled dependencies separately before proposing F-Droid. Avoid listing an untested Windows client as equivalent to the native beta.
 

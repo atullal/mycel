@@ -2,7 +2,8 @@
 
 Mycel lets you message people without a central account or phone number.
 Each profile has its own keys. Devices can communicate directly on a local
-network, over the internet or through other Mycel devices.
+network or a radio link such as Bluetooth, over the internet, or through
+other Mycel devices.
 
 > **Use non-sensitive conversations for the beta.** Mycel's cryptography
 > and trust layer have not had an independent audit.

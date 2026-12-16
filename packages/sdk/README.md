@@ -114,7 +114,7 @@ added to. `npm run dev` serves the host UI over it, on
 | `useMycel()` | the client: the one from `MycelProvider`, or the default |
 | `useProfile()` | `profile`, and `setName(name)` |
 | `useContacts()` | `contacts` |
-| `useNearby()` | `nearby`, the people advertising on the local network |
+| `useNearby()` | `nearby`, the people advertising on the local network or over a direct link |
 | `useNetwork()` | `status`, the network status |
 | `useNotices()` | `notices`, the problems to tell the user about |
 | `useConversations()` | `conversations`, newest activity first |
