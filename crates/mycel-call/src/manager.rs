@@ -1494,30 +1494,37 @@ fn send_rosters(mgr: &Mgr, call: &Call, core: &mut Core) {
     }
 }
 
-/// Every 100 ms; every second while talking: each leg's path, RTT and
-/// bitrate, and a receiver report to each peer.
+/// Follow radio changes on the 100 ms call tick so audio uses the new
+/// bitrate promptly. Keep loss sampling and receiver reports at one second.
 fn on_tick(mgr: &Arc<Mgr>, call: &Arc<Call>, core: &mut Core, ticks: u64) {
-    if core.phase != CallPhase::Active || !ticks.is_multiple_of(10) {
+    if core.phase != CallPhase::Active {
         return;
     }
+    let report = ticks.is_multiple_of(10);
     let now = Instant::now();
-    let debug = std::env::var_os("MYCEL_CALL_DEBUG").is_some();
     let mut lost = Vec::new();
     for (peer, leg) in core.legs.iter_mut().filter(|(_, l)| l.state == LegState::Joined) {
-        let (Some(conn), Some(media)) = (leg.conn.clone(), leg.media.clone()) else { continue };
-        let (path, rtt) = selected_path(&conn);
-        if debug {
+        let (Some(conn), Some(media)) = (&leg.conn, &leg.media) else { continue };
+        let (path, rtt) = selected_path(conn);
+        let changed = path.is_some() && leg.path != path;
+        if !report && !changed {
+            continue;
+        }
+        if std::env::var_os("MYCEL_CALL_DEBUG").is_some() {
             eprintln!("[call {}] {} via {:?} rtt {:?}", hex(&call.id().0[..4]), peer.short(), path, rtt);
         }
-        let old_path = leg.path;
-        if path.is_some() {
+        if changed {
             leg.path = path;
+            mgr.host.note_connection(peer, conn);
         }
         leg.rtt_ms = rtt.as_millis() as u32;
         let ctl = leg.controller.get_or_insert_with(|| BitrateController::new(path));
         ctl.update(now, Observation { path, loss: leg.remote_loss, rtt });
         let bitrate = ctl.bitrate();
         media.bitrate.store(tier(bitrate), Ordering::Relaxed);
+        if !report {
+            continue;
+        }
         media.fec_loss.store(BitrateController::fec_loss_percent(leg.remote_loss) as u32, Ordering::Relaxed);
         // what we received of theirs, last interval
         let js = media.jitter_stats();
@@ -1526,14 +1533,14 @@ fn on_tick(mgr: &Arc<Mgr>, call: &Arc<Call>, core: &mut Core, ticks: u64) {
         leg.last_report = (js.played, js.lost);
         let loss_ppm = (missing * 1_000_000).checked_div(played + missing).unwrap_or(0) as u32;
         leg.send(Ctrl::Report { loss_ppm, jitter_ms: js.jitter_ms as u16, bitrate });
-        if old_path != path {
-            mgr.host.note_connection(peer, &conn);
-        }
         if media.since_last_frame().is_some_and(|d| d > MEDIA_TIMEOUT)
             || (media.since_last_frame().is_none() && leg.joined_at.is_some_and(|t| t.elapsed() > MEDIA_TIMEOUT))
         {
             lost.push(*peer);
         }
+    }
+    if !report {
+        return;
     }
     for p in lost {
         core.last_leave = Some(EndReason::ConnectionLost);

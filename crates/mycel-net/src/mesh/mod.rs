@@ -1602,6 +1602,13 @@ impl Mesh {
         self.d.router.lock().neighbours().into_iter().map(|(k, _)| k).collect()
     }
 
+    /// Open paths on the current hop connection, including backups. A
+    /// discovered radio may still be waiting for QUIC to open its path.
+    pub fn neighbour_paths(&self, peer: SignPk) -> Vec<PathKind> {
+        let Some(conn) = self.d.conn(&peer) else { return Vec::new() };
+        conn.paths().iter().map(|p| PathKind::of(p.remote_addr())).collect()
+    }
+
     pub fn stats(&self) -> MeshStats {
         self.d.stats()
     }

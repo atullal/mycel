@@ -379,14 +379,14 @@ async fn call_moves_from_peer_wifi_to_bluetooth() {
 }
 
 /// When the Wi-Fi path dies mid-call, each leg reports Bluetooth within about
-/// a second (the call checks its path every second while talking), and keeps
+/// a second (the call checks its path every 100 ms while talking), and keeps
 /// reporting it: QUIC declares the silent path dead after two probe timeouts
 /// and path selection drops it at once (vendor/noq-proto/MYCEL_PATCH.md §3).
 /// The leg's path picks the call's bitrate: before, it reported the dead
 /// Wi-Fi path for 3-5 s while the audio already went over Bluetooth.
 #[tokio::test(flavor = "multi_thread")]
 async fn call_leg_reports_bluetooth_promptly_after_wifi_dies() {
-    let _cpu = cpu_shared().await;
+    let _cpu = cpu_alone().await;
     let wifi = MemNet::new(4, PathKind::PeerWifi);
     let bt = MemNet::new(4, PathKind::Bluetooth);
     bt.set_rate_limit(Some(20_000));
@@ -400,8 +400,11 @@ async fn call_leg_reports_bluetooth_promptly_after_wifi_dies() {
     let space = shared_space(&alice, &bob).await;
     let id = connect_call(&alice, &bob, space).await;
     tokio::time::sleep(Duration::from_secs(3)).await;
-    assert_eq!(alice.call(&id).unwrap().path, Some(PathKind::PeerWifi), "starts on the fast link");
-    assert_eq!(bob.call(&id).unwrap().path, Some(PathKind::PeerWifi));
+    for (name, device) in [("Alice", &alice), ("Bob", &bob)] {
+        let leg = device.call(&id).unwrap();
+        let paths: Vec<_> = device.calls.connections(&id).iter().map(|(_, c)| mycel_call::selected_path(c)).collect();
+        assert_eq!(leg.path, Some(PathKind::PeerWifi), "{name} must start on Wi-Fi, live paths {paths:?}");
+    }
 
     let cut = Instant::now();
     wifi.cut();
@@ -422,10 +425,33 @@ async fn call_leg_reports_bluetooth_promptly_after_wifi_dies() {
     // ... and stays there
     for _ in 0..30 {
         tokio::time::sleep(Duration::from_millis(100)).await;
-        assert_eq!(alice.call(&id).unwrap().path, Some(PathKind::Bluetooth));
-        assert_eq!(bob.call(&id).unwrap().path, Some(PathKind::Bluetooth));
+        for d in [&alice, &bob] {
+            let leg = d.call(&id).unwrap();
+            assert_eq!(leg.path, Some(PathKind::Bluetooth));
+            assert!((1..=12_000).contains(&leg.bitrate), "Bluetooth bitrate {}", leg.bitrate);
+        }
     }
-    assert_eq!(alice.call(&id).unwrap().state, CallPhase::Active);
+    // Return to the faster radio without redialing. Both directions must
+    // resume higher quality and still receive audio on the original call.
+    wifi.restore();
+    let wifi_frames = || {
+        let mut received = [0; 2];
+        for (frames, d) in received.iter_mut().zip([&alice, &bob]) {
+            let leg = d.call(&id).unwrap();
+            assert_eq!(leg.state, CallPhase::Active);
+            if leg.path != Some(PathKind::PeerWifi) || leg.bitrate <= 12_000 {
+                return None;
+            }
+            *frames = leg.stats.frames_received;
+        }
+        Some(received)
+    };
+    // Ignore audio received while the connection was still on Bluetooth.
+    let before = eventually("both legs recover Wi-Fi bitrate", 10, wifi_frames).await;
+    eventually("audio continues both ways on Wi-Fi", 3, || {
+        wifi_frames()?.into_iter().zip(before).all(|(now, then)| now >= then + 10).then_some(())
+    })
+    .await;
     alice.calls.end(&id).unwrap();
 }
 

@@ -506,8 +506,10 @@ Audio is Opus (48 kHz mono, 20 ms frames, in-band FEC), one frame per QUIC
 datagram, or on a unidirectional stream where a path carries no datagrams.
 Each frame is encoded once per bitrate tier in use and sent to each peer at
 the tier its path allows, from 32 kbps on a fast medium down to 12 kbps on
-Bluetooth. Each peer is played through its own adaptive jitter buffer and
-decoder, and the peers are mixed.
+Bluetooth. Each 100 ms call tick checks the active path for each participant.
+A change of medium updates the outgoing audio rate on that tick. Receiver
+reports and loss-based adjustments keep their one-second cadence. Each
+peer has an adaptive jitter buffer and decoder before mixing.
 
 ### Video
 
