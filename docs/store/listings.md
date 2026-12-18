@@ -4,7 +4,7 @@ English (US) working copy for the native clients. Use the blocks as separate fie
 
 ## Apple App Store
 
-Use **Mycel** for the name. Suggested primary category is Social Networking. Check name availability in App Store Connect. The iPhone and iPad use the same listing. Keep the Watch companion in that listing if it passes paired testing.
+Use **Mycel Chat** for the App Store name: another developer already holds “Mycel”. The name under the icon stays Mycel. Suggested primary category is Social Networking. The iPhone and iPad use the same listing. Keep the Watch companion in that listing if it passes paired testing.
 
 ### Subtitle
 
@@ -100,7 +100,7 @@ Mycel is open source.
 
 ### Beta description
 
-Try Mycel with someone you know. Exchange a contact code, send a message and try a group chat over a shared local network. This beta has not had an independent security audit. Use made-up names and non-sensitive test conversations.
+Try Mycel with someone you know. Exchange a contact code, send a message and try a group chat. The devices can connect over Wi-Fi, Bluetooth or the internet. This beta has not had an independent security audit. Use made-up names and non-sensitive test conversations.
 
 ### What to test
 
