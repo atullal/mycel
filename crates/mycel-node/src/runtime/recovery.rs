@@ -39,6 +39,40 @@ impl ActiveProfile {
         Ok(Self { base, _session: session })
     }
 
+    /// Erases every Mycel profile kept under `base`: the original profile,
+    /// restored ones and the pointer between them, then this app's device
+    /// identities in the platform secret store. Refuses, changing nothing,
+    /// while the native session or any of those profiles is open. Exported
+    /// backups, other devices and copies held by other people are untouched.
+    /// Files go first, so an interrupted erase can be repeated and never
+    /// leaves a profile whose key has gone.
+    pub fn erase_device(base: &Path) -> Result<()> {
+        let session = Self::open(base)?;
+        let mut leases = Vec::new();
+        let mut doomed = Vec::new();
+        leases.push(ProfileLock::lock_existing(&session.base)?);
+        for entry in fs::read_dir(&session.base)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            // Unlinking a held lock file would defeat the lease (identity.rs).
+            if name == ".native-session" || name == identity::LOCK {
+                continue;
+            }
+            let kind = entry.file_type()?;
+            if kind.is_dir() && name.to_string_lossy().starts_with("restored-") {
+                leases.push(ProfileLock::lock_existing(&entry.path())?);
+            }
+            doomed.push((entry.path(), kind.is_dir()));
+        }
+        for (path, directory) in doomed {
+            if directory { fs::remove_dir_all(&path) } else { fs::remove_file(&path) }
+                .with_context(|| format!("erase {}", path.display()))?;
+        }
+        identity::sync_dir(&session.base)?;
+        drop(leases);
+        identity::erase_device_secrets()
+    }
+
     pub fn path(&self) -> Result<PathBuf> {
         let Some(id) = identity::read_optional(&self.base.join(POINTER), 32)? else {
             return Ok(self.base.clone());

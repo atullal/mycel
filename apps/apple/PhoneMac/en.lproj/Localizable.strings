@@ -312,3 +312,15 @@
 "Sharing details" = "Sharing details";
 "Review devices" = "Review devices";
 "Private chat sharing" = "Private chat sharing";
+"ERASE" = "ERASE";
+"Erase" = "Erase";
+"Erase this profile" = "Erase this profile";
+"Erase this profile?" = "Erase this profile?";
+"Mycel couldn’t stop to erase this device. Close Mycel and try again." = "Mycel couldn’t stop to erase this device. Close Mycel and try again.";
+"Mycel has removed your profiles, chats and keys from this device. Quit and reopen Mycel to set it up again." = "Mycel has removed your profiles, chats and keys from this device. Quit and reopen Mycel to set it up again.";
+"Mycel was erased on this device." = "Mycel was erased on this device.";
+"Nothing was erased. Type ERASE to confirm." = "Nothing was erased. Type ERASE to confirm.";
+"Reopen Mycel" = "Reopen Mycel";
+"This profile was erased" = "This profile was erased";
+"This profile was erased." = "This profile was erased.";
+"This removes your name, photo, contacts, chats and keys from this device, including profiles you restored before. Your contacts keep their copies of your chats, and your linked devices keep their own profiles. Back up first if you want to restore it later. Type ERASE to confirm." = "This removes your name, photo, contacts, chats and keys from this device, including profiles you restored before. Your contacts keep their copies of your chats, and your linked devices keep their own profiles. Back up first if you want to restore it later. Type ERASE to confirm.";

@@ -102,6 +102,8 @@ struct SettingsPage: View {
     @State private var permission: UNAuthorizationStatus?
     @AppStorage("messageAlerts") private var alertsSetting = true
     @State private var confirmingRestart = false
+    @State private var confirmingErase = false
+    @State private var eraseConfirmation = ""
     @State private var restarting = false
     @State private var editingName = false
     @State private var showingCode = false
@@ -135,8 +137,14 @@ struct SettingsPage: View {
                     LinkRow(icon: "laptopcomputer.and.iphone", title: "Linked devices")
                 }.buttonStyle(GroupRowButtonStyle())
                 NavigationLink(value: SettingsPane.backup) {
-                    LinkRow(icon: "key", title: "Backup and recovery", showsDivider: false)
+                    LinkRow(icon: "key", title: "Backup and recovery")
                 }.buttonStyle(GroupRowButtonStyle())
+                ActionRow(icon: "trash", title: "Erase this profile", showsDivider: false, destructive: true) {
+                    eraseConfirmation = ""
+                    confirmingErase = true
+                }
+                .accessibilityIdentifier("eraseProfile")
+                .disabled(model.profile == nil)
             }
             Card(title: "About") {
                 Link(destination: URL(string: "https://mycel-chat.com/app-privacy/")!) {
@@ -193,6 +201,18 @@ struct SettingsPage: View {
             Task { await readPermission() }
         }
         #endif
+        .alert("Erase this profile?", isPresented: $confirmingErase) {
+            TextField(String(localized: "ERASE"), text: $eraseConfirmation)
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .textInputAutocapitalization(.characters)
+                #endif
+                .accessibilityIdentifier("eraseConfirmation")
+            Button("Cancel", role: .cancel) {}
+            Button("Erase", role: .destructive) { erase() }
+        } message: {
+            Text("This removes your name, photo, contacts, chats and keys from this device, including profiles you restored before. Your contacts keep their copies of your chats, and your linked devices keep their own profiles. Back up first if you want to restore it later. Type ERASE to confirm.")
+        }
         .alert("Restart Mycel?", isPresented: $confirmingRestart) {
             Button("Cancel", role: .cancel) {}
             Button("Restart", role: .destructive) { restart() }
@@ -409,6 +429,20 @@ struct SettingsPage: View {
             }
         case .denied?: openSystemSettings()
         default: break
+        }
+    }
+
+    /// Only the exact confirmation word erases. Anything else leaves the profile alone.
+    private func erase() {
+        let word = String(localized: "ERASE")
+        guard eraseConfirmation.trimmingCharacters(in: .whitespaces).uppercased() == word.uppercased() else {
+            status = String(localized: "Nothing was erased. Type ERASE to confirm.")
+            return
+        }
+        busy = true
+        Task {
+            defer { busy = false }
+            do { try await model.eraseDevice() } catch { status = error.localizedDescription }
         }
     }
 

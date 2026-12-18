@@ -219,3 +219,51 @@ async fn restore_keeps_local_only_and_the_devices_donation_limits() {
     assert_eq!(restored.resource_settings().cache_mib, 0);
     restored.shutdown().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn erase_device_refuses_open_profiles_then_removes_every_profile_but_not_backups() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path().join("phone");
+    let backup = temp.path().join("phone.mycelbackup");
+
+    // An original profile and a restored one, with the pointer between them.
+    let session = ActiveProfile::open(&base).unwrap();
+    let a = open(&session.path().unwrap(), Some("Alice")).await;
+    let original = a.profile().id;
+    let key = session.export_backup(&a, &backup).unwrap();
+    a.shutdown().await.unwrap();
+    drop(a);
+    session.restore_backup(&backup, &key).unwrap();
+    let restored = session.path().unwrap();
+    assert_ne!(restored, base.canonicalize().unwrap());
+
+    // The native session is open: nothing may change.
+    assert!(ActiveProfile::erase_device(&base).is_err());
+    drop(session);
+
+    // A runtime holds the restored profile: still nothing may change.
+    let running = open(&restored, None).await;
+    assert_eq!(running.profile().id, original);
+    let before: Vec<_> = std::fs::read_dir(&base).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert!(ActiveProfile::erase_device(&base).is_err());
+    let after: Vec<_> = std::fs::read_dir(&base).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(before.len(), after.len());
+    assert!(restored.join("mycel.redb").exists());
+    running.shutdown().await.unwrap();
+    drop(running);
+
+    ActiveProfile::erase_device(&base).unwrap();
+    let left: Vec<String> =
+        std::fs::read_dir(&base).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert!(left.iter().all(|n| n == ".native-session" || n == ".identity.lock"), "left behind: {left:?}");
+    assert!(backup.exists(), "exported backups stay where the person put them");
+    // Repeating an erase is harmless.
+    ActiveProfile::erase_device(&base).unwrap();
+
+    // The next start is a new person on this device.
+    let session = ActiveProfile::open(&base).unwrap();
+    assert_eq!(session.path().unwrap(), base.canonicalize().unwrap());
+    let fresh = open(&session.path().unwrap(), Some("New")).await;
+    assert_ne!(fresh.profile().id, original);
+    fresh.shutdown().await.unwrap();
+}

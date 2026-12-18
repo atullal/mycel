@@ -17,11 +17,22 @@ func mycel_native_open(_ path: String, _ node: inout OpaquePointer?) -> UnsafeMu
     node = OpaquePointer(bitPattern: opens)
     return strdup(#"{"value":true}"#)
 }
+private var closed = Set<Int>()
+private var wakeCommands: [String] = []
+private var erasedPaths: [String] = []
+private var closedBeforeErase = false
+
 func mycel_native_close(_ p: OpaquePointer) {
     if Int(bitPattern: p) == 1 {
         closing.signal()
         finishClose.wait()
     }
+    closed.insert(Int(bitPattern: p))
+}
+func mycel_native_erase_device(_ path: String) -> UnsafeMutablePointer<CChar>? {
+    closedBeforeErase = closed.count == opens
+    erasedPaths.append(path)
+    return strdup(#"{"value":true}"#)
 }
 func mycel_native_revision(_ p: OpaquePointer) -> UInt64 { UInt64(UInt(bitPattern: p)) }
 func mycel_native_free(_ p: UnsafeMutablePointer<CChar>) { free(p) }
@@ -50,6 +61,15 @@ func mycel_native_free(_ p: UnsafeMutablePointer<CChar>) { free(p) }
         let revision = try await engine.revision()
         guard revision == 2 else { fail("Expected exactly one reopen") }
         print("Engine waited for native shutdown and reopened once")
+
+        // Erase withdraws wake-ups while open, closes the node before touching
+        // the profile, and never lets this process open a profile again.
+        try await engine.eraseDevice()
+        guard wakeCommands == ["wake_voip_disable", "wake_disable"] else { fail("Wake not withdrawn: \(wakeCommands)") }
+        guard erasedPaths.count == 1, erasedPaths[0] == (try Engine.profileDirectory()).path else { fail("Erase not called once") }
+        guard closedBeforeErase else { fail("Erased while the node was open") }
+        if (try? await engine.revision()) != nil { fail("Reopened after erase") }
+        print("Engine closed the node, erased once and refuses to reopen")
     }
     static func fail(_ message: String) -> Never { print(message); exit(1) }
 }
@@ -62,7 +82,11 @@ struct BackgroundWork {
     func end() async {}
 }
 enum CommunicationIntents { static func didSend(to: String) async {} }
-func mycel_native_call(_ p: OpaquePointer, _ command: String, _ args: String) -> UnsafeMutablePointer<CChar>? { fatalError() }
+func mycel_native_call(_ p: OpaquePointer, _ command: String, _ args: String) -> UnsafeMutablePointer<CChar>? {
+    guard command.hasPrefix("wake_") else { fatalError() }
+    wakeCommands.append(command)
+    return strdup("{}")
+}
 func mycel_native_open_with_mode(_ path: String, _ mode: String, _ p: inout OpaquePointer?) -> UnsafeMutablePointer<CChar>? { fatalError() }
 func mycel_native_enable_mac_keychain() { fatalError() }
 func mycel_native_video_next(_ p: OpaquePointer, _ call: String, _ size: inout Int) -> UnsafeMutablePointer<UInt8>? { fatalError() }

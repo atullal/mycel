@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 struct Invitation: Identifiable {
     let id = UUID()
@@ -25,6 +26,8 @@ final class ChatsModel: ObservableObject {
     @Published var error: String?
     @Published var loadingError: String?
     @Published private(set) var restartRequired = false
+    /// Erase this profile finished. Nothing opens a profile again until Mycel restarts.
+    @Published private(set) var erased = false
     @Published var revision: UInt64 = 0
     @Published var busy = false
     @Published var showCompose = false
@@ -81,8 +84,31 @@ final class ChatsModel: ObservableObject {
         ShareOutbox.shared.reset()
     }
 
+    /// Erase this profile (SCREENS.md §13.4): every profile on this device and its
+    /// Keychain identity, then what the app keeps outside the profile folder: alerts,
+    /// donated conversations, the share extension's files, preferences and Mycel's
+    /// temporary files. A paired Watch replaces its copies when a new profile starts.
+    func eraseDevice() async throws {
+        observer?.cancel()
+        try await engine.eraseDevice()
+        erased = true
+        error = nil
+        alerts.clearCurrentProfile()
+        let center = UNUserNotificationCenter.current()
+        center.removeAllDeliveredNotifications()
+        center.removeAllPendingNotificationRequests()
+        ShareOutbox.shared.reset()
+        if let shared = ShareInbox.root { try? FileManager.default.removeItem(at: shared) }
+        if let id = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersistentDomain(forName: id) }
+        let temporary = FileManager.default.temporaryDirectory
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: temporary.path)) ?? []
+        where name.hasPrefix("mycel-") {
+            try? FileManager.default.removeItem(at: temporary.appendingPathComponent(name))
+        }
+    }
+
     func startObserving() {
-        guard !restartRequired, observer == nil else { return }
+        guard !restartRequired, !erased, observer == nil else { return }
         observer = Task { [weak self] in
             guard let self else { return }
             await self.observe()

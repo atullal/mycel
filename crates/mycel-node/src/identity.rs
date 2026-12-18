@@ -15,7 +15,7 @@ pub use linux::enable_desktop_keyring;
 
 const SEED: &str = "identity.key";
 const MARKER: &str = "identity-state.json";
-const LOCK: &str = ".identity.lock";
+pub(crate) const LOCK: &str = ".identity.lock";
 /// The temporary seed name of releases before the durable protocol.
 const LEGACY_SEED_TEMP: &str = "identity.tmp";
 
@@ -791,6 +791,21 @@ fn provision_keychain(
 #[cfg(target_os = "macos")]
 static MAC_KEYCHAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Deletes every device identity this app keeps in the platform secret store.
+/// Only Apple needs this step. Android's keystore entries go with the app's
+/// data, and Linux profiles move to Trash together with their key.
+pub(crate) fn erase_device_secrets() -> Result<()> {
+    #[cfg(target_os = "ios")]
+    let keychain = true;
+    #[cfg(target_os = "macos")]
+    let keychain = MAC_KEYCHAIN.load(std::sync::atomic::Ordering::Acquire);
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
+    if keychain {
+        return ios::erase_all();
+    }
+    Ok(())
+}
+
 /// Called only by the native Mac client after checking its signed access group.
 #[cfg(target_os = "macos")]
 pub fn enable_mac_keychain() {
@@ -864,6 +879,35 @@ mod ios {
                 Err(e) if e.code() == errSecItemNotFound => Ok(None),
                 Err(e) => bail!("Keychain identity unavailable (status {})", e.code()),
             }
+        }
+    }
+
+    /// Deletes every identity seed under this app's service name, whatever
+    /// its account. The Keychain scopes the query to the app's own access
+    /// group, so no other app's items can match.
+    pub(super) fn erase_all() -> Result<()> {
+        use core_foundation::base::CFType;
+        use security_framework_sys::keychain_item::SecItemDelete;
+        let mut query: Vec<(CFString, CFType)> = vec![
+            (
+                unsafe { CFString::wrap_under_get_rule(kSecClass) },
+                unsafe { CFString::wrap_under_get_rule(kSecClassGenericPassword) }.into_CFType(),
+            ),
+            (unsafe { CFString::wrap_under_get_rule(kSecAttrService) }, CFString::new(SERVICE).into_CFType()),
+        ];
+        // Mycel's Mac identities live in the data protection Keychain.
+        #[cfg(target_os = "macos")]
+        query.push((
+            unsafe { CFString::wrap_under_get_rule(kSecUseDataProtectionKeychain) },
+            core_foundation::boolean::CFBoolean::true_value().into_CFType(),
+        ));
+        let query = CFDictionary::from_CFType_pairs(&query);
+        // SecItemDelete removes every match in one call.
+        let status = unsafe { SecItemDelete(query.as_concrete_TypeRef()) };
+        match status {
+            0 => Ok(()),
+            code if code == errSecItemNotFound => Ok(()),
+            _ => bail!("Keychain identities could not be erased (status {status})"),
         }
     }
 

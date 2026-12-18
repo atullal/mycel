@@ -250,6 +250,68 @@ final class InvitationTests: XCTestCase {
         add(attachment)
     }
 
+    @MainActor func testEraseProfileNeedsTheWordAndStartsFresh() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["MYCEL_NET"] = "local"
+        app.launchEnvironment["MYCEL_TEST_PROFILE"] = UUID().uuidString
+        app.launchEnvironment["MYCEL_DEBUG_NAMED"] = "1"
+        app.launch()
+        func openNotes() {
+            let compose = app.buttons["newConversation"].firstMatch
+            XCTAssertTrue(compose.waitForExistence(timeout: 15), app.debugDescription)
+            compose.tap()
+            let notes = app.buttons["messageYourself"].firstMatch
+            XCTAssertTrue(notes.waitForExistence(timeout: 5), app.debugDescription)
+            notes.tap()
+        }
+        openNotes()
+        let composer = app.descendants(matching: .any)["messageComposer"].firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 10), app.debugDescription)
+        composer.tap()
+        let note = "Spare key under the blue pot"
+        composer.typeText(note)
+        app.buttons["Send message"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts[note].firstMatch.waitForExistence(timeout: 8), app.debugDescription)
+        app.terminate()
+        app.launch()
+
+        let menu = app.descendants(matching: .any)["youMenu"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 15), app.debugDescription)
+        menu.tap()
+        let settings = app.buttons["Settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        let erase = app.buttons["eraseProfile"].firstMatch
+        XCTAssertTrue(erase.waitForExistence(timeout: 12), app.debugDescription)
+        for _ in 0..<6 where !erase.isHittable { app.swipeUp() }
+        func confirm(_ word: String) {
+            erase.tap()
+            let alert = app.alerts["Erase this profile?"].firstMatch
+            XCTAssertTrue(alert.waitForExistence(timeout: 5), app.debugDescription)
+            capture("Erase confirmation", app: app)
+            let field = alert.textFields.firstMatch
+            field.tap()
+            field.typeText(word)
+            alert.buttons["Erase"].firstMatch.tap()
+        }
+        confirm("ERAS")
+        let refused = app.staticTexts["Nothing was erased. Type ERASE to confirm."].firstMatch
+        XCTAssertTrue(refused.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(erase.exists, "A wrong word must leave Settings and the profile in place")
+        confirm("ERASE")
+        let done = app.staticTexts["This profile was erased"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 20), app.debugDescription)
+        capture("Profile erased", app: app)
+
+        app.terminate()
+        app.launch()
+        openNotes()
+        XCTAssertTrue(composer.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.staticTexts[note].firstMatch.waitForExistence(timeout: 4), "The note must not survive an erase")
+        capture("Fresh profile after erase", app: app)
+    }
+
     @MainActor func testLocalOnlyBeforeStartupAndResourceOptOut() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
