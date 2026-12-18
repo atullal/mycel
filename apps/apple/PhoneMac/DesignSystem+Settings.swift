@@ -114,14 +114,17 @@ struct ActionRow: View {
     let title: Text
     var detail: Text? = nil
     var showsDivider = true
+    /// Label in `danger`, for an action that destroys data (Erase this profile).
+    var destructive = false
     let action: () -> Void
 
     init(icon: String, title: LocalizedStringKey, detail: LocalizedStringKey? = nil, showsDivider: Bool = true,
-         action: @escaping () -> Void) {
+         destructive: Bool = false, action: @escaping () -> Void) {
         self.icon = icon
         self.title = Text(title)
         self.detail = detail.map { Text($0) }
         self.showsDivider = showsDivider
+        self.destructive = destructive
         self.action = action
     }
 
@@ -130,7 +133,7 @@ struct ActionRow: View {
             HStack(spacing: Theme.Space.m) {
                 SettingsIcon(symbol: icon)
                 VStack(alignment: .leading, spacing: 2) {
-                    title.mycelType(Theme.Typo.body).foregroundStyle(Theme.accent)
+                    title.mycelType(Theme.Typo.body).foregroundStyle(destructive ? Theme.danger : Theme.accent)
                     if let detail {
                         detail.mycelType(Theme.Typo.meta).foregroundStyle(Theme.ink2)
                             .fixedSize(horizontal: false, vertical: true)

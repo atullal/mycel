@@ -31,6 +31,8 @@ actor Engine {
     private var hasOpened = false
     private let wakeQueue = DispatchQueue(label: "mycel.wake-enrollment")
     private var activeDirectory: URL?
+    /// Set once Erase this device starts. Nothing may open a profile again in this process.
+    private var erased = false
 
     func profileLocation() async throws -> URL {
         if let activeDirectory { return activeDirectory }
@@ -80,6 +82,7 @@ actor Engine {
     }
 
     private func open(mode: ConnectionMode? = nil) throws -> NodeHandle {
+        if erased { throw MycelError(String(localized: "Mycel was erased on this device.")) }
         if let node { return node }
         guard !needsInitialChoice || mode != nil || hasOpened else {
             throw MycelError(String(localized: "Open Mycel and choose a network first."))
@@ -116,6 +119,33 @@ actor Engine {
         node = handle
         hasOpened = true
         return handle
+    }
+
+    /// Erase this device (SCREENS.md §6): every profile, restored ones included, their
+    /// device identities and Mycel's own files. Wake registrations are withdrawn first,
+    /// while the node can still reach the broker. An unreachable broker never stops an
+    /// offline erase: its registration lapses without renewals. Afterwards nothing can
+    /// open a profile in this process, so a stray background task can't start a new one.
+    func eraseDevice() async throws {
+        if node != nil {
+            try? await wakeAction("wake_voip_disable", [:])
+            try? await wakeAction("wake_disable", [:])
+        }
+        erased = true
+        if let node { closing = node.lifetime }
+        node = nil
+        activeDirectory = nil
+        for _ in 0..<150 {
+            if closing == nil { break }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        guard closing == nil else {
+            throw MycelError(String(localized: "Mycel couldn’t stop to erase this device. Close Mycel and try again."))
+        }
+        let path = try Self.profileDirectory().path
+        let _: Bool = try await Task.detached(priority: .userInitiated) {
+            try Self.decode(mycel_native_erase_device(path), as: Bool.self)
+        }.value
     }
 
     /// Stops Mycel's connections and starts them again from the saved settings, inside the

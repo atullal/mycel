@@ -338,6 +338,23 @@ pub unsafe extern "C" fn mycel_native_open(path: *const c_char, out: *mut *mut N
     })
 }
 
+/// Erase every profile under `path` and this app's device identities. Close
+/// the node first: an open profile is refused and left intact.
+///
+/// # Safety
+/// `path` is a valid C string. Release the returned string using this API.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mycel_native_erase_device(path: *const c_char) -> *mut c_char {
+    let result = (|| -> Result<()> {
+        let path = unsafe { CStr::from_ptr(path) }.to_str()?;
+        mycel_node::recovery::ActiveProfile::erase_device(Path::new(path))
+    })();
+    string_result(match result {
+        Ok(()) => json!({"value":true}),
+        Err(e) => json!({"error":format!("{e:#}")}),
+    })
+}
+
 /// Open a native profile with an explicit first-run network selection.
 ///
 /// # Safety

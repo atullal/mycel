@@ -263,6 +263,16 @@ on the replacement device. Check your identity, conversations and included
 files before retiring the original. If an update unexpectedly asks you to
 start over, stop and preserve the existing installation.
 
+**To erase a device you are giving away**, back up first if you may want
+the profile again. Then choose **Settings → Erase this profile** on iPhone,
+iPad and Mac, or **Settings → Erase this device** on Android, and type the
+word it asks for. This removes every Mycel profile on that device,
+including earlier restores, with their keys, chats and files. Your
+contacts, your other devices and any backups you exported keep their
+copies. Revoke the device from your other devices separately. On Linux,
+**Move this profile to Trash** keeps the profile in Trash until you empty
+it.
+
 ## Send messages
 
 Open a chat or choose **New chat**, select a contact and send a message.

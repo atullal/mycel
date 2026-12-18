@@ -312,3 +312,15 @@
 "Sharing details" = "Detalles del chat compartido";
 "Review devices" = "Revisar dispositivos";
 "Private chat sharing" = "Compartir el chat privado";
+"ERASE" = "BORRAR";
+"Erase" = "Borrar";
+"Erase this profile" = "Borrar este perfil";
+"Erase this profile?" = "¿Borrar este perfil?";
+"Mycel couldn’t stop to erase this device. Close Mycel and try again." = "Mycel no ha podido detenerse para borrar este dispositivo. Cierra Mycel e inténtalo de nuevo.";
+"Mycel has removed your profiles, chats and keys from this device. Quit and reopen Mycel to set it up again." = "Mycel ha borrado tus perfiles, chats y claves de este dispositivo. Cierra y vuelve a abrir Mycel para configurarlo de nuevo.";
+"Mycel was erased on this device." = "Mycel se ha borrado en este dispositivo.";
+"Nothing was erased. Type ERASE to confirm." = "No se ha borrado nada. Escribe BORRAR para confirmar.";
+"Reopen Mycel" = "Volver a abrir Mycel";
+"This profile was erased" = "Este perfil se ha borrado";
+"This profile was erased." = "Este perfil se ha borrado.";
+"This removes your name, photo, contacts, chats and keys from this device, including profiles you restored before. Your contacts keep their copies of your chats, and your linked devices keep their own profiles. Back up first if you want to restore it later. Type ERASE to confirm." = "Se borrarán de este dispositivo tu nombre, foto, contactos, chats y claves, incluidos los perfiles que restauraste antes. Tus contactos conservan sus copias de los chats y tus dispositivos vinculados conservan sus propios perfiles. Haz una copia de seguridad antes si quieres restaurarlo más adelante. Escribe BORRAR para confirmar.";

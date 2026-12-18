@@ -72,7 +72,15 @@ struct MycelApp: App {
 
     private var chats: some View {
         Group {
-            if model.choosingNetwork {
+            if model.erased {
+                EmptyState(title: "This profile was erased",
+                           message: "Mycel has removed your profiles, chats and keys from this device. Quit and reopen Mycel to set it up again.") {
+                    #if os(macOS)
+                    Button("Reopen Mycel") { AppRestart.relaunch() }.buttonStyle(PrimaryButtonStyle())
+                    #endif
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.surface)
+            } else if model.choosingNetwork {
                 InitialNetworkChoice()
             } else if model.restartRequired {
                 EmptyState(title: "Your profile is ready",
@@ -132,7 +140,9 @@ struct MycelApp: App {
         .commands { ShellCommands(model: model, shell: shell) }
 
         Settings {
-            if model.choosingNetwork {
+            if model.erased {
+                Text("This profile was erased.").padding(Theme.Space.xl)
+            } else if model.choosingNetwork {
                 Text("Choose your network in the main Mycel window first.").padding(Theme.Space.xl)
             } else {
                 SettingsRoot().environmentObject(model).environmentObject(shell).tint(Theme.accent)

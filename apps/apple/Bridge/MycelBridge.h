@@ -12,6 +12,7 @@ void mycel_native_enable_mac_keychain(void);
 typedef struct NativeNode NativeNode;
 char *mycel_native_open(const char *path, NativeNode **out);
 char *mycel_native_open_with_mode(const char *path, const char *mode, NativeNode **out);
+char *mycel_native_erase_device(const char *path);
 char *mycel_native_call(const NativeNode *, const char *command, const char *args);
 uint64_t mycel_native_revision(const NativeNode *);
 uint8_t *mycel_native_video_next(const NativeNode *, const char *call, size_t *len);

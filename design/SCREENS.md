@@ -710,11 +710,22 @@ data folder, including its original identity key.** Then the same restart.
 
 Settings › Devices and backup › **Erase this profile**. It asks: title
 **Erase this profile?**, body **This removes your name, photo, contacts,
-chats and keys from this device. Your contacts keep their copies of your
-chats, and your linked devices keep their own profiles. Back up first if
-you want to restore it later.**, buttons **Cancel** and **Erase**
-(destructive). Erasing wipes the profile folder and its keychain items,
-then shows onboarding.
+chats and keys from this device, including profiles you restored before.
+Your contacts keep their copies of your chats, and your linked devices keep
+their own profiles. Back up first if you want to restore it later. Type
+ERASE to confirm.**, a field for the word, buttons **Cancel** and **Erase**
+(destructive). Any other word erases nothing and says **Nothing was erased.
+Type ERASE to confirm.**
+
+Erasing withdraws wake-up registrations when the wake service is
+reachable, stops Mycel, then removes every profile folder, their Keychain
+identities, alerts, suggested conversations, the share extension's files,
+preferences and Mycel's temporary files. The app then shows **This profile
+was erased** until it restarts: the Mac offers **Reopen Mycel**, and an
+iPhone or iPad is quit and reopened by hand. The next start is onboarding.
+A paired Watch replaces its recent chats when the phone sets up a new
+profile. Android names this **Erase this device** and clears the app's
+data; Linux moves a single profile to Trash.
 
 ## 14. Deleting a chat
 
